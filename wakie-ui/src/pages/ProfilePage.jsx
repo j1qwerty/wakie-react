@@ -1,6 +1,6 @@
 // pages/ProfilePage.jsx
 import { useState, useEffect } from "react";
-import { User, Calendar, MessageSquare, Heart, Phone, Award } from "lucide-react";
+import { User, Calendar, MessageSquare, Heart, Phone, Award, Zap } from "lucide-react";
 import { api } from "../api";
 
 export function ProfilePage({ connected }) {
