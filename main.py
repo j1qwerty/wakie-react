@@ -15,7 +15,7 @@ def main():
     print("=" * 55)
     print("  Wakie Tracker is running!")
     print("  API Server  : http://localhost:8765")
-    print("  React UI    : http://localhost:3000")
+    print("  React UI    : http://localhost:5173")
     print("  Open the React app in your browser.")
     print("  Press Ctrl+C to stop.")
     print("=" * 55)

@@ -14,6 +14,7 @@ async function req(path, opts = {}) {
 export const api = {
   status:     ()        => req("/status"),
   config:     ()        => req("/config"),
+  profile:    ()        => req("/profile"),
 
   topics: ({ feedType, limit = 50, offset = 0, userId, search } = {}) => {
     const p = new URLSearchParams();

@@ -96,6 +96,14 @@ class DataHandler(BaseHTTPRequestHandler):
                          or s in (u.get("user_id") or "").lower()]
             return self._send_json({"users": users, "total": len(users)})
 
+        # ── /profile ─────────────────────────────────────────────
+        if path == "/profile":
+            with t.lock:
+                return self._send_json({
+                    "basic_info": t.user_basic_info,
+                    "important_stats": t.user_important_stats
+                })
+
         # ── /config ──────────────────────────────────────────────
         if path == "/config":
             return self._send_json({

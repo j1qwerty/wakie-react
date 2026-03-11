@@ -1,10 +1,11 @@
 // components/NavBar.jsx
-import { Home, Radio, Users } from "lucide-react";
+import { Home, Radio, Users, User } from "lucide-react";
 
 const TABS = [
-  { id: "home",  label: "Home",  Icon: Home  },
-  { id: "feed",  label: "Feed",  Icon: Radio },
-  { id: "users", label: "Users", Icon: Users },
+  { id: "home",    label: "Home",    Icon: Home  },
+  { id: "feed",    label: "Feed",    Icon: Radio },
+  { id: "users",   label: "Users",   Icon: Users },
+  { id: "profile", label: "Profile", Icon: User  },
 ];
 
 export function NavBar({ active, onNavigate }) {

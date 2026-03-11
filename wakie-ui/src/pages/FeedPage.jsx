@@ -129,7 +129,6 @@ function FeedTab({ feedType, filterUserId, onClearUserFilter, connected }) {
             key={t.topic_id}
             topic={t}
             isNew={newIds.has(t.topic_id)}
-            onUserClick={() => {}} // user filtering handled at FeedPage level
           />
         ))}
       </div>
@@ -156,9 +155,11 @@ function FeedTab({ feedType, filterUserId, onClearUserFilter, connected }) {
   );
 }
 
-export function FeedPage({ connected, initialFilterUserId }) {
+export function FeedPage({ connected, initialFilterUserId, onClearFilter }) {
   const [activeTab, setActiveTab] = useState("live");
-  const [filterUserId, setFilterUserId] = useState(initialFilterUserId ?? null);
+  
+  // Use the prop directly for filtering if available, or fall back to internal clearance
+  const currentFilter = initialFilterUserId;
 
   const tabs = [
     { id: "live",     label: "🌐 Live Feed" },
@@ -170,9 +171,9 @@ export function FeedPage({ connected, initialFilterUserId }) {
       {/* Header */}
       <div className="flex items-center justify-between mb-4">
         <h1 className="text-xl font-bold text-white">Feed</h1>
-        {filterUserId && (
+        {currentFilter && (
           <button
-            onClick={() => setFilterUserId(null)}
+            onClick={onClearFilter}
             className="text-xs text-muted hover:text-red-400 transition-colors"
           >
             Clear filter ✕
@@ -201,10 +202,10 @@ export function FeedPage({ connected, initialFilterUserId }) {
 
       {/* Tab content – re-mounts on tab / filter change */}
       <FeedTab
-        key={`${activeTab}-${filterUserId || "all"}`}
+        key={`${activeTab}-${currentFilter || "all"}`}
         feedType={activeTab}
-        filterUserId={filterUserId}
-        onClearUserFilter={() => setFilterUserId(null)}
+        filterUserId={currentFilter}
+        onClearUserFilter={onClearFilter}
         connected={connected}
       />
     </div>
