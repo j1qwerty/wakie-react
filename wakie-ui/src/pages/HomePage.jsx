@@ -3,6 +3,7 @@ import { useState, useEffect } from "react";
 import { Wifi, WifiOff, Zap, Users, List, BarChart2 } from "lucide-react";
 import { api } from "../api";
 import { StatusBar } from "../components/StatusBar";
+import { SettingsComponent } from "../components/SettingsComponent";
 
 export function HomePage({ status, onConnected }) {
   const [token,    setToken]   = useState("47b4adf824f2387b31ee6b77cc5ad5ff2a86c1c55d551c0a6acdbe04f8b85eff");
@@ -167,6 +168,8 @@ export function HomePage({ status, onConnected }) {
           </button>
         )}
       </div>
+
+      <SettingsComponent />
 
       {/* Stats grid — only when connected */}
       {status && (

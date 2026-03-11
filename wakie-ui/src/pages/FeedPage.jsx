@@ -5,6 +5,7 @@ import { api } from "../api";
 import { TopicCard } from "../components/TopicCard";
 import { SearchBar } from "../components/SearchBar";
 import { usePolling } from "../hooks/usePolling";
+import { MyTopicsTab } from "../components/MyTopicsTab";
 
 const LIMIT = 30;
 
@@ -164,6 +165,7 @@ export function FeedPage({ connected, initialFilterUserId, onClearFilter }) {
   const tabs = [
     { id: "live",     label: "🌐 Live Feed" },
     { id: "personal", label: "👤 My Feed"   },
+    { id: "my",       label: "📝 My Topics" },
   ];
 
   return (
@@ -201,13 +203,17 @@ export function FeedPage({ connected, initialFilterUserId, onClearFilter }) {
       </div>
 
       {/* Tab content – re-mounts on tab / filter change */}
-      <FeedTab
-        key={`${activeTab}-${currentFilter || "all"}`}
-        feedType={activeTab}
-        filterUserId={currentFilter}
-        onClearUserFilter={onClearFilter}
-        connected={connected}
-      />
+      {activeTab === "my" ? (
+        <MyTopicsTab />
+      ) : (
+        <FeedTab
+          key={`${activeTab}-${currentFilter || "all"}`}
+          feedType={activeTab}
+          filterUserId={currentFilter}
+          onClearUserFilter={onClearFilter}
+          connected={connected}
+        />
+      )}
     </div>
   );
 }

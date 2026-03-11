@@ -106,10 +106,37 @@ class DataHandler(BaseHTTPRequestHandler):
         # ── /profile ─────────────────────────────────────────────
         if path == "/profile":
             with t.lock:
+                if not t.user_basic_info:
+                    db_prof = t.db.get_self_profile()
+                    if db_prof:
+                        t.user_basic_info = {
+                            "Name": db_prof["name"],
+                            "Avatar URL": db_prof["avatar_url"],
+                            "About": db_prof["about"],
+                            "Age": db_prof["age"],
+                            "Gender": db_prof["gender"],
+                            "Country": db_prof["country"]
+                        }
+                        t.user_important_stats = db_prof["stats"]
+                
+                # Check for visitor count in stats if not updated yet
+                if not t.profile_visitor_count and t.user_important_stats:
+                    t.profile_visitor_count = t.user_important_stats.get("visitor_count", 0)
+                
                 return self._send_json({
                     "basic_info": t.user_basic_info,
-                    "important_stats": t.user_important_stats
+                    "important_stats": t.user_important_stats,
+                    "visitor_count": t.profile_visitor_count
                 })
+
+        # ── /visitors ────────────────────────────────────────────
+        if path == "/visitors":
+            visitors = t.db.get_visitors(limit=100)
+            return self._send_json({"visitors": visitors})
+
+        # ── /settings ────────────────────────────────────────────
+        if path == "/settings":
+            return self._send_json(t.db.get_all_settings())
 
         # ── /config ──────────────────────────────────────────────
         if path == "/config":
@@ -164,8 +191,28 @@ class DataHandler(BaseHTTPRequestHandler):
         # ── /load_older ──────────────────────────────────────────
         if path == "/load_older":
             feed_type = payload.get("feed_type", "live")
-            t.fetch_history(feed_type)
+            if feed_type == "my":
+                t.fetch_my_topics(t.ws_app, last_id=payload.get("last_id"))
+            else:
+                t.fetch_history(feed_type)
             return self._send_json({"result": "pagination_requested", "feed_type": feed_type})
+
+        # ── /settings ────────────────────────────────────────────
+        if path == "/settings":
+            for k, v in payload.items():
+                t.db.set_setting(k, str(v))
+            return self._send_json({"result": "saved"})
+
+        # ── /export/topics ───────────────────────────────────────
+        if path == "/export/topics":
+            success = t.export_topics_csv()
+            return self._send_json({"result": "exported" if success else "failed"})
+
+        # ── /export/images ───────────────────────────────────────
+        if path == "/export/images":
+            target = t.db.get_setting("image_folder", "exports/avatars")
+            count = t.export_images(target)
+            return self._send_json({"result": f"exported {count} images", "path": target})
 
         self._send_json({"error": "Not found"}, 404)
 

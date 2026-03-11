@@ -26,10 +26,12 @@ class WakieTracker:
 
         self.user_basic_info = {}
         self.user_important_stats = {}
+        self.profile_visitor_count = 0  # Global total from server
 
         # In-memory mirrors for fast UI access (keyed by topic_id)
         self.live_feed = {}
         self.personal_feed = {}
+        self.my_feed = {}
 
         # SQLite persistent storage
         self.db = WakieDB()
@@ -47,6 +49,8 @@ class WakieTracker:
                 self.live_feed[t["topic_id"]] = self._db_row_to_mem(t)
             for t in self.db.get_topics(feed_type="personal", limit=500):
                 self.personal_feed[t["topic_id"]] = self._db_row_to_mem(t)
+            for t in self.db.get_topics(feed_type="my", limit=500):
+                self.my_feed[t["topic_id"]] = self._db_row_to_mem(t)
         except Exception as e:
             print(f"[Tracker] Failed to load DB into memory: {e}")
 
@@ -155,13 +159,21 @@ class WakieTracker:
             if msg_type == "bulk_request":
                 bulk_responses = []
                 for item in data.get("bulk", []):
-                    if item.get("action") == "topic.created":
-                        parsed = self._parse_and_store_topic(
-                            item.get("content", {}), feed_type="live"
-                        )
+                    action = item.get("action")
+                    content = item.get("content", {})
+                    
+                    if action == "topic.created":
+                        parsed = self._parse_and_store_topic(content, feed_type="live")
                         if parsed:
                             with self.lock:
                                 self.live_feed[parsed["Topic ID"]] = parsed
+                    
+                    elif action == "visitor.counter.updated":
+                        # Update global count from "total" field
+                        with self.lock:
+                            self.profile_visitor_count = content.get("total", self.profile_visitor_count)
+                        self.fetch_visitors(ws)
+
                     bulk_responses.append({
                         "content": {}, "ok": True,
                         "request_id": item.get("request_id"),
@@ -178,13 +190,29 @@ class WakieTracker:
             if req_id.startswith("auth.login"):
                 if data.get("ok"):
                     self.is_connected = True
-                    basic, stats = parse_profile(
-                        data.get("content", {}).get("profile", {})
-                    )
+                    profile_raw = data.get("content", {}).get("profile", {})
+                    basic, stats = parse_profile(profile_raw)
                     with self.lock:
                         self.user_basic_info  = basic
                         self.user_important_stats = stats
+                        self.profile_visitor_count = data.get("content", {}).get("visitors_count", 0)
+                    
+                    # Persist self profile
+                    uid = profile_raw.get("id")
+                    if uid:
+                        self.db.upsert_self_profile(
+                            user_id=uid,
+                            name=basic.get("Name"),
+                            age=str(basic.get("Age")),
+                            gender=basic.get("Gender"),
+                            country=basic.get("Country"),
+                            about=basic.get("About"),
+                            avatar_url=basic.get("Avatar URL"),
+                            stats_dict=stats
+                        )
+
                     self.fetch_feeds(ws)
+                    self.fetch_visitors(ws) # Get initial visitors
                     self.start_background_polling(ws)
                     self.login_event.set()
                 else:
@@ -217,8 +245,38 @@ class WakieTracker:
                             else:
                                 self.live_feed[parsed["Topic ID"]] = parsed
 
+            # 3b. My Topics response
+            if req_id.startswith("topic.get_list"):
+                raw_items = self._extract_items_safely(data.get("content"))
+                for i in raw_items:
+                    if not isinstance(i, dict): continue
+                    t = i.get("content") if "content" in i else i
+                    parsed = self._parse_and_store_topic(t, feed_type="my")
+                    if parsed:
+                        with self.lock:
+                            self.my_feed[parsed["Topic ID"]] = parsed
+
+            # 4. Visitor updates
+            if msg_type == "visitor.counter.updated":
+                with self.lock:
+                    self.profile_visitor_count = data.get("content", {}).get("total", self.profile_visitor_count)
+                self.fetch_visitors(ws)
+
+            if req_id.startswith("visitor.get_list"):
+                visitors = self._extract_items_safely(data.get("content"))
+                for v in visitors:
+                    if not isinstance(v, dict): continue
+                    vid = v.get("id")
+                    if not vid: continue
+                    vname = v.get("name", "Unknown")
+                    vavatar = v.get("avatar", "").replace("{size}", "80")
+                    vcountry = v.get("country", {}).get("title", "Unknown") if isinstance(v.get("country"), dict) else "Unknown"
+                    vseen = v.get("last_seen") or datetime.datetime.utcnow().isoformat()
+                    self.db.upsert_visitor(vid, vname, vavatar, vcountry, vseen)
+
         except Exception as e:
-            self.log_traffic("Error", {"error": str(e), "raw": str(message)[:500]})
+            raw_msg = str(message)
+            self.log_traffic("Error", {"error": str(e), "raw": raw_msg[:500]})
 
     def start_background_polling(self, ws):
         """Poll for new topics every 2 seconds."""
@@ -253,6 +311,37 @@ class WakieTracker:
         ws.send(json.dumps(personal_payload))
         self.log_traffic("Sent", personal_payload)
 
+    def fetch_visitors(self, ws):
+        """Fetch latest profile visitors."""
+        payload = {
+            "action": "visitor.get_list_v2",
+            "content": {"is_reset_new_counter": True, "direction": "desc", "limit": 40},
+            "request_id": f"visitor.get_list_{int(time.time())}",
+            "type": "request"
+        }
+        if self.is_connected:
+            ws.send(json.dumps(payload))
+            self.log_traffic("Sent", payload)
+
+    def fetch_my_topics(self, ws, last_id=None):
+        """Fetch own topics list."""
+        payload = {
+            "action": "topic.get_list",
+            "content": {
+                "limit": 20,
+                "is_history": True,
+                "direction": "desc"
+            },
+            "request_id": f"topic.get_list_{int(time.time())}",
+            "type": "request"
+        }
+        if last_id:
+            payload["content"]["last_id"] = last_id
+            
+        if self.is_connected:
+            ws.send(json.dumps(payload))
+            self.log_traffic("Sent", payload)
+
     def fetch_history(self, feed_type="live"):
         """Paginate older topics using the oldest topic_id as cursor."""
         oldest_id = self.db.get_oldest_topic_id(feed_type)
@@ -275,7 +364,7 @@ class WakieTracker:
             "type": "request"
         }
 
-        if self.ws_app and self.is_connected:
+        if self.ws_app is not None and self.is_connected:
             self.ws_app.send(json.dumps(payload))
             self.log_traffic("Sent", payload)
         else:
@@ -300,9 +389,11 @@ class WakieTracker:
             self.ws_app.close()
         try:
             payload = json.loads(payload_str)
-            if "content" in payload:
-                payload["content"]["auth_token"] = token
-                payload["content"]["now"] = datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
+            if isinstance(payload, dict) and "content" in payload:
+                content = payload["content"]
+                if isinstance(content, dict):
+                    content["auth_token"] = token
+                    payload["content"]["now"] = datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
 
             headers = [
                 f"X-AUTH-TOKEN: {token}",

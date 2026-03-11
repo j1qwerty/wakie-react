@@ -51,6 +51,31 @@ class WakieDB:
                     date_day    TEXT
                 );
 
+                CREATE TABLE IF NOT EXISTS self_profile (
+                    user_id     TEXT PRIMARY KEY,
+                    name        TEXT,
+                    age         TEXT,
+                    gender      TEXT,
+                    country     TEXT,
+                    about       TEXT,
+                    avatar_url  TEXT,
+                    stats       TEXT, -- JSON blob
+                    last_updated TEXT
+                );
+
+                CREATE TABLE IF NOT EXISTS visitors (
+                    user_id     TEXT PRIMARY KEY,
+                    name        TEXT,
+                    avatar_url  TEXT,
+                    country     TEXT,
+                    last_seen   TEXT
+                );
+
+                CREATE TABLE IF NOT EXISTS settings (
+                    key         TEXT PRIMARY KEY,
+                    value       TEXT
+                );
+
                 CREATE TABLE IF NOT EXISTS events_raw (
                     id          INTEGER PRIMARY KEY AUTOINCREMENT,
                     direction   TEXT,
@@ -64,6 +89,7 @@ class WakieDB:
                 CREATE INDEX IF NOT EXISTS idx_topics_author  ON topics(author_id);
                 CREATE INDEX IF NOT EXISTS idx_topics_day     ON topics(date_day);
                 CREATE INDEX IF NOT EXISTS idx_users_seen     ON users(last_seen DESC);
+                CREATE INDEX IF NOT EXISTS idx_visitors_seen  ON visitors(last_seen DESC);
             """)
 
     # ─────────────────────────── USERS ───────────────────────────
@@ -116,7 +142,7 @@ class WakieDB:
     def upsert_topic(self, topic_id, author_id, author_name, avatar_url,
                      title, likes, comments, feed_type, created_at):
         now = datetime.datetime.utcnow().isoformat()
-        day = (created_at or now)[:10]  # YYYY-MM-DD
+        day = (str(created_at) if created_at else now)[:10]  # YYYY-MM-DD
         with self.lock:
             with self._get_conn() as conn:
                 conn.execute("""
@@ -195,15 +221,77 @@ class WakieDB:
                     (direction, action, payload_str, ts)
                 )
 
+    # ─────────────────────────── SELF PROFILE ───────────────────────────
+
+    def upsert_self_profile(self, user_id, name, age, gender, country, about, avatar_url, stats_dict):
+        now = datetime.datetime.utcnow().isoformat()
+        stats_json = json.dumps(stats_dict)
+        with self.lock:
+            with self._get_conn() as conn:
+                conn.execute("""
+                    INSERT INTO self_profile(user_id, name, age, gender, country, about, avatar_url, stats, last_updated)
+                    VALUES(?,?,?,?,?,?,?,?,?)
+                    ON CONFLICT(user_id) DO UPDATE SET
+                        name=excluded.name, age=excluded.age, gender=excluded.gender,
+                        country=excluded.country, about=excluded.about, avatar_url=excluded.avatar_url,
+                        stats=excluded.stats, last_updated=excluded.last_updated
+                """, (user_id, name, age, gender, country, about, avatar_url, stats_json, now))
+
+    def get_self_profile(self):
+        with self._get_conn() as conn:
+            row = conn.execute("SELECT * FROM self_profile ORDER BY last_updated DESC LIMIT 1").fetchone()
+            if row:
+                d = dict(row)
+                d["stats"] = json.loads(d["stats"])
+                return d
+        return None
+
+    # ─────────────────────────── VISITORS ───────────────────────────
+
+    def upsert_visitor(self, user_id, name, avatar_url, country, last_seen):
+        with self.lock:
+            with self._get_conn() as conn:
+                conn.execute("""
+                    INSERT INTO visitors(user_id, name, avatar_url, country, last_seen)
+                    VALUES(?,?,?,?,?)
+                    ON CONFLICT(user_id) DO UPDATE SET
+                        name=excluded.name, avatar_url=excluded.avatar_url,
+                        country=excluded.country, last_seen=excluded.last_seen
+                """, (user_id, name, avatar_url, country, last_seen))
+
+    def get_visitors(self, limit=50):
+        with self._get_conn() as conn:
+            rows = conn.execute("SELECT * FROM visitors ORDER BY last_seen DESC LIMIT ?", (limit,)).fetchall()
+        return [dict(r) for r in rows]
+
+    # ─────────────────────────── SETTINGS ───────────────────────────
+
+    def set_setting(self, key, value):
+        with self.lock:
+            with self._get_conn() as conn:
+                conn.execute("INSERT OR REPLACE INTO settings(key, value) VALUES(?,?)", (key, value))
+
+    def get_setting(self, key, default=None):
+        with self._get_conn() as conn:
+            row = conn.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+            return row["value"] if row else default
+
+    def get_all_settings(self):
+        with self._get_conn() as conn:
+            rows = conn.execute("SELECT * FROM settings").fetchall()
+        return {r["key"]: r["value"] for r in rows}
+
     def get_stats(self):
         with self._get_conn() as conn:
             total_topics = conn.execute("SELECT COUNT(*) FROM topics").fetchone()[0]
             live_count   = conn.execute("SELECT COUNT(*) FROM topics WHERE feed_type='live'").fetchone()[0]
             pers_count   = conn.execute("SELECT COUNT(*) FROM topics WHERE feed_type='personal'").fetchone()[0]
             users_count  = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+            visitor_count = conn.execute("SELECT COUNT(*) FROM visitors").fetchone()[0]
         return {
             "total_topics": total_topics,
             "live_topics":  live_count,
             "personal_topics": pers_count,
-            "users_count": users_count
+            "users_count": users_count,
+            "stored_visitors": visitor_count
         }

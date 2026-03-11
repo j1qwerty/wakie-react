@@ -15,6 +15,11 @@ export const api = {
   status:     ()        => req("/status"),
   config:     ()        => req("/config"),
   profile:    ()        => req("/profile"),
+  visitors:   ()        => req("/visitors"),
+  getSettings: ()       => req("/settings"),
+  saveSettings: (body)  => req("/settings", { method: "POST", body: JSON.stringify(body) }),
+  exportTopics: ()      => req("/export/topics", { method: "POST", body: "{}" }),
+  exportImages: ()      => req("/export/images", { method: "POST", body: "{}" }),
 
   topics: ({ feedType, limit = 50, offset = 0, userId, search } = {}) => {
     const p = new URLSearchParams();
@@ -38,8 +43,8 @@ export const api = {
   disconnect: () =>
     req("/disconnect", { method: "POST", body: "{}" }),
 
-  loadOlder: (feedType) =>
-    req("/load_older", { method: "POST", body: JSON.stringify({ feed_type: feedType }) }),
+  loadOlder: (feedType, lastId) =>
+    req("/load_older", { method: "POST", body: JSON.stringify({ feed_type: feedType, last_id: lastId }) }),
 
   traffic: (type = "All") =>
     req(`/traffic?type=${encodeURIComponent(type)}`),

@@ -2,6 +2,7 @@
 import { useState, useEffect } from "react";
 import { User, Calendar, MessageSquare, Heart, Phone, Award, Zap } from "lucide-react";
 import { api } from "../api";
+import { VisitorsComponent } from "../components/VisitorsComponent";
 
 export function ProfilePage({ connected }) {
   const [profile, setProfile] = useState(null);
@@ -81,7 +82,9 @@ export function ProfilePage({ connected }) {
         <StatRow icon={<Calendar size={16} />} label="Joined" value={important_stats["Sign Up Date"]} isSmall />
       </div>
 
-      <div className="bg-brand-500/10 border border-brand-500/20 rounded-2xl p-4 flex items-center gap-4">
+      <VisitorsComponent globalCount={profile.visitor_count} />
+
+      <div className="bg-brand-500/10 border border-brand-500/20 rounded-2xl p-4 flex items-center gap-4 mt-4">
         <div className="p-2 bg-brand-500 rounded-xl">
            <Zap size={20} className="text-white" />
         </div>
