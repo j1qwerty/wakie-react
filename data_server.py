@@ -4,7 +4,14 @@
 import json
 import threading
 import sys
+import os
 import datetime
+
+# Ensure the current directory is in the search path for local imports
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+if BASE_DIR not in sys.path:
+    sys.path.insert(0, BASE_DIR)
+
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 from tracker import WakieTracker
@@ -166,6 +173,12 @@ class DataHandler(BaseHTTPRequestHandler):
         pass  # suppress server access logs
 
 
+from socketserver import ThreadingMixIn
+
+class ThreadedHTTPServer(ThreadingMixIn, HTTPServer):
+    """Handle requests in a separate thread."""
+    daemon_threads = True
+
 class DataServer:
     def __init__(self, tracker, port=8765):
         self.tracker = tracker
@@ -183,7 +196,7 @@ class DataServer:
         sys.stdout.flush()
 
     def _run_server(self):
-        self.server = HTTPServer(("localhost", self.port), DataHandler)
+        self.server = ThreadedHTTPServer(("localhost", self.port), DataHandler)
         self.server.serve_forever()
 
     def stop(self):

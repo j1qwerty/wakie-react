@@ -1,6 +1,12 @@
-# main.py
 import sys
+import os
 import time
+
+# Ensure the current directory is in the search path for local imports
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+if BASE_DIR not in sys.path:
+    sys.path.insert(0, BASE_DIR)
+
 from tracker import WakieTracker
 from data_server import start_data_server
 

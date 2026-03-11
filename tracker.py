@@ -3,7 +3,15 @@ import json
 import threading
 import datetime
 import time
+import os
+import sys
 import websocket
+
+# Ensure the current directory is in the search path for local imports
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+if BASE_DIR not in sys.path:
+    sys.path.insert(0, BASE_DIR)
+
 from config import WSS_URL
 from database import WakieDB
 from userstat import parse_profile

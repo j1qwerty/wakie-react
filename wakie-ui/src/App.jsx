@@ -68,12 +68,10 @@ export default function App() {
       </main>
 
       <NavBar active={page} onNavigate={(p) => { 
-        setPage(p); 
-        // If navigating to something other than feed, we might want to keep or clear filter
-        // The user says "gets stuck", so clearing it when switching pages might be better
-        if (p !== "feed" && p !== "users") {
-           // setFilterUid(null); 
+        if (p !== page) {
+          setFilterUid(null); 
         }
+        setPage(p); 
       }} />
     </div>
   );
