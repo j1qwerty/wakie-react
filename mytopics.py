@@ -29,7 +29,7 @@ def handle_my_topics_response(tracker, data):
     for i in raw_items:
         if not isinstance(i, dict): continue
         t = i.get("content") if "content" in i else i
-        parsed = tracker._parse_and_store_topic(t, feed_type="my")
+        parsed = tracker._parse_single_topic(t, feed_type="my")
         if parsed:
             with tracker.lock:
-                tracker.my_feed[parsed["Topic ID"]] = parsed
+                tracker.my_feed[parsed["topic_id"]] = parsed

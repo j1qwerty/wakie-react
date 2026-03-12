@@ -84,7 +84,7 @@ def handle_visitor_list(tracker, data):
         vid = v.get("id")
         if not vid: continue
         vname = v.get("name", "Unknown")
-        vavatar = v.get("avatar", "").replace("{size}", "80")
+        vavatar = v.get("avatar", "").replace("{size}", "304")
         vcountry = v.get("country", {}).get("title", "Unknown") if isinstance(v.get("country"), dict) else "Unknown"
         vseen = v.get("last_seen") or datetime.datetime.utcnow().isoformat()
         tracker.db.upsert_visitor(vid, vname, vavatar, vcountry, vseen)

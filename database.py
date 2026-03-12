@@ -158,20 +158,22 @@ class WakieDB:
         with self.lock:
             with self._get_conn() as conn:
                 existing = conn.execute(
-                    "SELECT topics_found, first_seen FROM users WHERE user_id=?", (user_id,)
+                    "SELECT topics_found FROM users WHERE user_id=?", (user_id,)
                 ).fetchone()
+                
                 if existing:
+                    new_count = existing["topics_found"] + 1
                     conn.execute(
-                        "UPDATE users SET name=?, age=?, country=?, avatar_url=?, last_seen=? WHERE user_id=?",
-                        (name, age, country, avatar_url, now, user_id)
+                        "UPDATE users SET name=?, age=?, country=?, avatar_url=?, last_seen=?, topics_found=? WHERE user_id=?",
+                        (name, age, country, avatar_url, now, new_count, user_id)
                     )
-                    return existing["topics_found"]
+                    return new_count
                 else:
                     conn.execute(
-                        "INSERT INTO users(user_id, name, age, country, avatar_url, topics_found, first_seen, last_seen) VALUES(?,?,?,?,?,0,?,?)",
+                        "INSERT INTO users(user_id, name, age, country, avatar_url, topics_found, first_seen, last_seen) VALUES(?,?,?,?,?,1,?,?)",
                         (user_id, name, age, country, avatar_url, now, now)
                     )
-                    return 0
+                    return 1
 
     def increment_user_topics(self, user_id):
         with self.lock:
@@ -209,6 +211,9 @@ class WakieDB:
                                        title, likes, comments, feed_type, created_at, fetched_at, date_day)
                     VALUES(?,?,?,?,?,?,?,?,?,?,?)
                     ON CONFLICT(topic_id) DO UPDATE SET
+                        author_name = excluded.author_name,
+                        avatar_url = excluded.avatar_url,
+                        title      = excluded.title,
                         likes      = excluded.likes,
                         comments   = excluded.comments,
                         fetched_at = excluded.fetched_at,
@@ -238,7 +243,14 @@ class WakieDB:
 
         with self._get_conn() as conn:
             rows = conn.execute(
-                f"SELECT * FROM topics {where} ORDER BY created_at DESC LIMIT ? OFFSET ?",
+                f"""
+                SELECT topics.*, users.topics_found as author_topics
+                FROM topics
+                LEFT JOIN users ON topics.author_id = users.user_id
+                {where}
+                ORDER BY created_at DESC
+                LIMIT ? OFFSET ?
+                """,
                 params
             ).fetchall()
         return [dict(r) for r in rows]

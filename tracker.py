@@ -68,14 +68,14 @@ class WakieTracker:
 
     def _db_row_to_mem(self, row):
         return {
-            "Topic ID":   row["topic_id"],
-            "Author ID":  row["author_id"],
-            "Author":     row["author_name"],
-            "Avatar URL": row["avatar_url"],
-            "Title":      row["title"],
-            "Likes":      row["likes"],
-            "Comments":   row["comments"],
-            "_raw_created": row["created_at"],
+            "topic_id":   row["topic_id"],
+            "author_id":  row["author_id"],
+            "author_name": row["author_name"],
+            "avatar_url": row["avatar_url"],
+            "title":      row["title"],
+            "likes":      row["likes"],
+            "comments":   row["comments"],
+            "created_at": row["created_at"],
         }
 
     def log_traffic(self, direction, data):
@@ -101,7 +101,7 @@ class WakieTracker:
             return [content]
         return []
 
-    def _parse_and_store_topic(self, topic, feed_type="live"):
+    def _parse_single_topic(self, topic, feed_type="live"):
         if not isinstance(topic, dict): return None
         tid = topic.get("id")
         author = topic.get("author", {})
@@ -109,36 +109,63 @@ class WakieTracker:
         
         aid = author.get("id")
         aname = author.get("name", "Unknown")
+        
+        # Consistent avatar handling as requested (referencing userstat.py logic)
         avatar_raw = author.get("avatar")
-        aurl = avatar_raw.replace("{size}", "150") if isinstance(avatar_raw, str) else ""
+        if isinstance(avatar_raw, str):
+            aurl = avatar_raw.replace("{size}", "304")
+        elif isinstance(avatar_raw, dict):
+            aurl = avatar_raw.get("url", "").replace("{size}", "304")
+        else:
+            aurl = ""
+
         title = topic.get("title", "")
-        likes = topic.get("likes", {}).get("count", 0) if isinstance(topic.get("likes"), dict) else 0
+        # Handle likes which can be an int or a dict
+        likes_data = topic.get("likes")
+        likes = likes_data.get("count", 0) if isinstance(likes_data, dict) else (likes_data or 0)
         comments = topic.get("comments", 0)
         created = topic.get("created")
         
+        topics_count = 1
         if aid:
-            self.db.upsert_user(aid, aname, aurl, author.get("country", {}).get("title", ""))
+            age = str(author.get("age") or "N/A")
+            country_data = author.get("country") or {}
+            country = country_data.get("title", "Unknown") if isinstance(country_data, dict) else "Unknown"
+            # Upsert user and get their total topics found count
+            topics_count = self.db.upsert_user(aid, aname, age, country, aurl)
         
-        self.db.upsert_topic(tid, aid, aname, aurl, title, likes, comments, feed_type, created)
+        self.db.upsert_topic(
+            topic_id=tid, 
+            author_id=aid, 
+            author_name=aname, 
+            avatar_url=aurl, 
+            title=title, 
+            likes=likes, 
+            comments=comments, 
+            feed_type=feed_type, 
+            created_at=created
+        )
         
         return {
-            "Topic ID": tid,
-            "Author ID": aid,
-            "Author": aname,
-            "Avatar URL": aurl,
-            "Title": title,
-            "Likes": likes,
-            "Comments": comments,
-            "Type": feed_type,
-            "Created": created
+            "topic_id": tid,
+            "author_id": aid,
+            "author_name": aname,
+            "author_topics": topics_count,
+            "avatar_url": aurl,
+            "title": title,
+            "likes": likes,
+            "comments": comments,
+            "feed_type": feed_type,
+            "created_at": created
         }
 
     def process_message(self, ws, message):
         try:
             # Verbose logging for debugging fast disconnections
-            print(f"[Tracker] RECV: {message}")
+            # print(f"[Tracker] RECV: {message}")
             
             data = json.loads(message)
+            self.log_traffic("Received", data)
             msg_type = data.get("type", "")
             action = data.get("action", "")
             req_id = data.get("request_id") or ""
@@ -150,13 +177,13 @@ class WakieTracker:
                 bulk_responses = []
                 for item in bulk_items:
                     it_action = item.get("action")
-                    it_content = item.get("content", {})
                     
                     if it_action == "topic.created":
-                        parsed = self._parse_and_store_topic(it_content, feed_type="live")
+                        it_content = item.get("content", {})
+                        parsed = self._parse_single_topic(it_content, feed_type="live")
                         if parsed:
                             with self.lock:
-                                self.live_feed[parsed["Topic ID"]] = parsed
+                                self.live_feed[parsed["topic_id"]] = parsed
                     elif it_action == "visitor.counter.updated":
                         user_profile.handle_visitor_update(self, item, ws)
                     

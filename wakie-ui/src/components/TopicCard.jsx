@@ -29,10 +29,18 @@ export function TopicCard({ topic, onUserClick, isNew }) {
         >
           <Avatar url={topic.avatar_url} name={topic.author_name} size={38} />
           <div className="min-w-0">
-            <p className="text-sm font-semibold text-white truncate
-                          group-hover:text-brand-400 transition-colors">
-              {topic.author_name || "Unknown"}
-            </p>
+            <div className="flex items-center gap-2">
+              <p className="text-sm font-semibold text-white truncate
+                            group-hover:text-brand-400 transition-colors">
+                {topic.author_name || "Unknown"}
+              </p>
+              {topic.author_topics > 0 && (
+                <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-md
+                               bg-surface-600 text-muted border border-surface-500">
+                  {topic.author_topics}
+                </span>
+              )}
+            </div>
             <p className="text-xs text-muted truncate">
               #{(topic.author_id || "").slice(0, 10)}
             </p>

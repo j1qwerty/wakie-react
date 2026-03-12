@@ -47,10 +47,10 @@ def handle_feed_response(tracker, data, feed_type="live"):
         t = i.get("content") if (
             "content" in i and isinstance(i.get("content"), dict)
         ) else i
-        parsed = tracker._parse_and_store_topic(t, feed_type=feed_type)
+        parsed = tracker._parse_single_topic(t, feed_type=feed_type)
         if parsed:
             with tracker.lock:
                 if feed_type == "personal":
-                    tracker.personal_feed[parsed["Topic ID"]] = parsed
+                    tracker.personal_feed[parsed["topic_id"]] = parsed
                 else:
-                    tracker.live_feed[parsed["Topic ID"]] = parsed
+                    tracker.live_feed[parsed["topic_id"]] = parsed
