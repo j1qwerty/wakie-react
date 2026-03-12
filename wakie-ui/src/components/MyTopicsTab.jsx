@@ -15,14 +15,14 @@ export function MyTopicsTab() {
       
       if (append && lastId) {
          await api.loadOlder("my", lastId);
-         // After requesting, short delay then refresh from DB
-         await new Promise(r => setTimeout(r, 1500));
-         const data = await api.topics({ feedType: "my", limit: 50 });
-         setTopics(data.topics || []);
       } else {
-         const data = await api.topics({ feedType: "my", limit: 50 });
-         setTopics(data.topics || []);
+         await api.loadOlder("my");
       }
+      
+      // After requesting (initial or older), short delay then refresh from DB
+      await new Promise(r => setTimeout(r, 1500));
+      const data = await api.topics({ feedType: "my", limit: 50 });
+      setTopics(data.topics || []);
     } catch (e) {
       console.error(e);
     }

@@ -12,9 +12,19 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
 
+import requests
 from config import WSS_URL
 from database import WakieDB
 from userstat import parse_profile
+
+# Import feature modules
+import chat
+import feed
+import myfeed
+import mytopics
+import users
+import user_profile
+import home
 
 class WakieTracker:
     def __init__(self):
@@ -23,12 +33,16 @@ class WakieTracker:
         self.traffic_log = []
         self.log_counter = 1
         self.lock = threading.Lock()
+        
+        self.current_token = ""
+        self.current_udid = ""
+        self.self_user_id = ""
 
         self.user_basic_info = {}
         self.user_important_stats = {}
-        self.profile_visitor_count = 0  # Global total from server
+        self.profile_visitor_count = 0 
 
-        # In-memory mirrors for fast UI access (keyed by topic_id)
+        # In-memory mirrors
         self.live_feed = {}
         self.personal_feed = {}
         self.my_feed = {}
@@ -39,11 +53,9 @@ class WakieTracker:
         self.login_event = threading.Event()
         self.last_login_error = ""
 
-        # Load any previously persisted topics into memory
         self._load_db_into_memory()
 
     def _load_db_into_memory(self):
-        """Seed in-memory dicts from DB on startup."""
         try:
             for t in self.db.get_topics(feed_type="live", limit=500):
                 self.live_feed[t["topic_id"]] = self._db_row_to_mem(t)
@@ -90,95 +102,72 @@ class WakieTracker:
         return []
 
     def _parse_and_store_topic(self, topic, feed_type="live"):
-        """Parse a raw topic dict, upsert user+topic in DB, update memory."""
-        if not isinstance(topic, dict):
-            return None
-
-        author = topic.get("author") or {}
-        topic_id = topic.get("id", "")
-        if not topic_id:
-            return None
-
-        uid = author.get("id", "")
-        name = author.get("name") or "Unknown"
-        age  = str(author.get("age") or "N/A")
-        country_data = author.get("country")
-        country = country_data.get("title", "Unknown") if isinstance(country_data, dict) else "Unknown"
-        avatar_url = author.get("avatar") or ""
-        if isinstance(avatar_url, str) and "{size}" in avatar_url:
-            avatar_url = avatar_url.replace("{size}", "80")
-
-        # Persist / update user
-        if uid:
-            self.db.upsert_user(uid, name, age, country, avatar_url)
-            topic_count = self.db.increment_user_topics(uid)
-        else:
-            topic_count = 0
-
-        likes = topic.get("likes") or 0
-        if isinstance(likes, dict):
-            likes = likes.get("count", 0)
-
-        title    = topic.get("title") or topic.get("text") or ""
-        comments = topic.get("comments") or 0
-        created  = topic.get("created") or datetime.datetime.utcnow().isoformat()
-
-        # Persist topic
-        self.db.upsert_topic(
-            topic_id=topic_id,
-            author_id=uid,
-            author_name=name,
-            avatar_url=avatar_url,
-            title=title,
-            likes=likes,
-            comments=comments,
-            feed_type=feed_type,
-            created_at=created
-        )
-
-        mem_record = {
-            "Topic ID":     topic_id,
-            "Author ID":    uid,
-            "Author":       name,
-            "Avatar URL":   avatar_url,
-            "Title":        title,
-            "Likes":        likes,
-            "Comments":     comments,
-            "_raw_created": created,
+        if not isinstance(topic, dict): return None
+        tid = topic.get("id")
+        author = topic.get("author", {})
+        if not tid or not isinstance(author, dict): return None
+        
+        aid = author.get("id")
+        aname = author.get("name", "Unknown")
+        avatar_raw = author.get("avatar")
+        aurl = avatar_raw.replace("{size}", "150") if isinstance(avatar_raw, str) else ""
+        title = topic.get("title", "")
+        likes = topic.get("likes", {}).get("count", 0) if isinstance(topic.get("likes"), dict) else 0
+        comments = topic.get("comments", 0)
+        created = topic.get("created")
+        
+        if aid:
+            self.db.upsert_user(aid, aname, aurl, author.get("country", {}).get("title", ""))
+        
+        self.db.upsert_topic(tid, aid, aname, aurl, title, likes, comments, feed_type, created)
+        
+        return {
+            "Topic ID": tid,
+            "Author ID": aid,
+            "Author": aname,
+            "Avatar URL": aurl,
+            "Title": title,
+            "Likes": likes,
+            "Comments": comments,
+            "Type": feed_type,
+            "Created": created
         }
-        return mem_record
 
     def process_message(self, ws, message):
         try:
+            # Verbose logging for debugging fast disconnections
+            print(f"[Tracker] RECV: {message}")
+            
             data = json.loads(message)
-            self.log_traffic("Received", data)
-            req_id   = data.get("request_id", "")
             msg_type = data.get("type", "")
-
-            # 1. Bulk real-time stream (live topics pushed by server)
-            if msg_type == "bulk_request":
+            action = data.get("action", "")
+            req_id = data.get("request_id") or ""
+            
+            # 1. Handle Bulk (Wakie uses 'bulk_request')
+            if msg_type in ["bulk", "bulk_request"]:
+                # The bulk list can be in 'items' or 'bulk' key
+                bulk_items = data.get("items") or data.get("bulk") or []
                 bulk_responses = []
-                for item in data.get("bulk", []):
-                    action = item.get("action")
-                    content = item.get("content", {})
+                for item in bulk_items:
+                    it_action = item.get("action")
+                    it_content = item.get("content", {})
                     
-                    if action == "topic.created":
-                        parsed = self._parse_and_store_topic(content, feed_type="live")
+                    if it_action == "topic.created":
+                        parsed = self._parse_and_store_topic(it_content, feed_type="live")
                         if parsed:
                             with self.lock:
                                 self.live_feed[parsed["Topic ID"]] = parsed
+                    elif it_action == "visitor.counter.updated":
+                        user_profile.handle_visitor_update(self, item, ws)
                     
-                    elif action == "visitor.counter.updated":
-                        # Update global count from "total" field
-                        with self.lock:
-                            self.profile_visitor_count = content.get("total", self.profile_visitor_count)
-                        self.fetch_visitors(ws)
-
+                    # Always append a response for each item in bulk, even if request_id is missing, as per the old working protocol
                     bulk_responses.append({
                         "content": {}, "ok": True,
                         "request_id": item.get("request_id"),
                         "type": "response"
                     })
+                
+                # Send the bulk_response regardless of req_id presence
                 ws.send(json.dumps({
                     "bulk": bulk_responses,
                     "request_id": req_id,
@@ -186,203 +175,107 @@ class WakieTracker:
                 }))
                 return
 
-            # 2. Auth Login response
+            # Generic response to server-initiated requests
+            if msg_type == "request" and req_id:
+                ws.send(json.dumps({
+                    "content": {},
+                    "ok": True,
+                    "request_id": req_id,
+                    "type": "response"
+                }))
+                # Continue processing for specific actions below if needed
+
+
+            # 2. Key Action Routing
             if req_id.startswith("auth.login"):
-                if data.get("ok"):
-                    self.is_connected = True
-                    profile_raw = data.get("content", {}).get("profile", {})
-                    basic, stats = parse_profile(profile_raw)
-                    with self.lock:
-                        self.user_basic_info  = basic
-                        self.user_important_stats = stats
-                        self.profile_visitor_count = data.get("content", {}).get("visitors_count", 0)
-                    
-                    # Persist self profile
-                    uid = profile_raw.get("id")
-                    if uid:
-                        self.db.upsert_self_profile(
-                            user_id=uid,
-                            name=basic.get("Name"),
-                            age=str(basic.get("Age")),
-                            gender=basic.get("Gender"),
-                            country=basic.get("Country"),
-                            about=basic.get("About"),
-                            avatar_url=basic.get("Avatar URL"),
-                            stats_dict=stats
-                        )
+                user_profile.handle_login_response(self, data, ws)
+            
+            elif req_id in ["feed.get_live", "feed.get_history"]:
+                feed.handle_feed_response(self, data, feed_type="live")
+            
+            elif req_id in ["feed.personal.get_personal", "feed.personal.get_history"]:
+                feed.handle_feed_response(self, data, feed_type="personal")
+                
+            elif req_id.startswith("feed.get_user_cards") or req_id.startswith("topic.get_list"):
+                mytopics.handle_my_topics_response(self, data)
+                
+            elif req_id.startswith("chat.get_list"):
+                chat.handle_chat_response(self, data)
+                
+            elif req_id.startswith("visitor.get_list"):
+                user_profile.handle_visitor_list(self, data)
 
-                    self.fetch_feeds(ws)
-                    self.fetch_visitors(ws) # Get initial visitors
-                    self.start_background_polling(ws)
-                    self.login_event.set()
-                else:
-                    self.is_connected = False
-                    self.last_login_error = data.get("content", {}).get("error", "Unknown Error")
-                    self.login_event.set()
-                return
-
-            # 3. Feed / history responses
-            feed_map = {
-                "feed.get_live":                  "live",
-                "feed.personal.get_personal":     "personal",
-                "feed.get_history":               "live",
-                "feed.personal.get_history":      "personal",
-            }
-            if req_id in feed_map:
-                ft = feed_map[req_id]
-                raw_items = self._extract_items_safely(data.get("content"))
-                for i in raw_items:
-                    if not isinstance(i, dict):
-                        continue
-                    t = i.get("content") if (
-                        "content" in i and isinstance(i.get("content"), dict)
-                    ) else i
-                    parsed = self._parse_and_store_topic(t, feed_type=ft)
-                    if parsed:
-                        with self.lock:
-                            if ft == "personal":
-                                self.personal_feed[parsed["Topic ID"]] = parsed
-                            else:
-                                self.live_feed[parsed["Topic ID"]] = parsed
-
-            # 3b. My Topics response
-            if req_id.startswith("topic.get_list"):
-                raw_items = self._extract_items_safely(data.get("content"))
-                for i in raw_items:
-                    if not isinstance(i, dict): continue
-                    t = i.get("content") if "content" in i else i
-                    parsed = self._parse_and_store_topic(t, feed_type="my")
-                    if parsed:
-                        with self.lock:
-                            self.my_feed[parsed["Topic ID"]] = parsed
-
-            # 4. Visitor updates
+            # 3. Message Type Routing (Push notifications)
             if msg_type == "visitor.counter.updated":
-                with self.lock:
-                    self.profile_visitor_count = data.get("content", {}).get("total", self.profile_visitor_count)
-                self.fetch_visitors(ws)
-
-            if req_id.startswith("visitor.get_list"):
-                visitors = self._extract_items_safely(data.get("content"))
-                for v in visitors:
-                    if not isinstance(v, dict): continue
-                    vid = v.get("id")
-                    if not vid: continue
-                    vname = v.get("name", "Unknown")
-                    vavatar = v.get("avatar", "").replace("{size}", "80")
-                    vcountry = v.get("country", {}).get("title", "Unknown") if isinstance(v.get("country"), dict) else "Unknown"
-                    vseen = v.get("last_seen") or datetime.datetime.utcnow().isoformat()
-                    self.db.upsert_visitor(vid, vname, vavatar, vcountry, vseen)
+                user_profile.handle_visitor_update(self, data, ws)
 
         except Exception as e:
-            raw_msg = str(message)
-            self.log_traffic("Error", {"error": str(e), "raw": raw_msg[:500]})
+            self.log_traffic("Error", {"error": str(e), "message_preview": str(message)[:200]})
 
     def start_background_polling(self, ws):
-        """Poll for new topics every 2 seconds."""
         def poll():
             while self.is_connected:
                 time.sleep(2)
-                if not self.is_connected:
-                    break
+                if not self.is_connected: break
                 try:
-                    self.fetch_feeds(ws)
-                except Exception:
-                    pass
+                    feed.fetch_live_feed(self, ws)
+                    myfeed.fetch_personal_feed(self, ws)
+                except Exception: pass
         threading.Thread(target=poll, daemon=True).start()
 
-    def fetch_feeds(self, ws):
-        """Fetch latest topics for live and personal feeds."""
-        live_payload = {
-            "action": "feed.get",
-            "content": {"is_history": True, "direction": "desc", "limit": 20},
-            "request_id": "feed.get_live",
-            "type": "request"
-        }
-        ws.send(json.dumps(live_payload))
-        self.log_traffic("Sent", live_payload)
-
-        personal_payload = {
-            "action": "feed.personal.get",
-            "content": {"direction": "desc", "limit": 20},
-            "request_id": "feed.personal.get_personal",
-            "type": "request"
-        }
-        ws.send(json.dumps(personal_payload))
-        self.log_traffic("Sent", personal_payload)
-
-    def fetch_visitors(self, ws):
-        """Fetch latest profile visitors."""
-        payload = {
-            "action": "visitor.get_list_v2",
-            "content": {"is_reset_new_counter": True, "direction": "desc", "limit": 40},
-            "request_id": f"visitor.get_list_{int(time.time())}",
-            "type": "request"
-        }
-        if self.is_connected:
-            ws.send(json.dumps(payload))
-            self.log_traffic("Sent", payload)
-
-    def fetch_my_topics(self, ws, last_id=None):
-        """Fetch own topics list."""
-        payload = {
-            "action": "topic.get_list",
-            "content": {
-                "limit": 20,
-                "is_history": True,
-                "direction": "desc"
-            },
-            "request_id": f"topic.get_list_{int(time.time())}",
-            "type": "request"
-        }
-        if last_id:
-            payload["content"]["last_id"] = last_id
-            
-        if self.is_connected:
-            ws.send(json.dumps(payload))
-            self.log_traffic("Sent", payload)
-
-    def fetch_history(self, feed_type="live"):
-        """Paginate older topics using the oldest topic_id as cursor."""
-        oldest_id = self.db.get_oldest_topic_id(feed_type)
-        if not oldest_id:
-            print(f"[Tracker] No topics yet for feed_type={feed_type}, cannot paginate.")
-            return
-
-        action = "feed.get" if feed_type == "live" else "feed.personal.get"
-        req_id = "feed.get_history" if feed_type == "live" else "feed.personal.get_history"
-
-        payload = {
-            "action": action,
-            "content": {
-                "is_history": True,
-                "direction": "desc",
-                "limit": 20,
-                "last_id": oldest_id
-            },
-            "request_id": req_id,
-            "type": "request"
-        }
-
-        if self.ws_app is not None and self.is_connected:
-            self.ws_app.send(json.dumps(payload))
-            self.log_traffic("Sent", payload)
-        else:
-            print(f"[Tracker] Cannot paginate: not connected.")
-
-    def get_topics_for_api(self, feed_type=None, limit=50, offset=0,
-                           user_id=None, search=None):
-        """Return topics from DB as list of dicts for the API."""
-        return self.db.get_topics(
-            feed_type=feed_type, limit=limit, offset=offset,
-            user_id=user_id, search=search
-        )
+    # Delegate API methods
+    def get_topics_for_api(self, **kwargs):
+        return home.get_topics_for_api(self, **kwargs)
 
     def get_users_for_api(self):
-        return self.db.get_all_users()
+        return users.get_users_for_api(self)
 
     def get_db_stats(self):
-        return self.db.get_stats()
+        return home.get_db_stats(self)
+
+    def fetch_history(self, feed_type="live"):
+        feed.fetch_history(self, feed_type)
+
+    def fetch_my_topics(self, ws, last_id=None):
+        mytopics.fetch_my_topics(self, ws, last_id)
+
+    def fetch_chats(self, ws, last_id=None, topic_id=None):
+        chat.fetch_chats(self, ws, last_id, topic_id)
+
+    def fetch_visitors(self, ws):
+        user_profile.fetch_visitors(self, ws)
+
+    def export_topics_csv(self):
+        import csv
+        try:
+            topics = self.db.get_topics(limit=100000)
+            if not topics: return False
+            os.makedirs("exports", exist_ok=True)
+            target = "exports/topics_export.csv"
+            with open(target, 'w', newline='', encoding='utf-8') as f:
+                writer = csv.DictWriter(f, fieldnames=topics[0].keys())
+                writer.writeheader()
+                writer.writerows(topics)
+            return True
+        except: return False
+
+    def export_images(self, target_folder="exports/avatars"):
+        try:
+            os.makedirs(target_folder, exist_ok=True)
+            users_list = self.db.get_all_users()
+            count = 0
+            for u in users_list:
+                url = u.get("avatar_url")
+                if not url: continue
+                url = url.replace("{size}", "150")
+                path = os.path.join(target_folder, f"{u.get('user_id')}.jpg")
+                if not os.path.exists(path):
+                    r = requests.get(url, timeout=5)
+                    if r.status_code == 200:
+                        with open(path, 'wb') as f: f.write(r.content)
+                        count += 1
+            return count
+        except: return 0
 
     def connect(self, token, udid, payload_str):
         if self.is_connected and self.ws_app:
@@ -390,10 +283,8 @@ class WakieTracker:
         try:
             payload = json.loads(payload_str)
             if isinstance(payload, dict) and "content" in payload:
-                content = payload["content"]
-                if isinstance(content, dict):
-                    content["auth_token"] = token
-                    payload["content"]["now"] = datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
+                payload["content"]["auth_token"] = token
+                payload["content"]["now"] = datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
 
             headers = [
                 f"X-AUTH-TOKEN: {token}",
@@ -403,33 +294,39 @@ class WakieTracker:
                 "Accept-Language: en-US",
                 "Sec-WebSocket-Extensions: permessage-deflate; client_max_window_bits"
             ]
+            self.current_token = token
+            self.current_udid = udid
             self.login_event.clear()
             self.last_login_error = ""
             self.is_connected = False
-            self.log_counter = 1
             self.traffic_log.clear()
 
             def on_open(ws):
                 ws.send(json.dumps(payload))
                 self.log_traffic("Sent", payload)
 
-            def on_close(ws, c, m):
+            def on_close(ws, *args):
                 self.is_connected = False
-                self.log_traffic("System", {"status": "Disconnected"})
+                # Handle different websocket-client versions
+                code = args[0] if len(args) > 0 else "N/A"
+                msg = args[1] if len(args) > 1 else "N/A"
+                print(f"[Tracker] Disconnected. Code: {code}, Msg: {msg}")
+                self.log_traffic("System", {"status": "Disconnected", "code": code, "msg": msg})
+
+            def on_error(ws, err):
+                print(f"[Tracker] WebSocket Error: {err}")
+                self.log_traffic("System", {"error": str(err)})
 
             self.ws_app = websocket.WebSocketApp(
                 WSS_URL, header=headers,
                 on_open=on_open,
                 on_message=self.process_message,
-                on_close=on_close
+                on_close=on_close,
+                on_error=on_error
             )
-            threading.Thread(
-                target=self.ws_app.run_forever,
-                kwargs={"ping_interval": 30},
-                daemon=True
-            ).start()
+            threading.Thread(target=self.ws_app.run_forever, daemon=True).start()
 
-            if self.login_event.wait(timeout=8.0):
+            if self.login_event.wait(timeout=10.0):
                 return "connected" if self.is_connected else f"error:{self.last_login_error}"
             return "timeout"
         except Exception as e:

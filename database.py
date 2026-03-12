@@ -71,6 +71,15 @@ class WakieDB:
                     last_seen   TEXT
                 );
 
+                CREATE TABLE IF NOT EXISTS app_accounts (
+                    token       TEXT PRIMARY KEY,
+                    udid        TEXT,
+                    user_id     TEXT,
+                    name        TEXT,
+                    avatar_url  TEXT,
+                    last_used   TEXT
+                );
+
                 CREATE TABLE IF NOT EXISTS settings (
                     key         TEXT PRIMARY KEY,
                     value       TEXT
@@ -84,13 +93,63 @@ class WakieDB:
                     ts          TEXT
                 );
 
+                CREATE TABLE IF NOT EXISTS chats (
+                    topic_id      TEXT PRIMARY KEY,
+                    other_user_id TEXT,
+                    other_name    TEXT,
+                    avatar_url    TEXT,
+                    last_message  TEXT,
+                    unread_count  INTEGER DEFAULT 0,
+                    updated_at    TEXT
+                );
+
+                CREATE TABLE IF NOT EXISTS chat_messages (
+                    message_id    TEXT PRIMARY KEY,
+                    topic_id      TEXT,
+                    author_id     TEXT,
+                    text          TEXT,
+                    created_at    TEXT,
+                    created_ts    INTEGER
+                );
+
                 CREATE INDEX IF NOT EXISTS idx_topics_created ON topics(created_at DESC);
                 CREATE INDEX IF NOT EXISTS idx_topics_feed    ON topics(feed_type);
                 CREATE INDEX IF NOT EXISTS idx_topics_author  ON topics(author_id);
                 CREATE INDEX IF NOT EXISTS idx_topics_day     ON topics(date_day);
                 CREATE INDEX IF NOT EXISTS idx_users_seen     ON users(last_seen DESC);
                 CREATE INDEX IF NOT EXISTS idx_visitors_seen  ON visitors(last_seen DESC);
+                CREATE INDEX IF NOT EXISTS idx_visitors_seen  ON visitors(last_seen DESC);
+                CREATE INDEX IF NOT EXISTS idx_accounts_used  ON app_accounts(last_used DESC);
+                CREATE INDEX IF NOT EXISTS idx_chats_updated  ON chats(updated_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_messages_topic ON chat_messages(topic_id, created_ts DESC);
             """)
+            
+            # Seed initial users
+            conn.execute("""
+                INSERT OR IGNORE INTO app_accounts (token, udid, name, avatar_url, last_used)
+                VALUES 
+                ('04b068019bef049f57a86ddd766ca523efa06243b48cc2f69df23c29dd4a1f3f', '062123a9-a0f2-3874-89a8-61ed044b7921', 'User 1 (Primary)', '', strftime('%Y-%m-%dT%H:%M:%S', 'now')),
+                ('fb472cb0e639d204edba115f7781ee42130c4f19416724be9aec1ecfbdc2428f', '32d84b6d96fa6822-32d84b6d96fa6822-32d84b6d96fa6822', 'User 2 (HAR Capture)', '', strftime('%Y-%m-%dT%H:%M:%S', 'now'))
+            """)
+
+    # ─────────────────────────── APP ACCOUNTS ───────────────────────────
+    def upsert_app_account(self, token, udid, user_id, name, avatar_url):
+        now = datetime.datetime.utcnow().isoformat()
+        with self.lock:
+            with self._get_conn() as conn:
+                conn.execute("""
+                    INSERT INTO app_accounts(token, udid, user_id, name, avatar_url, last_used)
+                    VALUES(?,?,?,?,?,?)
+                    ON CONFLICT(token) DO UPDATE SET
+                        udid=excluded.udid, user_id=excluded.user_id,
+                        name=excluded.name, avatar_url=excluded.avatar_url,
+                        last_used=excluded.last_used
+                """, (token, udid, user_id, name, avatar_url, now))
+
+    def get_app_accounts(self):
+        with self._get_conn() as conn:
+            rows = conn.execute("SELECT * FROM app_accounts ORDER BY last_used DESC").fetchall()
+        return [dict(r) for r in rows]
 
     # ─────────────────────────── USERS ───────────────────────────
 
@@ -142,7 +201,7 @@ class WakieDB:
     def upsert_topic(self, topic_id, author_id, author_name, avatar_url,
                      title, likes, comments, feed_type, created_at):
         now = datetime.datetime.utcnow().isoformat()
-        day = (str(created_at) if created_at else now)[:10]  # YYYY-MM-DD
+        day = str(created_at or now)[:10]  # YYYY-MM-DD
         with self.lock:
             with self._get_conn() as conn:
                 conn.execute("""
@@ -205,6 +264,50 @@ class WakieDB:
                 (feed_type,)
             ).fetchone()
         return row["topic_id"] if row else None
+
+    # ─────────────────────────── CHATS & MESSAGES ───────────────────────────
+
+    def upsert_chat(self, topic_id, other_user_id, other_name, avatar_url, last_message, unread_count, updated_at):
+        with self.lock:
+            with self._get_conn() as conn:
+                conn.execute("""
+                    INSERT INTO chats(topic_id, other_user_id, other_name, avatar_url, last_message, unread_count, updated_at)
+                    VALUES(?,?,?,?,?,?,?)
+                    ON CONFLICT(topic_id) DO UPDATE SET
+                        other_user_id=excluded.other_user_id,
+                        other_name=excluded.other_name,
+                        avatar_url=excluded.avatar_url,
+                        last_message=excluded.last_message,
+                        unread_count=excluded.unread_count,
+                        updated_at=excluded.updated_at
+                """, (topic_id, other_user_id, other_name, avatar_url, last_message, unread_count, updated_at))
+
+    def get_chats(self, limit=100, offset=0):
+        with self._get_conn() as conn:
+            rows = conn.execute("SELECT * FROM chats ORDER BY updated_at DESC LIMIT ? OFFSET ?", (limit, offset)).fetchall()
+        return [dict(r) for r in rows]
+
+    def upsert_chat_message(self, message_id, topic_id, author_id, text, created_at, created_ts):
+        with self.lock:
+            with self._get_conn() as conn:
+                conn.execute("""
+                    INSERT INTO chat_messages(message_id, topic_id, author_id, text, created_at, created_ts)
+                    VALUES(?,?,?,?,?,?)
+                    ON CONFLICT(message_id) DO UPDATE SET
+                        text=excluded.text,
+                        updated_at=excluded.created_at
+                        -- Ignore if already there
+                """, (message_id, topic_id, author_id, text, created_at, created_ts))
+
+    def get_chat_messages(self, topic_id, limit=50, offset=0):
+        with self._get_conn() as conn:
+            rows = conn.execute("""
+                SELECT * FROM chat_messages 
+                WHERE topic_id = ? 
+                ORDER BY created_ts DESC 
+                LIMIT ? OFFSET ?
+            """, (topic_id, limit, offset)).fetchall()
+        return [dict(r) for r in rows]
 
     # ─────────────────────────── EVENTS ───────────────────────────
 
@@ -286,12 +389,14 @@ class WakieDB:
             total_topics = conn.execute("SELECT COUNT(*) FROM topics").fetchone()[0]
             live_count   = conn.execute("SELECT COUNT(*) FROM topics WHERE feed_type='live'").fetchone()[0]
             pers_count   = conn.execute("SELECT COUNT(*) FROM topics WHERE feed_type='personal'").fetchone()[0]
+            my_count     = conn.execute("SELECT COUNT(*) FROM topics WHERE feed_type='my'").fetchone()[0]
             users_count  = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
             visitor_count = conn.execute("SELECT COUNT(*) FROM visitors").fetchone()[0]
         return {
             "total_topics": total_topics,
             "live_topics":  live_count,
             "personal_topics": pers_count,
+            "my_topics": my_count,
             "users_count": users_count,
             "stored_visitors": visitor_count
         }

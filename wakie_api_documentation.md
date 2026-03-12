@@ -28,7 +28,7 @@ Sec-WebSocket-Extensions: permessage-deflate; client_max_window_bits
 
 2. **User 2 (HAR Capture):**
    - Token: `fb472cb0e639d204edba115f7781ee42130c4f19416724be9aec1ecfbdc2428f`
-   - UDID: Not specified in HAR
+   - UDID: 32d84b6d96fa6822-32d84b6d96fa6822-32d84b6d96fa6822
 
 ### Login Request Payload Structure
 ```json

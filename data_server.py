@@ -134,6 +134,24 @@ class DataHandler(BaseHTTPRequestHandler):
             visitors = t.db.get_visitors(limit=100)
             return self._send_json({"visitors": visitors})
 
+        # ── /accounts ────────────────────────────────────────────
+        if path == "/accounts":
+            accounts = t.db.get_app_accounts()
+            return self._send_json({"accounts": accounts})
+
+        # ── /chats ───────────────────────────────────────────────
+        if path == "/chats":
+            chats = t.db.get_chats()
+            return self._send_json({"chats": chats})
+
+        # ── /chat_messages ───────────────────────────────────────
+        if path == "/chat_messages":
+            topic_id = qs.get("topic_id", [""])[0]
+            if not topic_id:
+                return self._send_json({"error": "topic_id required"}, 400)
+            messages = t.db.get_chat_messages(topic_id)
+            return self._send_json({"messages": messages})
+
         # ── /settings ────────────────────────────────────────────
         if path == "/settings":
             return self._send_json(t.db.get_all_settings())
@@ -196,6 +214,13 @@ class DataHandler(BaseHTTPRequestHandler):
             else:
                 t.fetch_history(feed_type)
             return self._send_json({"result": "pagination_requested", "feed_type": feed_type})
+
+        # ── /load_chats ──────────────────────────────────────────
+        if path == "/load_chats":
+            req_topic_id = payload.get("topic_id")
+            req_last_id = payload.get("last_id")
+            t.fetch_chats(t.ws_app, last_id=req_last_id, topic_id=req_topic_id)
+            return self._send_json({"result": "chat_load_requested"})
 
         # ── /settings ────────────────────────────────────────────
         if path == "/settings":

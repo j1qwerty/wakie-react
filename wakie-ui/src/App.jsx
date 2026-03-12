@@ -5,6 +5,7 @@ import { HomePage }  from "./pages/HomePage";
 import { FeedPage }  from "./pages/FeedPage";
 import { UsersPage } from "./pages/UsersPage";
 import { ProfilePage } from "./pages/ProfilePage";
+import { ChatsPage } from "./pages/ChatsPage";
 import { usePolling } from "./hooks/usePolling";
 import { api } from "./api";
 
@@ -58,6 +59,9 @@ export default function App() {
             initialFilterUserId={filterUid} 
             onClearFilter={clearFilter}
           />
+        )}
+        {page === "chats" && (
+          <ChatsPage connected={connected} />
         )}
         {page === "users" && (
           <UsersPage connected={connected} onUserSelect={handleUserSelect} />

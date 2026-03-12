@@ -10,11 +10,16 @@ export function HomePage({ status, onConnected }) {
   const [udid,     setUdid]    = useState("062123a9-a0f2-3874-89a8-61ed044b7921");
   const [loading,  setLoading] = useState(false);
   const [msg,      setMsg]     = useState(null); // { text, type: 'success'|'error'|'info' }
+  const [accounts, setAccounts] = useState([]);
 
   useEffect(() => {
     api.config().then((cfg) => {
       setToken(cfg.token || "");
       setUdid(cfg.udid  || "");
+    }).catch(() => {});
+
+    api.getAccounts().then(res => {
+      if (res && res.accounts) setAccounts(res.accounts);
     }).catch(() => {});
   }, []);
 
@@ -85,6 +90,42 @@ export function HomePage({ status, onConnected }) {
           Once connected the tracker runs in background, fetching new topics
           every&nbsp;2&nbsp;seconds and saving all data to SQLite automatically.
         </p>
+
+        {/* Existing Accounts List */}
+        {!connected && accounts && accounts.length > 0 && (
+          <div className="mb-4">
+            <label className="block text-xs font-medium text-gray-400 mb-2">Saved Accounts</label>
+            <div className="flex flex-col gap-2">
+              {accounts.map(acc => (
+                <button
+                  key={acc.token}
+                  onClick={() => {
+                    setToken(acc.token);
+                    setUdid(acc.udid);
+                  }}
+                  className={`
+                    flex items-center gap-3 p-3 rounded-xl border text-left transition-all
+                    ${token === acc.token 
+                      ? 'bg-brand-500/10 border-brand-500/50' 
+                      : 'bg-surface-700 border-surface-600 hover:border-surface-500'}
+                  `}
+                >
+                  <div className="w-8 h-8 rounded-full overflow-hidden bg-surface-600 flex-shrink-0">
+                    {acc.avatar_url ? (
+                      <img src={acc.avatar_url} alt="" className="w-full h-full object-cover" />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center text-xs text-muted">User</div>
+                    )}
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-white">{acc.name || "Unknown"}</h3>
+                    <p className="text-[10px] font-mono text-muted truncate max-w-[200px]">{acc.token.slice(0, 15)}...</p>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Token */}
         <div className="mb-3">

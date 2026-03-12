@@ -16,6 +16,7 @@ export const api = {
   config:     ()        => req("/config"),
   profile:    ()        => req("/profile"),
   visitors:   ()        => req("/visitors"),
+  getAccounts:()        => req("/accounts"),
   getSettings: ()       => req("/settings"),
   saveSettings: (body)  => req("/settings", { method: "POST", body: JSON.stringify(body) }),
   exportTopics: ()      => req("/export/topics", { method: "POST", body: "{}" }),
@@ -36,6 +37,11 @@ export const api = {
     if (search) p.set("search", search);
     return req(`/users?${p}`);
   },
+
+  getChats: () => req("/chats"),
+  getChatMessages: (topicId) => req(`/chat_messages?topic_id=${topicId}`),
+  loadChats: (topicId, lastId) => 
+    req("/load_chats", { method: "POST", body: JSON.stringify({ topic_id: topicId, last_id: lastId }) }),
 
   connect: (body) =>
     req("/connect", { method: "POST", body: JSON.stringify(body) }),
