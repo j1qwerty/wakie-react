@@ -41,6 +41,7 @@ class WakieTracker:
         self.user_basic_info = {}
         self.user_important_stats = {}
         self.profile_visitor_count = 0 
+        self.user_basic_info_token = None
 
         # In-memory mirrors
         self.live_feed = {}
@@ -49,6 +50,10 @@ class WakieTracker:
 
         # SQLite persistent storage
         self.db = WakieDB()
+        self.active_account_token = (
+            self.db.get_setting("active_account_token")
+            or self.db.get_most_recent_account_token()
+        )
 
         self.login_event = threading.Event()
         self.last_login_error = ""
@@ -57,14 +62,35 @@ class WakieTracker:
 
     def _load_db_into_memory(self):
         try:
-            for t in self.db.get_topics(feed_type="live", limit=500):
+            if not self.active_account_token:
+                return
+            for t in self.db.get_topics(account_token=self.active_account_token, feed_type="live", limit=500):
                 self.live_feed[t["topic_id"]] = self._db_row_to_mem(t)
-            for t in self.db.get_topics(feed_type="personal", limit=500):
+            for t in self.db.get_topics(account_token=self.active_account_token, feed_type="personal", limit=500):
                 self.personal_feed[t["topic_id"]] = self._db_row_to_mem(t)
-            for t in self.db.get_topics(feed_type="my", limit=500):
+            for t in self.db.get_topics(account_token=self.active_account_token, feed_type="my", limit=500):
                 self.my_feed[t["topic_id"]] = self._db_row_to_mem(t)
         except Exception as e:
             print(f"[Tracker] Failed to load DB into memory: {e}")
+
+    def set_active_account(self, token):
+        with self.lock:
+            self.active_account_token = token
+            if token:
+                self.db.set_setting("active_account_token", token)
+            else:
+                self.db.set_setting("active_account_token", "")
+            self.live_feed = {}
+            self.personal_feed = {}
+            self.my_feed = {}
+            self.user_basic_info = {}
+            self.user_important_stats = {}
+            self.profile_visitor_count = 0
+            self.user_basic_info_token = None
+            self._load_db_into_memory()
+
+    def get_active_account(self):
+        return self.active_account_token
 
     def _db_row_to_mem(self, row):
         return {
@@ -127,7 +153,8 @@ class WakieTracker:
         created = topic.get("created")
         
         topics_count = 1
-        if aid:
+        account_token = self.active_account_token or self.current_token
+        if aid and account_token:
             if aid == self.self_user_id:
                 feed_type = "my"
             
@@ -135,9 +162,15 @@ class WakieTracker:
             country_data = author.get("country") or {}
             country = country_data.get("title", "Unknown") if isinstance(country_data, dict) else "Unknown"
             # Upsert user and get their total topics found count
-            topics_count = self.db.upsert_user(aid, aname, age, country, aurl)
+            topics_count = self.db.upsert_user(account_token, aid, aname, age, country, aurl)
+
+            # Use stored avatar path for topics when available
+            stored_user = self.db.get_user_by_id(account_token, aid)
+            if stored_user and stored_user.get("avatar_path"):
+                aurl = stored_user["avatar_path"]
         
         self.db.upsert_topic(
+            account_token=account_token,
             topic_id=tid, 
             author_id=aid, 
             author_name=aname, 
@@ -225,6 +258,12 @@ class WakieTracker:
             
             elif req_id in ["feed.personal.get_personal", "feed.personal.get_history"]:
                 feed.handle_feed_response(self, data, feed_type="personal")
+            
+            elif req_id.startswith("feed.next"):
+                feed.handle_feed_response(self, data, feed_type="live")
+            
+            elif req_id.startswith("feed.personal.next"):
+                feed.handle_feed_response(self, data, feed_type="personal")
                 
             elif req_id.startswith("feed.get_user_cards") or req_id.startswith("topic.get_list"):
                 mytopics.handle_my_topics_response(self, data)
@@ -275,30 +314,37 @@ class WakieTracker:
     def fetch_my_topics(self, ws, last_id=None, limit=50):
         mytopics.fetch_my_topics(self, ws, last_id, limit)
 
-    def fetch_chats(self, ws, last_id=None, topic_id=None):
-        chat.fetch_chats(self, ws, last_id, topic_id)
+    def fetch_chats(self, ws, last_id=None, topic_id=None, limit=50):
+        chat.fetch_chats(self, ws, last_id, topic_id, limit)
 
     def fetch_visitors(self, ws):
         user_profile.fetch_visitors(self, ws)
 
-    def export_topics_csv(self):
+    def export_topics_csv(self, feed_type=None):
         import csv
         try:
-            topics = self.db.get_topics(limit=100000)
-            if not topics: return False
+            topics = self.db.get_topics(
+                account_token=self.active_account_token,
+                feed_type=feed_type,
+                limit=100000
+            )
+            if not topics:
+                return False, None
             os.makedirs("exports", exist_ok=True)
-            target = "exports/topics_export.csv"
+            suffix = feed_type or "all"
+            target = f"exports/topics_{suffix}_export.csv"
             with open(target, 'w', newline='', encoding='utf-8') as f:
                 writer = csv.DictWriter(f, fieldnames=topics[0].keys())
                 writer.writeheader()
                 writer.writerows(topics)
-            return True
-        except: return False
+            return True, target
+        except:
+            return False, None
 
     def export_images(self, target_folder="exports/avatars"):
         try:
             os.makedirs(target_folder, exist_ok=True)
-            users_list = self.db.get_all_users()
+            users_list = self.db.get_all_users(self.active_account_token)
             count = 0
             for u in users_list:
                 url = u.get("avatar_url")
@@ -332,6 +378,7 @@ class WakieTracker:
             ]
             self.current_token = token
             self.current_udid = udid
+            self.set_active_account(token)
             self.login_event.clear()
             self.last_login_error = ""
             self.is_connected = False
@@ -360,7 +407,10 @@ class WakieTracker:
                 on_close=on_close,
                 on_error=on_error
             )
-            threading.Thread(target=self.ws_app.run_forever, daemon=True).start()
+            threading.Thread(
+                target=lambda: self.ws_app.run_forever(ping_interval=30, ping_timeout=10),
+                daemon=True
+            ).start()
 
             if self.login_event.wait(timeout=10.0):
                 return "connected" if self.is_connected else f"error:{self.last_login_error}"

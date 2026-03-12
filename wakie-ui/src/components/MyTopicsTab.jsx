@@ -1,56 +1,60 @@
 import { useState, useEffect, useRef } from "react";
-import { MessageSquare, RefreshCcw, Download } from "lucide-react";
+import { MessageSquare, RefreshCcw } from "lucide-react";
 import { api } from "../api";
 import { TopicCard } from "./TopicCard";
 
-export function MyTopicsTab({ connected }) {
+const LIMIT = 30;
+
+export function MyTopicsTab({ connected, canFetchRemote }) {
   const [topics, setTopics] = useState([]);
   const [loading, setLoading] = useState(false);
   const [loadingAll, setLoadingAll] = useState(false);
   const [totalTopics, setTotalTopics] = useState(0);
   const loadingAllRef = useRef(false);
+  const offsetRef = useRef(0);
+  const knownIds = useRef(new Set());
   const lastIdRef = useRef(null);
+
+  async function fetchPage(offset, replace = false) {
+    const data = await api.topics({ feedType: "my", limit: LIMIT, offset });
+    const incoming = data.topics || [];
+    const deduped = incoming.filter((t) => !knownIds.current.has(t.topic_id));
+    deduped.forEach((t) => knownIds.current.add(t.topic_id));
+    setTotalTopics(data.total || 0);
+    if (replace) {
+      setTopics(deduped);
+    } else {
+      setTopics((prev) => [...prev, ...deduped]);
+    }
+    offsetRef.current = offset + incoming.length;
+    if (incoming.length > 0) {
+      lastIdRef.current = incoming[incoming.length - 1].topic_id;
+    }
+    return { added: deduped.length, total: data.total || 0, fetched: incoming.length };
+  }
 
   async function loadTopics(append = false) {
     if (loading) return;
     setLoading(true);
     try {
-      const lastId = append && topics.length > 0 ? topics[topics.length - 1].topic_id : null;
-
-      if (append && lastId) {
-        await api.loadOlder("my", lastId);
-      } else {
-        await api.loadOlder("my");
-        lastIdRef.current = null;
+      if (!append) {
+        knownIds.current = new Set();
+        offsetRef.current = 0;
       }
 
-      // After requesting (initial or older), short delay then refresh from DB
-      await new Promise(r => setTimeout(r, 1500));
-
-      const data = await api.topics({ feedType: "my", limit: 50 });
-
-      if (append) {
-        // Append new topics to existing ones
-        setTopics(prevTopics => {
-          const existingIds = new Set(prevTopics.map(t => t.topic_id));
-          const newTopics = (data.topics || []).filter(t => !existingIds.has(t.topic_id));
-          return [...prevTopics, ...newTopics];
-        });
-      } else {
-        // Replace topics (initial load)
-        setTopics(data.topics || []);
+      const lastId = append ? lastIdRef.current : null;
+      if (canFetchRemote) {
+        await api.loadOlder("my", lastId || null);
+        await new Promise(r => setTimeout(r, 1500));
       }
 
-      setTotalTopics(data.total || 0);
-
-      // Update lastIdRef for next pagination
-      if (data.topics && data.topics.length > 0) {
-        lastIdRef.current = data.topics[data.topics.length - 1].topic_id;
-      }
+      return await fetchPage(offsetRef.current, !append);
     } catch (e) {
       console.error(e);
+      return null;
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   }
 
   async function loadAllTopics() {
@@ -59,41 +63,16 @@ export function MyTopicsTab({ connected }) {
     loadingAllRef.current = true;
 
     try {
-      // Load initial batch
-      await api.loadOlder("my");
-      await new Promise(r => setTimeout(r, 1500));
-      let data = await api.topics({ feedType: "my", limit: 50 });
-      setTopics(data.topics || []);
-      setTotalTopics(data.total || 0);
-
-      if (data.topics && data.topics.length > 0) {
-        lastIdRef.current = data.topics[data.topics.length - 1].topic_id;
-      }
-
-      // Keep loading until all topics are loaded
-      while (loadingAllRef.current && lastIdRef.current) {
-        await api.loadOlder("my", lastIdRef.current);
-        await new Promise(r => setTimeout(r, 1500));
-
-        data = await api.topics({ feedType: "my", limit: 50 });
-
-        if (data.topics && data.topics.length > 0) {
-          setTopics(prevTopics => {
-            const existingIds = new Set(prevTopics.map(t => t.topic_id));
-            const newTopics = data.topics.filter(t => !existingIds.has(t.topic_id));
-            return [...prevTopics, ...newTopics];
-          });
-          setTotalTopics(data.total || 0);
-          lastIdRef.current = data.topics[data.topics.length - 1].topic_id;
-        } else {
-          // No more topics to load
-          break;
+      const first = await loadTopics(false);
+      const total = first?.total ?? totalTopics;
+      while (loadingAllRef.current && offsetRef.current < total) {
+        const lastId = lastIdRef.current;
+        if (canFetchRemote) {
+          await api.loadOlder("my", lastId || null);
+          await new Promise(r => setTimeout(r, 1500));
         }
-
-        // Check if we've loaded all topics
-        if (topics.length >= data.total) {
-          break;
-        }
+        const res = await fetchPage(offsetRef.current, false);
+        if (res.fetched === 0) break;
       }
     } catch (e) {
       console.error(e);
@@ -110,16 +89,15 @@ export function MyTopicsTab({ connected }) {
 
   useEffect(() => {
     loadTopics();
-    if (!connected) return;
+    if (!canFetchRemote) return;
 
     const interval = setInterval(() => {
-      api.topics({ feedType: "my", limit: 50 }).then(res => {
+      api.topics({ feedType: "my", limit: LIMIT, offset: 0 }).then(res => {
         if (res && res.topics) {
           setTopics(prevTopics => {
-            // Merge new topics with existing ones, avoiding duplicates
             const existingIds = new Set(prevTopics.map(t => t.topic_id));
             const newTopics = res.topics.filter(t => !existingIds.has(t.topic_id));
-            // Keep existing topics and add new ones at the beginning
+            newTopics.forEach((t) => knownIds.current.add(t.topic_id));
             return [...newTopics, ...prevTopics];
           });
           setTotalTopics(res.total || 0);
@@ -127,7 +105,7 @@ export function MyTopicsTab({ connected }) {
       });
     }, 5000);
     return () => clearInterval(interval);
-  }, [connected]);
+  }, [canFetchRemote]);
 
   const allLoaded = topics.length >= totalTopics && totalTopics > 0;
 

@@ -1,12 +1,13 @@
 // components/SettingsComponent.jsx
 import { useState, useEffect } from "react";
-import { Settings, Folder, Download, Image as ImageIcon, Save, CheckCircle } from "lucide-react";
+import { Settings, Folder, Download, Save, CheckCircle, X } from "lucide-react";
 import { api } from "../api";
 
 export function SettingsComponent() {
   const [folder, setFolder] = useState("exports/avatars");
   const [loading, setLoading] = useState(false);
   const [msg, setMsg] = useState(null);
+  const [showExport, setShowExport] = useState(false);
 
   useEffect(() => {
     api.getSettings().then(s => {
@@ -26,22 +27,11 @@ export function SettingsComponent() {
     setLoading(false);
   }
 
-  async function handleExportTopics() {
+  async function handleExportTopics(feedType) {
     setLoading(true);
     try {
-      const res = await api.exportTopics();
+      const res = await api.exportTopics(feedType);
       setMsg({ text: res.result === "exported" ? "Topics exported to CSV!" : "Export failed", type: res.result === "exported" ? "success" : "error" });
-    } catch (e) {
-      setMsg({ text: "Export error", type: "error" });
-    }
-    setLoading(false);
-  }
-
-  async function handleExportImages() {
-    setLoading(true);
-    try {
-      const res = await api.exportImages();
-      setMsg({ text: res.result, type: "success" });
     } catch (e) {
       setMsg({ text: "Export error", type: "error" });
     }
@@ -86,22 +76,52 @@ export function SettingsComponent() {
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 gap-3">
         <button
-          onClick={handleExportTopics}
+          onClick={() => setShowExport(true)}
           disabled={loading}
           className="flex items-center justify-center gap-2 bg-surface-700 hover:bg-surface-600 border border-surface-500 rounded-xl py-2.5 text-xs font-semibold text-white transition-all disabled:opacity-50"
         >
           <Download size={14} /> Export Topics
         </button>
-        <button
-          onClick={handleExportImages}
-          disabled={loading}
-          className="flex items-center justify-center gap-2 bg-surface-700 hover:bg-surface-600 border border-surface-500 rounded-xl py-2.5 text-xs font-semibold text-white transition-all disabled:opacity-50"
-        >
-          <ImageIcon size={14} /> Export Images
-        </button>
       </div>
+
+      {showExport && (
+        <div className="fixed inset-0 z-[80] bg-black/70 backdrop-blur-sm flex items-center justify-center px-5">
+          <div className="w-full max-w-[360px] bg-surface-800 border border-surface-600 rounded-2xl p-5 shadow-2xl">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-lg font-bold text-white">Export Topics</h3>
+              <button
+                onClick={() => setShowExport(false)}
+                className="p-2 rounded-lg text-muted hover:text-white hover:bg-surface-700"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <p className="text-xs text-muted mb-4">Choose which feed to export to CSV.</p>
+            <div className="flex flex-col gap-2">
+              <button
+                onClick={() => { setShowExport(false); handleExportTopics("live"); }}
+                className="w-full py-2.5 rounded-xl bg-surface-700 border border-surface-500 text-white text-sm font-semibold"
+              >
+                Live Feed
+              </button>
+              <button
+                onClick={() => { setShowExport(false); handleExportTopics("personal"); }}
+                className="w-full py-2.5 rounded-xl bg-surface-700 border border-surface-500 text-white text-sm font-semibold"
+              >
+                Personal Feed
+              </button>
+              <button
+                onClick={() => { setShowExport(false); handleExportTopics("my"); }}
+                className="w-full py-2.5 rounded-xl bg-surface-700 border border-surface-500 text-white text-sm font-semibold"
+              >
+                My Topics
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

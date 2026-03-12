@@ -17,10 +17,12 @@ export const api = {
   profile: () => req("/profile"),
   visitors: () => req("/visitors"),
   getAccounts: () => req("/accounts"),
+  activeAccount: () => req("/active_account"),
+  setActiveAccount: (token) => req("/active_account", { method: "POST", body: JSON.stringify({ token }) }),
+  deleteAccount: (token) => req("/accounts/delete", { method: "POST", body: JSON.stringify({ token }) }),
   getSettings: () => req("/settings"),
   saveSettings: (body) => req("/settings", { method: "POST", body: JSON.stringify(body) }),
-  exportTopics: () => req("/export/topics", { method: "POST", body: "{}" }),
-  exportImages: () => req("/export/images", { method: "POST", body: "{}" }),
+  exportTopics: (feedType) => req("/export/topics", { method: "POST", body: JSON.stringify({ feed_type: feedType }) }),
 
   topics: ({ feedType, limit = 50, offset = 0, userId, search } = {}) => {
     const p = new URLSearchParams();
@@ -37,11 +39,13 @@ export const api = {
     if (search) p.set("search", search);
     return req(`/users?${p}`);
   },
+  getUserDetail: (userId) => req(`/user_detail?user_id=${userId}`),
 
   getChats: (limit = 100, offset = 0) => req(`/chats?limit=${limit}&offset=${offset}`),
-  getChatMessages: (topicId) => req(`/chat_messages?topic_id=${topicId}`),
-  loadChats: (topicId, lastId) =>
-    req("/load_chats", { method: "POST", body: JSON.stringify({ topic_id: topicId, last_id: lastId }) }),
+  getChatMessages: (topicId, limit = 50, offset = 0) =>
+    req(`/chat_messages?topic_id=${topicId}&limit=${limit}&offset=${offset}`),
+  loadChats: (topicId, lastId, limit) =>
+    req("/load_chats", { method: "POST", body: JSON.stringify({ topic_id: topicId, last_id: lastId, limit }) }),
 
   connect: (body) =>
     req("/connect", { method: "POST", body: JSON.stringify(body) }),

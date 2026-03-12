@@ -15,22 +15,20 @@ def fetch_live_feed(tracker, ws):
         tracker.log_traffic("Sent", payload)
 
 
-def fetch_history(tracker, feed_type="live"):
+def fetch_history(tracker, feed_type="live", last_id=None):
     """Paginate older topics using the oldest topic_id as cursor."""
-    oldest_id = tracker.db.get_oldest_topic_id(feed_type)
+    oldest_id = last_id or tracker.db.get_oldest_topic_id(tracker.get_active_account(), feed_type)
     if not oldest_id:
         return
 
-    action = "feed.get" if feed_type == "live" else "feed.personal.get"
-    req_id = "feed.get_history" if feed_type == "live" else "feed.personal.get_history"
+    action = "feed.next" if feed_type == "live" else "feed.personal.next"
+    req_id = f"{action}_{int(time.time())}"
 
     payload = {
         "action": action,
         "content": {
-            "is_history": True,
-            "direction": "desc",
-            "limit": 20,
-            "last_id": oldest_id
+            "content_id": oldest_id,
+            "content_type": "topic"
         },
         "request_id": req_id,
         "type": "request"

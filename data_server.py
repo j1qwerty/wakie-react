@@ -83,7 +83,12 @@ class DataHandler(BaseHTTPRequestHandler):
                 feed_type=feed_type, limit=limit,
                 offset=offset, user_id=user_id, search=search
             )
-            total = t.db.get_topics_count(feed_type=feed_type)
+            total = t.db.get_topics_count(
+                account_token=t.get_active_account(),
+                feed_type=feed_type,
+                user_id=user_id,
+                search=search
+            )
             return self._send_json({
                 "topics":    topics,
                 "total":     total,
@@ -101,13 +106,30 @@ class DataHandler(BaseHTTPRequestHandler):
                 users = [u for u in users
                          if s in (u.get("name") or "").lower()
                          or s in (u.get("user_id") or "").lower()]
+            for u in users:
+                if u.get("avatar_path"):
+                    u["avatar_url"] = u["avatar_path"]
             return self._send_json({"users": users, "total": len(users)})
+
+        # â”€â”€ /user_detail â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+        if path == "/user_detail":
+            user_id = qs.get("user_id", [None])[0]
+            if not user_id:
+                return self._send_json({"error": "user_id required"}, 400)
+            user = t.db.get_user_by_id(t.get_active_account(), user_id)
+            avatars = t.db.get_user_avatar_history(t.get_active_account(), user_id)
+            if user and user.get("avatar_path"):
+                user["avatar_url"] = user["avatar_path"]
+            for a in avatars:
+                if a.get("avatar_path"):
+                    a["avatar_url"] = a["avatar_path"]
+            return self._send_json({"user": user, "avatars": avatars})
 
         # ── /profile ─────────────────────────────────────────────
         if path == "/profile":
             with t.lock:
-                if not t.user_basic_info:
-                    db_prof = t.db.get_self_profile()
+                if not t.user_basic_info or t.user_basic_info_token != t.get_active_account():
+                    db_prof = t.db.get_self_profile(t.get_active_account())
                     if db_prof:
                         t.user_basic_info = {
                             "Name": db_prof["name"],
@@ -118,10 +140,8 @@ class DataHandler(BaseHTTPRequestHandler):
                             "Country": db_prof["country"]
                         }
                         t.user_important_stats = db_prof["stats"]
-                
-                # Check for visitor count in stats if not updated yet
-                if not t.profile_visitor_count and t.user_important_stats:
-                    t.profile_visitor_count = t.user_important_stats.get("visitor_count", 0)
+                        t.user_basic_info_token = t.get_active_account()
+                        t.profile_visitor_count = t.user_important_stats.get("visitor_count", 0)
                 
                 return self._send_json({
                     "basic_info": t.user_basic_info,
@@ -131,20 +151,31 @@ class DataHandler(BaseHTTPRequestHandler):
 
         # ── /visitors ────────────────────────────────────────────
         if path == "/visitors":
-            visitors = t.db.get_visitors(limit=100)
+            visitors = t.db.get_visitors(t.get_active_account(), limit=100)
             return self._send_json({"visitors": visitors})
 
         # ── /accounts ────────────────────────────────────────────
         if path == "/accounts":
             accounts = t.db.get_app_accounts()
-            return self._send_json({"accounts": accounts})
+            return self._send_json({"accounts": accounts, "active_token": t.get_active_account()})
+
+        # â”€â”€ /active_account â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+        if path == "/active_account":
+            token = t.get_active_account()
+            account = None
+            if token:
+                for acc in t.db.get_app_accounts():
+                    if acc.get("token") == token:
+                        account = acc
+                        break
+            return self._send_json({"active_token": token, "account": account})
 
         # ── /chats ───────────────────────────────────────────────
         if path == "/chats":
             limit = int(qs.get("limit", [100])[0])
             offset = int(qs.get("offset", [0])[0])
-            chats = t.db.get_chats(limit=limit, offset=offset)
-            total = t.db.get_chats_count()
+            chats = t.db.get_chats(t.get_active_account(), limit=limit, offset=offset)
+            total = t.db.get_chats_count(t.get_active_account())
             return self._send_json({"chats": chats, "total": total})
 
         # ── /chat_messages ───────────────────────────────────────
@@ -152,7 +183,9 @@ class DataHandler(BaseHTTPRequestHandler):
             topic_id = qs.get("topic_id", [""])[0]
             if not topic_id:
                 return self._send_json({"error": "topic_id required"}, 400)
-            messages = t.db.get_chat_messages(topic_id)
+            limit = int(qs.get("limit", [50])[0])
+            offset = int(qs.get("offset", [0])[0])
+            messages = t.db.get_chat_messages(t.get_active_account(), topic_id, limit=limit, offset=offset)
             return self._send_json({"messages": messages})
 
         # ── /settings ────────────────────────────────────────────
@@ -215,14 +248,15 @@ class DataHandler(BaseHTTPRequestHandler):
             if feed_type == "my":
                 t.fetch_my_topics(t.ws_app, last_id=payload.get("last_id"), limit=50)
             else:
-                t.fetch_history(feed_type)
+                t.fetch_history(feed_type, payload.get("last_id"))
             return self._send_json({"result": "pagination_requested", "feed_type": feed_type})
 
         # ── /load_chats ──────────────────────────────────────────
         if path == "/load_chats":
             req_topic_id = payload.get("topic_id")
             req_last_id = payload.get("last_id")
-            t.fetch_chats(t.ws_app, last_id=req_last_id, topic_id=req_topic_id)
+            req_limit = payload.get("limit", 50)
+            t.fetch_chats(t.ws_app, last_id=req_last_id, topic_id=req_topic_id, limit=req_limit)
             return self._send_json({"result": "chat_load_requested"})
 
         # ── /settings ────────────────────────────────────────────
@@ -231,10 +265,27 @@ class DataHandler(BaseHTTPRequestHandler):
                 t.db.set_setting(k, str(v))
             return self._send_json({"result": "saved"})
 
+        # â”€â”€ /active_account â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+        if path == "/active_account":
+            token = payload.get("token")
+            t.set_active_account(token)
+            return self._send_json({"result": "active_account_set", "active_token": t.get_active_account()})
+
+        # â”€â”€ /accounts/delete â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+        if path == "/accounts/delete":
+            token = payload.get("token")
+            if not token:
+                return self._send_json({"error": "token required"}, 400)
+            if t.get_active_account() == token:
+                t.set_active_account(None)
+            t.db.delete_account_data(token)
+            return self._send_json({"result": "deleted", "token": token})
+
         # ── /export/topics ───────────────────────────────────────
         if path == "/export/topics":
-            success = t.export_topics_csv()
-            return self._send_json({"result": "exported" if success else "failed"})
+            feed_type = payload.get("feed_type")
+            success, path = t.export_topics_csv(feed_type=feed_type)
+            return self._send_json({"result": "exported" if success else "failed", "path": path})
 
         # ── /export/images ───────────────────────────────────────
         if path == "/export/images":

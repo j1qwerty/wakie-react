@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { api } from "../api";
 import { formatDistanceToNow } from "date-fns";
 
-export function ChatsPage({ connected }) {
+export function ChatsPage({ connected, canFetchRemote }) {
   const [chats, setChats] = useState([]);
   const [activeChat, setActiveChat] = useState(null);
   const [messages, setMessages] = useState([]);
@@ -10,20 +10,26 @@ export function ChatsPage({ connected }) {
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [totalChats, setTotalChats] = useState(0);
   const [offset, setOffset] = useState(0);
+  const [messageOffset, setMessageOffset] = useState(0);
   const messagesEndRef = useRef(null);
 
   useEffect(() => {
     fetchChats();
     // Load chats via websocket
-    if (connected) {
-      api.loadChats(null, null).catch(console.error);
+    if (canFetchRemote) {
+      api.loadChats(null, null, 50).catch(console.error);
     }
-  }, [connected]);
+  }, [canFetchRemote]);
 
   const fetchChats = async (append = false) => {
     try {
       setLoadingChats(true);
       const currentOffset = append ? offset : 0;
+      if (append && canFetchRemote) {
+        const lastId = chats.length > 0 ? chats[chats.length - 1].topic_id : null;
+        await api.loadChats(null, lastId, 50);
+        await new Promise((r) => setTimeout(r, 1200));
+      }
       const res = await api.getChats(100, currentOffset);
       if (append) {
         setChats(prev => [...prev, ...(res.chats || [])]);
@@ -44,11 +50,12 @@ export function ChatsPage({ connected }) {
     try {
       setLoadingMessages(true);
       setActiveChat(topicId);
-      const res = await api.getChatMessages(topicId);
+      setMessageOffset(0);
+      const res = await api.getChatMessages(topicId, 50, 0);
       setMessages(res.messages || []);
       // Also request fresh from websocket
-      if (connected) {
-        api.loadChats(topicId, null).catch(console.error);
+      if (canFetchRemote) {
+        api.loadChats(topicId, null, 50).catch(console.error);
       }
     } catch (err) {
       console.error("Failed to load topic messages", err);
@@ -60,13 +67,20 @@ export function ChatsPage({ connected }) {
   const loadOlderMessages = async () => {
     if (!activeChat || messages.length === 0) return;
     const lastId = messages[messages.length - 1].message_id;
-    if (connected) {
-      api.loadChats(activeChat, lastId).catch(console.error);
+    if (canFetchRemote) {
+      api.loadChats(activeChat, lastId, 50).catch(console.error);
+      await new Promise((r) => setTimeout(r, 1200));
+    }
+    const nextOffset = messageOffset + 50;
+    const res = await api.getChatMessages(activeChat, 50, nextOffset);
+    if (res.messages && res.messages.length > 0) {
+      setMessages((prev) => [...prev, ...res.messages]);
+      setMessageOffset(nextOffset);
     }
   };
 
   useEffect(() => {
-    if (!connected) return;
+    if (!canFetchRemote) return;
 
     if (!activeChat) {
       const interval = setInterval(fetchChats, 5000);
@@ -74,13 +88,19 @@ export function ChatsPage({ connected }) {
     } else {
       const interval = setInterval(async () => {
         try {
-          const res = await api.getChatMessages(activeChat);
-          setMessages(res.messages || []);
+          const res = await api.getChatMessages(activeChat, 50, 0);
+          if (res.messages) {
+            setMessages((prev) => {
+              const known = new Set(prev.map((m) => m.message_id));
+              const newOnes = res.messages.filter((m) => !known.has(m.message_id));
+              return newOnes.length > 0 ? [...newOnes, ...prev] : prev;
+            });
+          }
         } catch (e) { }
       }, 2000);
       return () => clearInterval(interval);
     }
-  }, [activeChat, connected]);
+  }, [activeChat, canFetchRemote]);
 
   useEffect(() => {
     if (messagesEndRef.current) {
@@ -91,6 +111,7 @@ export function ChatsPage({ connected }) {
   const handleBack = () => {
     setActiveChat(null);
     setMessages([]);
+    setMessageOffset(0);
     fetchChats();
   };
 
@@ -117,7 +138,7 @@ export function ChatsPage({ connected }) {
           />
           <div className="flex-1 min-w-0">
             <h2 className="text-lg font-bold text-white truncate leading-tight">
-              {chatInfo?.other_name || "Unknown"}
+              {chatInfo?.other_name || chatInfo?.other_user_id || "Unknown"}
             </h2>
           </div>
         </div>
@@ -209,7 +230,7 @@ export function ChatsPage({ connected }) {
                 <div className="flex-1 min-w-0 flex flex-col justify-center">
                   <div className="flex justify-between items-baseline mb-0.5">
                     <span className="font-semibold text-text-100 truncate pr-2 group-hover:text-primary-400 transition-colors">
-                      {c.other_name || "Unknown"}
+                      {c.other_name || c.other_user_id || "Unknown"}
                     </span>
                     <span className="text-[11px] text-text-500 shrink-0 whitespace-nowrap">
                       {c.updated_at ? (

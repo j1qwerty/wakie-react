@@ -2,7 +2,7 @@
 import json
 import time
 
-def fetch_my_topics(tracker, ws, last_id=None, limit=50):
+def fetch_my_topics(tracker, ws, last_id=None, limit=1000):
     """Fetch own topics list."""
     if not tracker.self_user_id:
         return

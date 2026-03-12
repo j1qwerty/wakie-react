@@ -9,10 +9,9 @@ import { MyTopicsTab } from "../components/MyTopicsTab";
 
 const LIMIT = 30;
 
-function FeedTab({ feedType, filterUserId, onClearUserFilter, connected }) {
+function FeedTab({ feedType, filterUserId, onClearUserFilter, connected, canFetchRemote }) {
   const [topics, setTopics] = useState([]);
   const [total, setTotal] = useState(0);
-  const [offset, setOffset] = useState(0);
   const [search, setSearch] = useState("");
   const [loadingOld, setLO] = useState(false);
   const [newIds, setNewIds] = useState(new Set());
@@ -27,7 +26,6 @@ function FeedTab({ feedType, filterUserId, onClearUserFilter, connected }) {
         search: search || undefined,
       });
       setTotal(data.total);
-      setOffset(0);
       knownIds.current = new Set(data.topics.map((t) => t.topic_id));
       setTopics(data.topics);
     } catch (_) { }
@@ -54,23 +52,27 @@ function FeedTab({ feedType, filterUserId, onClearUserFilter, connected }) {
       // Clear "new" highlight after 3 s
       setTimeout(() => setNewIds(new Set()), 3000);
     } catch (_) { }
-  }, 2000, connected);
+  }, 2000, canFetchRemote);
 
   // Load older (pagination)
   async function handleLoadOlder() {
+    if (loadingOld) return;
+    if (topics.length >= total) return;
     setLO(true);
     try {
       const lastId = topics.length > 0 ? topics[topics.length - 1].topic_id : null;
-      await api.loadOlder(feedType, lastId);
-      await new Promise((r) => setTimeout(r, 1600));
-      const newOff = offset + LIMIT;
+      const shouldFetchRemote = canFetchRemote && !filterUserId && !search;
+      if (shouldFetchRemote) {
+        await api.loadOlder(feedType, lastId);
+        await new Promise((r) => setTimeout(r, 1600));
+      }
+      const newOff = topics.length;
       const data = await api.topics({
         feedType, limit: LIMIT, offset: newOff,
         userId: filterUserId || undefined,
         search: search || undefined,
       });
       setTotal(data.total);
-      setOffset(newOff);
       const deduped = data.topics.filter((t) => !knownIds.current.has(t.topic_id));
       deduped.forEach((t) => knownIds.current.add(t.topic_id));
       setTopics((prev) => [...prev, ...deduped]);
@@ -157,7 +159,7 @@ function FeedTab({ feedType, filterUserId, onClearUserFilter, connected }) {
   );
 }
 
-export function FeedPage({ connected, initialFilterUserId, onClearFilter }) {
+export function FeedPage({ connected, canFetchRemote, initialFilterUserId, onClearFilter }) {
   const [activeTab, setActiveTab] = useState("live");
 
   // Use the prop directly for filtering if available, or fall back to internal clearance
@@ -205,7 +207,7 @@ export function FeedPage({ connected, initialFilterUserId, onClearFilter }) {
 
       {/* Tab content – re-mounts on tab / filter change */}
       {activeTab === "my" ? (
-        <MyTopicsTab connected={connected} />
+        <MyTopicsTab connected={connected} canFetchRemote={canFetchRemote} />
       ) : (
         <FeedTab
           key={`${activeTab}-${currentFilter || "all"}`}
@@ -213,6 +215,7 @@ export function FeedPage({ connected, initialFilterUserId, onClearFilter }) {
           filterUserId={currentFilter}
           onClearUserFilter={onClearFilter}
           connected={connected}
+          canFetchRemote={canFetchRemote}
         />
       )}
     </div>

@@ -1,7 +1,8 @@
 // components/UserCard.jsx
+import { Eye } from "lucide-react";
 import { Avatar } from "./Avatar";
 
-export function UserCard({ user, onClick }) {
+export function UserCard({ user, onClick, onView }) {
   return (
     <div
       className="
@@ -29,6 +30,17 @@ export function UserCard({ user, onClick }) {
           <Badge accent>{user.topics_found ?? 0} posts</Badge>
         </div>
       </div>
+
+      <button
+        onClick={(e) => {
+          e.stopPropagation();
+          onView?.(user.user_id);
+        }}
+        className="p-2 rounded-lg text-muted hover:text-white hover:bg-surface-700"
+        title="View user details"
+      >
+        <Eye size={16} />
+      </button>
     </div>
   );
 }
