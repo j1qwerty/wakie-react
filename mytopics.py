@@ -2,7 +2,7 @@
 import json
 import time
 
-def fetch_my_topics(tracker, ws, last_id=None):
+def fetch_my_topics(tracker, ws, last_id=None, limit=50):
     """Fetch own topics list."""
     if not tracker.self_user_id:
         return
@@ -12,7 +12,7 @@ def fetch_my_topics(tracker, ws, last_id=None):
         "content": {
             "user_id": tracker.self_user_id,
             "direction": "desc",
-            "limit": 20
+            "limit": limit
         },
         "request_id": f"feed.get_user_cards_{int(time.time())}",
         "type": "request"

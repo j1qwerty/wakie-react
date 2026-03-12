@@ -217,7 +217,11 @@ class WakieDB:
                         likes      = excluded.likes,
                         comments   = excluded.comments,
                         fetched_at = excluded.fetched_at,
-                        feed_type  = CASE WHEN topics.feed_type='personal' THEN 'personal' ELSE excluded.feed_type END
+                        feed_type = CASE 
+                            WHEN topics.feed_type = 'my' THEN 'my'
+                            WHEN topics.feed_type = 'personal' AND excluded.feed_type != 'my' THEN 'personal'
+                            ELSE excluded.feed_type 
+                        END
                 """, (topic_id, author_id, author_name, avatar_url,
                       title, likes, comments, feed_type, created_at, now, day))
 
@@ -298,6 +302,10 @@ class WakieDB:
         with self._get_conn() as conn:
             rows = conn.execute("SELECT * FROM chats ORDER BY updated_at DESC LIMIT ? OFFSET ?", (limit, offset)).fetchall()
         return [dict(r) for r in rows]
+
+    def get_chats_count(self):
+        with self._get_conn() as conn:
+            return conn.execute("SELECT COUNT(*) FROM chats").fetchone()[0]
 
     def upsert_chat_message(self, message_id, topic_id, author_id, text, created_at, created_ts):
         with self.lock:

@@ -23,10 +23,10 @@ export default function App() {
     }
   }, []);
 
-  // Poll status every 3 s
-  usePolling(refreshStatus, 3000, true);
-
   const connected = status?.connected ?? false;
+
+  // Poll status every 3 s when connected, 10 s when disconnected
+  usePolling(refreshStatus, connected ? 3000 : 10000, true);
 
   // When a user is clicked from Users page, go to Feed filtered by that user
   function handleUserSelect(uid) {

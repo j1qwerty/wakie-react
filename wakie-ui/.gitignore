@@ -22,3 +22,5 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+wakie_tracker.db-shm
+wakie_tracker.db-wal

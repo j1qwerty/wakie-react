@@ -141,8 +141,11 @@ class DataHandler(BaseHTTPRequestHandler):
 
         # ── /chats ───────────────────────────────────────────────
         if path == "/chats":
-            chats = t.db.get_chats()
-            return self._send_json({"chats": chats})
+            limit = int(qs.get("limit", [100])[0])
+            offset = int(qs.get("offset", [0])[0])
+            chats = t.db.get_chats(limit=limit, offset=offset)
+            total = t.db.get_chats_count()
+            return self._send_json({"chats": chats, "total": total})
 
         # ── /chat_messages ───────────────────────────────────────
         if path == "/chat_messages":
@@ -210,7 +213,7 @@ class DataHandler(BaseHTTPRequestHandler):
         if path == "/load_older":
             feed_type = payload.get("feed_type", "live")
             if feed_type == "my":
-                t.fetch_my_topics(t.ws_app, last_id=payload.get("last_id"))
+                t.fetch_my_topics(t.ws_app, last_id=payload.get("last_id"), limit=50)
             else:
                 t.fetch_history(feed_type)
             return self._send_json({"result": "pagination_requested", "feed_type": feed_type})

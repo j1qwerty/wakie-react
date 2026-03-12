@@ -12,23 +12,23 @@ async function req(path, opts = {}) {
 }
 
 export const api = {
-  status:     ()        => req("/status"),
-  config:     ()        => req("/config"),
-  profile:    ()        => req("/profile"),
-  visitors:   ()        => req("/visitors"),
-  getAccounts:()        => req("/accounts"),
-  getSettings: ()       => req("/settings"),
-  saveSettings: (body)  => req("/settings", { method: "POST", body: JSON.stringify(body) }),
-  exportTopics: ()      => req("/export/topics", { method: "POST", body: "{}" }),
-  exportImages: ()      => req("/export/images", { method: "POST", body: "{}" }),
+  status: () => req("/status"),
+  config: () => req("/config"),
+  profile: () => req("/profile"),
+  visitors: () => req("/visitors"),
+  getAccounts: () => req("/accounts"),
+  getSettings: () => req("/settings"),
+  saveSettings: (body) => req("/settings", { method: "POST", body: JSON.stringify(body) }),
+  exportTopics: () => req("/export/topics", { method: "POST", body: "{}" }),
+  exportImages: () => req("/export/images", { method: "POST", body: "{}" }),
 
   topics: ({ feedType, limit = 50, offset = 0, userId, search } = {}) => {
     const p = new URLSearchParams();
     if (feedType) p.set("feed_type", feedType);
-    p.set("limit",  limit);
+    p.set("limit", limit);
     p.set("offset", offset);
     if (userId) p.set("user_id", userId);
-    if (search) p.set("search",  search);
+    if (search) p.set("search", search);
     return req(`/topics?${p}`);
   },
 
@@ -38,9 +38,9 @@ export const api = {
     return req(`/users?${p}`);
   },
 
-  getChats: () => req("/chats"),
+  getChats: (limit = 100, offset = 0) => req(`/chats?limit=${limit}&offset=${offset}`),
   getChatMessages: (topicId) => req(`/chat_messages?topic_id=${topicId}`),
-  loadChats: (topicId, lastId) => 
+  loadChats: (topicId, lastId) =>
     req("/load_chats", { method: "POST", body: JSON.stringify({ topic_id: topicId, last_id: lastId }) }),
 
   connect: (body) =>

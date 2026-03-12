@@ -8,6 +8,8 @@ export function ChatsPage({ connected }) {
   const [messages, setMessages] = useState([]);
   const [loadingChats, setLoadingChats] = useState(false);
   const [loadingMessages, setLoadingMessages] = useState(false);
+  const [totalChats, setTotalChats] = useState(0);
+  const [offset, setOffset] = useState(0);
   const messagesEndRef = useRef(null);
 
   useEffect(() => {
@@ -18,11 +20,19 @@ export function ChatsPage({ connected }) {
     }
   }, [connected]);
 
-  const fetchChats = async () => {
+  const fetchChats = async (append = false) => {
     try {
       setLoadingChats(true);
-      const res = await api.getChats();
-      setChats(res.chats || []);
+      const currentOffset = append ? offset : 0;
+      const res = await api.getChats(100, currentOffset);
+      if (append) {
+        setChats(prev => [...prev, ...(res.chats || [])]);
+        setOffset(currentOffset + (res.chats || []).length);
+      } else {
+        setChats(res.chats || []);
+        setOffset((res.chats || []).length);
+      }
+      setTotalChats(res.total || 0);
     } catch (err) {
       console.error("Failed to fetch chats", err);
     } finally {
@@ -55,21 +65,22 @@ export function ChatsPage({ connected }) {
     }
   };
 
-  // Poll for UI updates if a chat is active
   useEffect(() => {
+    if (!connected) return;
+
     if (!activeChat) {
-      const interval = setInterval(fetchChats, 3000);
+      const interval = setInterval(fetchChats, 5000);
       return () => clearInterval(interval);
     } else {
       const interval = setInterval(async () => {
         try {
           const res = await api.getChatMessages(activeChat);
           setMessages(res.messages || []);
-        } catch (e) {}
+        } catch (e) { }
       }, 2000);
       return () => clearInterval(interval);
     }
-  }, [activeChat]);
+  }, [activeChat, connected]);
 
   useEffect(() => {
     if (messagesEndRef.current) {
@@ -95,7 +106,7 @@ export function ChatsPage({ connected }) {
           >
             ← Back
           </button>
-          
+
           <img
             src={chatInfo?.avatar_url || "https://ui-avatars.com/api/?name=?&background=random"}
             alt="avatar"
@@ -120,17 +131,15 @@ export function ChatsPage({ connected }) {
               <div key={m.message_id} className={`flex ${isMe ? "justify-end" : "justify-start"}`}>
                 <div
                   className={`max-w-[80%] rounded-2xl px-4 py-2 shadow-md 
-                  ${
-                    isMe
+                  ${isMe
                       ? "bg-primary-600 text-white rounded-br-sm"
                       : "bg-surface-700 text-text-100 rounded-bl-sm"
-                  }`}
+                    }`}
                 >
                   <div className="text-[15px] leading-relaxed break-words">{m.text}</div>
                   <div
-                    className={`text-[10px] mt-1 ${
-                      isMe ? "text-primary-200" : "text-text-400"
-                    }`}
+                    className={`text-[10px] mt-1 ${isMe ? "text-primary-200" : "text-text-400"
+                      }`}
                   >
                     {new Date(m.created_at || m.created_ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                   </div>
@@ -204,7 +213,7 @@ export function ChatsPage({ connected }) {
                     </span>
                     <span className="text-[11px] text-text-500 shrink-0 whitespace-nowrap">
                       {c.updated_at ? (
-                         formatDistanceToNow(new Date(c.updated_at), { addSuffix: true })
+                        formatDistanceToNow(new Date(c.updated_at), { addSuffix: true })
                       ) : ""}
                     </span>
                   </div>
@@ -214,6 +223,15 @@ export function ChatsPage({ connected }) {
                 </div>
               </div>
             ))}
+            {chats.length < totalChats && (
+              <button
+                onClick={() => fetchChats(true)}
+                disabled={loadingChats}
+                className="w-full py-3 mt-2 bg-surface-800 border border-surface-700 rounded-xl text-xs font-bold text-primary-400 hover:bg-surface-750 transition-all active:scale-[0.99] disabled:opacity-50"
+              >
+                {loadingChats ? "Loading..." : `Load More Chats (${totalChats - chats.length} more)`}
+              </button>
+            )}
           </div>
         )}
       </div>

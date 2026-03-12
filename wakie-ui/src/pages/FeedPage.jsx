@@ -10,12 +10,12 @@ import { MyTopicsTab } from "../components/MyTopicsTab";
 const LIMIT = 30;
 
 function FeedTab({ feedType, filterUserId, onClearUserFilter, connected }) {
-  const [topics,      setTopics]  = useState([]);
-  const [total,       setTotal]   = useState(0);
-  const [offset,      setOffset]  = useState(0);
-  const [search,      setSearch]  = useState("");
-  const [loadingOld,  setLO]      = useState(false);
-  const [newIds,      setNewIds]  = useState(new Set());
+  const [topics, setTopics] = useState([]);
+  const [total, setTotal] = useState(0);
+  const [offset, setOffset] = useState(0);
+  const [search, setSearch] = useState("");
+  const [loadingOld, setLO] = useState(false);
+  const [newIds, setNewIds] = useState(new Set());
   const knownIds = useRef(new Set());
 
   // Initial + search/filter changes
@@ -30,7 +30,7 @@ function FeedTab({ feedType, filterUserId, onClearUserFilter, connected }) {
       setOffset(0);
       knownIds.current = new Set(data.topics.map((t) => t.topic_id));
       setTopics(data.topics);
-    } catch (_) {}
+    } catch (_) { }
   }, [feedType, filterUserId, search]);
 
   useEffect(() => { fetchInitial(); }, [fetchInitial]);
@@ -53,14 +53,15 @@ function FeedTab({ feedType, filterUserId, onClearUserFilter, connected }) {
       setTopics((prev) => [...fresh, ...prev]);
       // Clear "new" highlight after 3 s
       setTimeout(() => setNewIds(new Set()), 3000);
-    } catch (_) {}
+    } catch (_) { }
   }, 2000, connected);
 
   // Load older (pagination)
   async function handleLoadOlder() {
     setLO(true);
     try {
-      await api.loadOlder(feedType);
+      const lastId = topics.length > 0 ? topics[topics.length - 1].topic_id : null;
+      await api.loadOlder(feedType, lastId);
       await new Promise((r) => setTimeout(r, 1600));
       const newOff = offset + LIMIT;
       const data = await api.topics({
@@ -73,7 +74,7 @@ function FeedTab({ feedType, filterUserId, onClearUserFilter, connected }) {
       const deduped = data.topics.filter((t) => !knownIds.current.has(t.topic_id));
       deduped.forEach((t) => knownIds.current.add(t.topic_id));
       setTopics((prev) => [...prev, ...deduped]);
-    } catch (_) {}
+    } catch (_) { }
     setLO(false);
   }
 
@@ -158,14 +159,14 @@ function FeedTab({ feedType, filterUserId, onClearUserFilter, connected }) {
 
 export function FeedPage({ connected, initialFilterUserId, onClearFilter }) {
   const [activeTab, setActiveTab] = useState("live");
-  
+
   // Use the prop directly for filtering if available, or fall back to internal clearance
   const currentFilter = initialFilterUserId;
 
   const tabs = [
-    { id: "live",     label: "🌐 Live Feed" },
-    { id: "personal", label: "👤 My Feed"   },
-    { id: "my",       label: "📝 My Topics" },
+    { id: "live", label: "🌐 Live Feed" },
+    { id: "personal", label: "👤 My Feed" },
+    { id: "my", label: "📝 My Topics" },
   ];
 
   return (
@@ -204,7 +205,7 @@ export function FeedPage({ connected, initialFilterUserId, onClearFilter }) {
 
       {/* Tab content – re-mounts on tab / filter change */}
       {activeTab === "my" ? (
-        <MyTopicsTab />
+        <MyTopicsTab connected={connected} />
       ) : (
         <FeedTab
           key={`${activeTab}-${currentFilter || "all"}`}

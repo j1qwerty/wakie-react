@@ -119,7 +119,7 @@ class WakieTracker:
         else:
             aurl = ""
 
-        title = topic.get("title", "")
+        title = topic.get("title") or topic.get("text") or ""
         # Handle likes which can be an int or a dict
         likes_data = topic.get("likes")
         likes = likes_data.get("count", 0) if isinstance(likes_data, dict) else (likes_data or 0)
@@ -128,6 +128,9 @@ class WakieTracker:
         
         topics_count = 1
         if aid:
+            if aid == self.self_user_id:
+                feed_type = "my"
+            
             age = str(author.get("age") or "N/A")
             country_data = author.get("country") or {}
             country = country_data.get("title", "Unknown") if isinstance(country_data, dict) else "Unknown"
@@ -241,12 +244,18 @@ class WakieTracker:
 
     def start_background_polling(self, ws):
         def poll():
+            tick = 0
             while self.is_connected:
                 time.sleep(2)
                 if not self.is_connected: break
                 try:
                     feed.fetch_live_feed(self, ws)
                     myfeed.fetch_personal_feed(self, ws)
+                    
+                    # Fetch "My Topics" every 60 seconds (30 ticks of 2s)
+                    if tick % 30 == 0:
+                        mytopics.fetch_my_topics(self, ws, limit=50)
+                    tick += 1
                 except Exception: pass
         threading.Thread(target=poll, daemon=True).start()
 
@@ -263,8 +272,8 @@ class WakieTracker:
     def fetch_history(self, feed_type="live"):
         feed.fetch_history(self, feed_type)
 
-    def fetch_my_topics(self, ws, last_id=None):
-        mytopics.fetch_my_topics(self, ws, last_id)
+    def fetch_my_topics(self, ws, last_id=None, limit=50):
+        mytopics.fetch_my_topics(self, ws, last_id, limit)
 
     def fetch_chats(self, ws, last_id=None, topic_id=None):
         chat.fetch_chats(self, ws, last_id, topic_id)
