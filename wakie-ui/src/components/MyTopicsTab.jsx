@@ -65,14 +65,43 @@ export function MyTopicsTab({ connected, canFetchRemote }) {
     try {
       const first = await loadTopics(false);
       const total = first?.total ?? totalTopics;
-      while (loadingAllRef.current && offsetRef.current < total) {
+      const uiLastId = lastIdRef.current;
+
+      if (canFetchRemote) {
+        let lastWsTail = null;
+        let stableTail = 0;
+
+        while (loadingAllRef.current && stableTail < 2) {
+          const dbTail = lastIdRef.current;
+          await api.loadOlder("my", dbTail || null);
+          await new Promise(r => setTimeout(r, 1500));
+          const tailCheck = await api.topics({ feedType: "my", limit: 1 });
+          const wsTailId = tailCheck?.topics?.[0]?.topic_id || null;
+          if (wsTailId && wsTailId === lastWsTail) {
+            stableTail += 1;
+          } else {
+            stableTail = 0;
+            lastWsTail = wsTailId;
+          }
+        }
+      }
+
+      while (loadingAllRef.current) {
         const lastId = lastIdRef.current;
+        if (!lastId) break;
         if (canFetchRemote) {
           await api.loadOlder("my", lastId || null);
           await new Promise(r => setTimeout(r, 1500));
         }
-        const res = await fetchPage(offsetRef.current, false);
-        if (res.fetched === 0) break;
+        const res = await api.topics({ feedType: "my", limit: LIMIT, beforeId: lastId });
+        if (!res?.topics || res.topics.length === 0) break;
+        lastIdRef.current = res.topics[res.topics.length - 1].topic_id;
+        offsetRef.current += res.topics.length;
+      }
+
+      if (uiLastId) {
+        const refresh = await api.topics({ feedType: "my", limit: LIMIT, beforeId: uiLastId });
+        if (refresh?.total) setTotalTopics(refresh.total);
       }
     } catch (e) {
       console.error(e);
@@ -92,6 +121,7 @@ export function MyTopicsTab({ connected, canFetchRemote }) {
     if (!canFetchRemote) return;
 
     const interval = setInterval(() => {
+      if (loadingAllRef.current) return;
       api.topics({ feedType: "my", limit: LIMIT, offset: 0 }).then(res => {
         if (res && res.topics) {
           setTopics(prevTopics => {

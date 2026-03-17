@@ -66,12 +66,20 @@ function FeedTab({ feedType, filterUserId, onClearUserFilter, connected, canFetc
         await api.loadOlder(feedType, lastId);
         await new Promise((r) => setTimeout(r, 1600));
       }
-      const newOff = topics.length;
       const data = await api.topics({
-        feedType, limit: LIMIT, offset: newOff,
+        feedType, limit: LIMIT, beforeId: lastId,
         userId: filterUserId || undefined,
         search: search || undefined,
       });
+      if (data.topics.length === 0 && !filterUserId && !search) {
+        const fallback = await api.topics({
+          feedType, limit: LIMIT, offset: topics.length,
+        });
+        if (fallback?.topics?.length) {
+          data.topics = fallback.topics;
+          data.total = fallback.total;
+        }
+      }
       setTotal(data.total);
       const deduped = data.topics.filter((t) => !knownIds.current.has(t.topic_id));
       deduped.forEach((t) => knownIds.current.add(t.topic_id));

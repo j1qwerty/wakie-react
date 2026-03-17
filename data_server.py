@@ -78,11 +78,22 @@ class DataHandler(BaseHTTPRequestHandler):
             offset    = int(qs.get("offset", [0])[0])
             user_id   = qs.get("user_id",  [None])[0]
             search    = qs.get("search",   [None])[0]
+            before_id = qs.get("before_id", [None])[0]
 
-            topics = t.get_topics_for_api(
-                feed_type=feed_type, limit=limit,
-                offset=offset, user_id=user_id, search=search
-            )
+            if before_id:
+                topics = t.db.get_topics_before(
+                    account_token=t.get_active_account(),
+                    before_id=before_id,
+                    feed_type=feed_type,
+                    limit=limit,
+                    user_id=user_id,
+                    search=search
+                )
+            else:
+                topics = t.get_topics_for_api(
+                    feed_type=feed_type, limit=limit,
+                    offset=offset, user_id=user_id, search=search
+                )
             total = t.db.get_topics_count(
                 account_token=t.get_active_account(),
                 feed_type=feed_type,
@@ -264,6 +275,14 @@ class DataHandler(BaseHTTPRequestHandler):
             for k, v in payload.items():
                 t.db.set_setting(k, str(v))
             return self._send_json({"result": "saved"})
+
+        # â”€â”€ /clear_topics â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+        if path == "/clear_topics":
+            feed_type = payload.get("feed_type")
+            if feed_type not in ["live", "personal", "my"]:
+                return self._send_json({"error": "feed_type required"}, 400)
+            deleted = t.db.delete_topics(t.get_active_account(), feed_type)
+            return self._send_json({"result": "cleared", "feed_type": feed_type, "deleted": deleted})
 
         # â”€â”€ /active_account â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         if path == "/active_account":

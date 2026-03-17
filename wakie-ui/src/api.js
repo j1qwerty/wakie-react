@@ -23,14 +23,16 @@ export const api = {
   getSettings: () => req("/settings"),
   saveSettings: (body) => req("/settings", { method: "POST", body: JSON.stringify(body) }),
   exportTopics: (feedType) => req("/export/topics", { method: "POST", body: JSON.stringify({ feed_type: feedType }) }),
+  clearTopics: (feedType) => req("/clear_topics", { method: "POST", body: JSON.stringify({ feed_type: feedType }) }),
 
-  topics: ({ feedType, limit = 50, offset = 0, userId, search } = {}) => {
+  topics: ({ feedType, limit = 50, offset = 0, userId, search, beforeId } = {}) => {
     const p = new URLSearchParams();
     if (feedType) p.set("feed_type", feedType);
     p.set("limit", limit);
     p.set("offset", offset);
     if (userId) p.set("user_id", userId);
     if (search) p.set("search", search);
+    if (beforeId) p.set("before_id", beforeId);
     return req(`/topics?${p}`);
   },
 

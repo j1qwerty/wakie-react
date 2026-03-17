@@ -575,8 +575,48 @@ class WakieDB:
                 FROM topics
                 LEFT JOIN users ON topics.author_id = users.user_id AND topics.account_token = users.account_token
                 {where}
-                ORDER BY created_at DESC
+                ORDER BY COALESCE(created_at, fetched_at) DESC
                 LIMIT ? OFFSET ?
+                """,
+                params
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def get_topics_before(self, account_token, before_id, feed_type=None, limit=100, user_id=None, search=None):
+        if not account_token or not before_id:
+            return []
+        conditions = ["topics.account_token=?"]
+        params = [account_token]
+
+        if feed_type and feed_type != "all":
+            conditions.append("feed_type=?")
+            params.append(feed_type)
+
+        if user_id:
+            conditions.append("author_id=?")
+            params.append(user_id)
+
+        if search:
+            conditions.append("(author_name LIKE ? OR title LIKE ?)")
+            params.extend([f"%{search}%", f"%{search}%"])
+
+        params.extend([before_id, account_token, limit])
+        where = ("WHERE " + " AND ".join(conditions)) if conditions else ""
+
+        with self._get_conn() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT topics.*, users.topics_found as author_topics
+                FROM topics
+                LEFT JOIN users ON topics.author_id = users.user_id AND topics.account_token = users.account_token
+                {where}
+                  AND COALESCE(created_at, fetched_at) < (
+                      SELECT COALESCE(created_at, fetched_at)
+                      FROM topics
+                      WHERE topic_id=? AND account_token=?
+                  )
+                ORDER BY COALESCE(created_at, fetched_at) DESC
+                LIMIT ?
                 """,
                 params
             ).fetchall()
@@ -806,6 +846,17 @@ class WakieDB:
             "users_count": users_count,
             "stored_visitors": visitor_count
         }
+
+    def delete_topics(self, account_token, feed_type):
+        if not account_token or not feed_type:
+            return 0
+        with self.lock:
+            with self._get_conn() as conn:
+                res = conn.execute(
+                    "DELETE FROM topics WHERE account_token=? AND feed_type=?",
+                    (account_token, feed_type)
+                )
+        return res.rowcount if res else 0
 
     def get_most_recent_account_token(self):
         with self._get_conn() as conn:

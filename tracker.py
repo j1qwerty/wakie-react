@@ -150,7 +150,7 @@ class WakieTracker:
         likes_data = topic.get("likes")
         likes = likes_data.get("count", 0) if isinstance(likes_data, dict) else (likes_data or 0)
         comments = topic.get("comments", 0)
-        created = topic.get("created")
+        created = topic.get("created") or datetime.datetime.utcnow().isoformat()
         
         topics_count = 1
         account_token = self.active_account_token or self.current_token
