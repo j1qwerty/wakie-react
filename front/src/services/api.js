@@ -56,6 +56,8 @@ export const statusApi = {
 
 export const topicsApi = {
   get: (params = {}) => api.get('/topics', params),
+  getComments: (topicId) => api.get('/comments', { topic_id: topicId }),
+  loadComments: (topicId) => api.post('/load_comments', { topic_id: topicId }),
   getByDate: (fromDate, toDate, feedType = null, userId = null) => 
     api.post('/export', { type: 'topics', from_date: fromDate, to_date: toDate, feed_type: feedType, user_ids: userId ? [userId] : null }),
   export: (feedType = null) => api.post('/export/topics', { feed_type: feedType }),
@@ -98,7 +100,7 @@ export const accountsApi = {
 export const connectionApi = {
   connect: (token, udid, payload) => api.post('/connect', { token, udid, payload }),
   disconnect: () => api.post('/disconnect'),
-  loadOlder: (feedType, lastId) => api.post('/load_older', { feed_type: feedType, last_id }),
+  loadOlder: (feedType, lastId) => api.post('/load_older', { feed_type: feedType, last_id: lastId }),
 };
 
 export const settingsApi = {

@@ -148,6 +148,23 @@ class WakieDB {
     `);
 
     this.db.run(`
+      CREATE TABLE IF NOT EXISTS comments (
+        comment_id TEXT,
+        account_token TEXT NOT NULL,
+        topic_id TEXT,
+        author_id TEXT,
+        author_name TEXT,
+        avatar_url TEXT,
+        text TEXT,
+        likes INTEGER DEFAULT 0,
+        reactions TEXT,
+        created_at TEXT,
+        fetched_at TEXT,
+        PRIMARY KEY (comment_id, account_token)
+      )
+    `);
+
+    this.db.run(`
       CREATE TABLE IF NOT EXISTS sync_state (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         type TEXT,
@@ -335,6 +352,32 @@ class WakieDB {
           ELSE excluded.feed_type 
         END
     `, [topicId, accountToken, authorId, authorName, avatarUrl, title, likes, comments, feedType, createdAt, now, day]);
+  }
+
+  upsertComment(accountToken, commentId, topicId, authorId, authorName, avatarUrl, text, likes, reactions, createdAt) {
+    if (!accountToken || !commentId || !topicId) return;
+    const now = new Date().toISOString();
+    
+    this._run(`
+      INSERT INTO comments(comment_id, account_token, topic_id, author_id, author_name, avatar_url, text, likes, reactions, created_at, fetched_at)
+      VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(comment_id, account_token) DO UPDATE SET
+        text = excluded.text,
+        likes = excluded.likes,
+        reactions = excluded.reactions,
+        fetched_at = excluded.fetched_at
+    `, [commentId, accountToken, topicId, authorId, authorName, avatarUrl, text, likes, JSON.stringify(reactions || []), createdAt, now]);
+  }
+
+  getComments(accountToken, topicId) {
+    if (!accountToken || !topicId) return [];
+    const comments = this._queryAll('SELECT * FROM comments WHERE account_token = ? AND topic_id = ? ORDER BY created_at ASC', [accountToken, topicId]);
+    for (const c of comments) {
+      if (typeof c.reactions === 'string') {
+        try { c.reactions = JSON.parse(c.reactions); } catch(e) { c.reactions = []; }
+      }
+    }
+    return comments;
   }
 
   getTopics(accountToken, feedType = null, limit = 100, offset = 0, userId = null, search = null) {

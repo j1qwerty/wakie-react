@@ -32,14 +32,15 @@ function fetchHistory(tracker, feedType = "live", lastId = null) {
   const oldestId = lastId || tracker.db.getOldestTopicId(tracker.getActiveAccount(), feedType);
   if (!oldestId || !tracker.ws) return;
 
-  const action = feedType === "live" ? "feed.next" : "feed.personal.next";
-  const reqId = `${action}_${Date.now()}`;
+  const action = feedType === "live" ? "feed.get" : "feed.personal.get";
+  const reqId = `${action}_history_${Date.now()}`;
 
   const payload = {
     action: action,
     content: {
-      content_id: oldestId,
-      content_type: "topic"
+      direction: "desc",
+      limit: 20,
+      last_id: oldestId
     },
     request_id: reqId,
     type: "request"
@@ -103,6 +104,48 @@ function handleMyTopicsResponse(tracker, data) {
     
     if (parsed) {
       tracker.myFeed[parsed.topic_id] = parsed;
+    }
+  }
+}
+
+function handleCommentsResponse(tracker, data) {
+  const accountToken = tracker.getActiveAccount();
+  if (!accountToken) return;
+
+  const rawItems = extractItems(data.content);
+  for (const item of rawItems) {
+    if (!item || typeof item !== 'object') continue;
+    const comment = item.content && typeof item.content === 'object' ? item.content : item;
+    
+    if (comment.id && comment.topic_id && comment.author) {
+      const authorId = comment.author.id;
+      const authorName = comment.author.name || "Unknown";
+      
+      let avatarUrl = '';
+      if (typeof comment.author.avatar === 'string') {
+        avatarUrl = comment.author.avatar.replace('{size}', '304');
+      } else if (comment.author.avatar && typeof comment.author.avatar === 'object') {
+        avatarUrl = (comment.author.avatar.url || '').replace('{size}', '304');
+      }
+      
+      let likesCount = 0;
+      let reactionsData = { counters: {}, avatars: {} };
+      if (typeof comment.likes === 'object' && comment.likes) {
+        likesCount = comment.likes.count || 0;
+        if (comment.likes.counters) reactionsData.counters = comment.likes.counters;
+        if (comment.likes.avatars) reactionsData.avatars = comment.likes.avatars;
+      } else if (typeof comment.likes === 'number') {
+        likesCount = comment.likes;
+      }
+      
+      const text = comment.text || "";
+      const createdAt = comment.created || new Date().toISOString();
+
+      if (authorId && avatarUrl) {
+        tracker.db.upsertUser(accountToken, authorId, authorName, "N/A", "Unknown", avatarUrl);
+      }
+
+      tracker.db.upsertComment(accountToken, comment.id, comment.topic_id, authorId, authorName, avatarUrl, text, likesCount, reactionsData, createdAt);
     }
   }
 }
@@ -199,5 +242,6 @@ module.exports = {
   fetchMyTopics,
   handleFeedResponse,
   handleMyTopicsResponse,
+  handleCommentsResponse,
   parseSingleTopic,
 };

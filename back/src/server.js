@@ -258,6 +258,26 @@ app.post('/load_older', (req, res) => {
   sendJson(res, { result: 'pagination_requested', feed_type });
 });
 
+app.post('/load_comments', (req, res) => {
+  const { topic_id, last_id } = req.body;
+  
+  if (!topic_id) return sendJson(res, { error: 'topic_id required' }, 400);
+
+  tracker.fetchComments(topic_id, last_id);
+  
+  sendJson(res, { result: 'comments_requested', topic_id });
+});
+
+app.get('/comments', (req, res) => {
+  const { topic_id } = req.query;
+  
+  if (!topic_id) return sendJson(res, { error: 'topic_id required' }, 400);
+
+  const comments = tracker.getComments(topic_id);
+  
+  sendJson(res, { comments });
+});
+
 app.post('/load_chats', (req, res) => {
   const { topic_id, last_id, limit } = req.body;
   

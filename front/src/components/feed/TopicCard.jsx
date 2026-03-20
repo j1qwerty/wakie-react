@@ -1,7 +1,14 @@
-import React from 'react';
-import { Avatar, Badge } from '../ui';
+import React, { useState } from 'react';
+import { Avatar, Badge, PageLoader, Modal } from '../ui';
+import { useApp } from '../../context/AppContext';
+import { topicsApi } from '../../services/api';
 
 export function TopicCard({ topic, onClick }) {
+  const { connected } = useApp();
+  const [showComments, setShowComments] = useState(false);
+  const [loadingComments, setLoadingComments] = useState(false);
+  const [commentsList, setCommentsList] = useState([]);
+
   const feedTypeColors = {
     live: 'bg-blue-100 text-blue-800',
     personal: 'bg-purple-100 text-purple-800',
@@ -26,64 +33,187 @@ export function TopicCard({ topic, onClick }) {
     return date.toLocaleDateString();
   };
 
+  const loadComments = async () => {
+    try {
+      setLoadingComments(true);
+      const dbResp = await topicsApi.getComments(topic.topic_id);
+      setCommentsList(dbResp.comments || []);
+      
+      if (connected) {
+        await topicsApi.loadComments(topic.topic_id);
+        setTimeout(async () => {
+          try {
+            const freshResp = await topicsApi.getComments(topic.topic_id);
+            setCommentsList(freshResp.comments || []);
+          } catch (e) {
+            console.error('Failed to poll fresh comments', e);
+          } finally {
+            setLoadingComments(false);
+          }
+        }, 2000);
+      } else {
+        setLoadingComments(false);
+      }
+    } catch (err) {
+      console.error('Failed to load comments', err);
+      setLoadingComments(false);
+    }
+  };
+
+  const toggleComments = (e) => {
+    if (e) e.stopPropagation();
+    if (!showComments) {
+      setShowComments(true);
+      loadComments();
+    } else {
+      setShowComments(false);
+    }
+  };
+
   return (
-    <div 
-      onClick={onClick}
-      className="bg-white rounded-lg shadow-sm border border-gray-200 p-4 hover:shadow-md transition-shadow cursor-pointer"
-    >
-      <div className="flex items-start gap-3">
-        <Avatar 
-          src={topic.avatar_url} 
-          name={topic.author_name} 
-          size="lg" 
-        />
-        
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 mb-1">
-            <span className="font-medium text-gray-900 truncate">
-              {topic.author_name}
-            </span>
-            <Badge className={feedTypeColors[topic.feed_type] || ''}>
-              {topic.feed_type}
-            </Badge>
-            {topic.author_topics > 0 && (
-              <span className="text-xs text-gray-500">
-                {topic.author_topics} posts
+    <>
+      <div 
+        onClick={onClick || toggleComments}
+        className="bg-white rounded-lg shadow-sm border border-gray-200 p-4 hover:shadow-md transition-shadow cursor-pointer"
+      >
+        <div className="flex items-start gap-3">
+          <Avatar 
+            src={topic.avatar_url} 
+            name={topic.author_name} 
+            size="lg" 
+          />
+          
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-2 mb-1">
+              <span className="font-medium text-gray-900 truncate">
+                {topic.author_name}
               </span>
-            )}
-          </div>
-          
-          <p className="text-gray-700 text-sm line-clamp-3 mb-3">
-            {topic.title}
-          </p>
-          
-          <div className="flex items-center justify-between text-xs text-gray-500 mt-2">
-            <span>{formatDate(topic.created_at)}</span>
-            <div className="flex items-center gap-3">
-              <button 
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-gray-50 hover:bg-gray-100 rounded-full transition-colors border border-gray-100"
-                onClick={(e) => { e.stopPropagation(); /* TODO: Implement like action if backend supports it */ }}
-              >
-                <svg className="w-4 h-4 text-red-500" fill="currentColor" viewBox="0 0 20 20">
-                  <path d="M3.172 5.172a4 4 0 015.656 0L10 6.343l1.172-1.171a4 4 0 115.656 5.656L10 17.657l-6.828-6.829a4 4 0 010-5.656z" />
-                </svg>
-                <span className="font-medium text-gray-700">{topic.likes || 0}</span>
-              </button>
-              
-              <button 
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-gray-50 hover:bg-gray-100 rounded-full transition-colors border border-gray-100"
-                onClick={(e) => { e.stopPropagation(); onClick?.(); }}
-              >
-                <svg className="w-4 h-4 text-blue-500" fill="currentColor" viewBox="0 0 20 20">
-                  <path fillRule="evenodd" d="M18 10c0 3.866-3.582 7-8 7a8.841 8.841 0 01-4.083-.98L2 17l1.338-3.123C2.493 12.767 2 11.434 2 10c0-3.866 3.582-7 8-7s8 3.134 8 7zM7 9H5v2h2V9zm8 0h-2v2h2V9zM9 9h2v2H9V9z" clipRule="evenodd" />
-                </svg>
-                <span className="font-medium text-gray-700">{topic.comments || 0}</span>
-              </button>
+              <Badge className={feedTypeColors[topic.feed_type] || ''}>
+                {topic.feed_type}
+              </Badge>
+              {topic.author_topics > 0 && (
+                <span className="text-xs text-gray-500">
+                  {topic.author_topics} posts
+                </span>
+              )}
+            </div>
+            
+            <p className="text-gray-700 text-sm line-clamp-3 mb-3">
+              {topic.title}
+            </p>
+            
+            <div className="flex items-center justify-between text-xs text-gray-500 mt-2">
+              <span>{formatDate(topic.created_at)}</span>
+              <div className="flex items-center gap-3">
+                <button 
+                  className="flex items-center gap-1.5 px-3 py-1.5 bg-gray-50 hover:bg-gray-100 rounded-full transition-colors border border-gray-100"
+                  onClick={(e) => { e.stopPropagation(); }}
+                >
+                  <svg className="w-4 h-4 text-red-500" fill="currentColor" viewBox="0 0 20 20">
+                    <path d="M3.172 5.172a4 4 0 015.656 0L10 6.343l1.172-1.171a4 4 0 115.656 5.656L10 17.657l-6.828-6.829a4 4 0 010-5.656z" />
+                  </svg>
+                  <span className="font-medium text-gray-700">{topic.likes || 0}</span>
+                </button>
+                
+                <button 
+                  className="flex items-center gap-1.5 px-3 py-1.5 bg-gray-50 hover:bg-gray-100 rounded-full transition-colors border border-gray-100"
+                  onClick={toggleComments}
+                >
+                  <svg className="w-4 h-4 text-blue-500" fill="currentColor" viewBox="0 0 20 20">
+                    <path fillRule="evenodd" d="M18 10c0 3.866-3.582 7-8 7a8.841 8.841 0 01-4.083-.98L2 17l1.338-3.123C2.493 12.767 2 11.434 2 10c0-3.866 3.582-7 8-7s8 3.134 8 7zM7 9H5v2h2V9zm8 0h-2v2h2V9zM9 9h2v2H9V9z" clipRule="evenodd" />
+                  </svg>
+                  <span className="font-medium text-gray-700">{topic.comments || 0}</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>
       </div>
-    </div>
+
+      <Modal isOpen={showComments} onClose={() => setShowComments(false)} title="Topic Comments" size="lg">
+        <div className="flex items-start gap-3 pb-4 mb-4 border-b border-gray-100">
+          <Avatar src={topic.avatar_url} name={topic.author_name} size="md" />
+          <div>
+            <span className="font-semibold text-gray-900 block">{topic.author_name}</span>
+            <p className="text-gray-700 text-sm mt-1 mb-2">{topic.title}</p>
+            <div className="flex gap-4 text-xs text-gray-400">
+              <span className="flex items-center gap-1">likes: {topic.likes || 0}</span>
+              <span className="flex items-center gap-1">comments: {topic.comments || 0}</span>
+            </div>
+          </div>
+        </div>
+
+        {loadingComments && commentsList.length === 0 ? (
+          <div className="flex justify-center p-6"><PageLoader /></div>
+        ) : commentsList.length === 0 ? (
+          <div className="py-8 text-center text-gray-500 italic">No comments to display.</div>
+        ) : (
+          <div className="space-y-4">
+            {commentsList.map(comment => (
+              <div key={comment.comment_id} className="flex gap-2">
+                <Avatar src={comment.avatar_url} name={comment.author_name} size="sm" className="mt-1 flex-shrink-0" />
+                <div className="bg-gray-50 rounded-lg p-3 flex-1 pb-2">
+                  <div className="flex justify-between items-center mb-1">
+                    <span className="font-medium text-xs text-gray-900">{comment.author_name}</span>
+                    <span className="text-xs text-gray-400">{formatDate(comment.created_at)}</span>
+                  </div>
+                  <p className="text-sm text-gray-800 whitespace-pre-wrap">{comment.text}</p>
+                  
+                  {(comment.likes > 0 || (comment.reactions && Object.keys(comment.reactions.counters || {}).length > 0)) && (
+                    <div className="mt-2.5 flex flex-col gap-1.5 pt-2 border-t border-gray-100">
+                      <div className="flex flex-wrap gap-1.5 items-center">
+                        {comment.likes > 0 && !comment.reactions?.counters?.thumbs_up && (
+                          <span className="inline-flex items-center gap-1 bg-white border border-red-100 text-red-600 px-1.5 py-0.5 rounded text-xs shadow-sm">
+                            <span className="font-semibold">like {comment.likes}</span>
+                          </span>
+                        )}
+
+                        {comment.reactions?.counters && Object.entries(comment.reactions.counters).map(([reactionType, count]) => {
+                          return (
+                            <span key={reactionType} className="inline-flex items-center bg-white border border-gray-100 px-1.5 py-0.5 rounded text-xs gap-1 shadow-sm">
+                              <span className="text-[10px] sm:text-xs">{reactionType}</span>
+                              {count > 0 && <span className="text-gray-600 font-medium">{count}</span>}
+                            </span>
+                          );
+                        })}
+                      </div>
+                      
+                      {comment.reactions?.avatars && Object.keys(comment.reactions.avatars).length > 0 && (
+                        <div className="flex flex-wrap items-center mt-1">
+                          {Object.entries(comment.reactions.avatars).map(([rType, users]) => (
+                            <div key={rType} className="flex items-center mr-3 mt-1 cursor-pointer group relative">
+                              <span className="text-[10px] mr-1 opacity-70">
+                                {rType}
+                              </span>
+                              <div className="flex -space-x-1.5 hover:-space-x-1 transition-all">
+                                {users.slice(0, 5).map((u, i) => (
+                                  <img 
+                                    key={i} 
+                                    src={u.url ? u.url.replace('{size}', '80') : 'https://ui-avatars.com/api/?name=User'} 
+                                    className="w-4 h-4 rounded-full ring-1 ring-white object-cover shadow-sm" 
+                                    alt="User" 
+                                    title="Reacted user"
+                                  />
+                                ))}
+                                {users.length > 5 && (
+                                  <span className="w-4 h-4 rounded-full ring-1 ring-white bg-gray-100 flex items-center justify-center text-[8px] text-gray-500 font-medium">
+                                    +{users.length - 5}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </Modal>
+    </>
   );
 }
 

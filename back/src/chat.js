@@ -54,9 +54,9 @@ function handleChatResponse(tracker, data) {
     
     if (!chatData || typeof chatData !== 'object') continue;
 
-    if (chatData.text && (chatData.author_id || chatData.author) && (chatData.chat_id || chatData.topic_id)) {
+    if (chatData.text !== undefined && (chatData.author_id || chatData.author || chatData.sender) && (chatData.chat_id || chatData.topic_id)) {
       handleMessage(tracker, chatData);
-    } else if (chatData.last_message || chatData.chat_id || chatData.topic_id) {
+    } else if (chatData.last_message !== undefined || chatData.recipients || chatData.updated) {
       handleChat(tracker, chatData);
     }
   }
@@ -69,6 +69,9 @@ function handleMessage(tracker, msg) {
   let authorId = msg.author_id;
   if (!authorId && msg.author && typeof msg.author === 'object') {
     authorId = msg.author.id;
+  }
+  if (!authorId && msg.sender && typeof msg.sender === 'object') {
+    authorId = msg.sender.id;
   }
 
   let chatId = msg.chat_id || msg.topic_id;
@@ -108,6 +111,13 @@ function handleChat(tracker, chatData) {
   }
 
   let otherUser = chatData.other_user || chatData.user || chatData.other || {};
+  if (chatData.recipients && Array.isArray(chatData.recipients) && chatData.recipients.length > 0) {
+    if (chatData.recipients[0].author) {
+      otherUser = chatData.recipients[0].author;
+    } else if (chatData.recipients[0].user) {
+      otherUser = chatData.recipients[0].user;
+    }
+  }
   if (typeof otherUser !== 'object') otherUser = {};
 
   let avatar = otherUser.avatar || '';

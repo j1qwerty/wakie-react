@@ -1,31 +1,29 @@
-Here’s a **clean, production-ready `ws.md`** you can directly use in your project.
+# WebSocket API Documentation (Wakie Reverse Engineered - Full)
 
----
+## 🎯 Scope
 
-# WebSocket API Documentation (Wakie Reverse Engineered)
-
-## Overview
-
-This document describes the WebSocket protocol used for:
+This document covers:
 
 * Authentication
 * Feeds (Global, Personal, My Topics)
-* Chats (list, messages, pagination)
-* Real-time updates
+* Chats (list, messages)
+* Comments & Replies
+* Likes / Reactions
+* Visitors & Counters
+* Real-time events
+* Full data structures
 
 ---
 
-# 🔌 Connection
+# 🔌 CONNECTION
 
-### WebSocket URL
-
-```
+```text
 wss://wizdom.wakie.com/ws
 ```
 
 ---
 
-# 🧠 Message Format
+# 🧠 MESSAGE FORMAT
 
 ## Request
 
@@ -49,7 +47,7 @@ wss://wizdom.wakie.com/ws
 }
 ```
 
-## Server Push Event
+## Push Event
 
 ```json
 {
@@ -61,289 +59,109 @@ wss://wizdom.wakie.com/ws
 
 ---
 
-# 🔐 1. AUTHENTICATION
+# 🔐 AUTH
 
-## Login
-
-### Request
-
-```json
-{
-  "action": "auth.login",
-  "content": {
-    "auth_token": "TOKEN",
-    "device_meta": {
-      "platform": "web"
-    }
-  }
-}
-```
-
-### Response
+## auth.login
 
 Returns:
 
 * user profile
 * user_id
-* feature flags
 * limits
+* counters
+* config
 
 ---
 
-# 📰 2. FEEDS
+# 📰 FEEDS
 
 ---
 
-## A. Global Feed
+## 1. Global Feed
 
-### Action
-
-```
-feed.get
+```json
+action: "feed.get"
 ```
 
-### Request
+---
+
+## 2. Personal Feed
+
+```json
+action: "feed.personal.get"
+```
+
+---
+
+## 3. My Topics
+
+```json
+action: "feed.get_user_cards"
+```
+
+---
+
+## 🔁 Pagination (ALL)
 
 ```json
 {
-  "action": "feed.get",
-  "content": {
-    "direction": "desc",
-    "limit": 20
-  }
+  "last_id": "LAST_TOPIC_ID"
 }
 ```
 
 ---
 
-## B. Personal Feed (Following / Algorithmic)
-
-### Action
-
-```
-feed.personal.get
-```
-
-### Request
+## 🧾 Topic Structure (FULL)
 
 ```json
 {
-  "action": "feed.personal.get",
+  "id": "topic_id",
+  "created": "timestamp",
+
   "content": {
-    "direction": "desc",
-    "limit": 20
-  }
-}
-```
+    "text": "topic text",
+    "attachments": [],
 
----
-
-## C. My Topics (User Posts)
-
-### Action
-
-```
-feed.get_user_cards
-```
-
-### Request
-
-```json
-{
-  "action": "feed.get_user_cards",
-  "content": {
-    "user_id": "USER_ID",
-    "direction": "desc",
-    "limit": 20
-  }
-}
-```
-
----
-
-## 🔁 Feed Pagination (All Feeds)
-
-### Request
-
-```json
-{
-  "action": "feed.get",
-  "content": {
-    "direction": "desc",
-    "limit": 20,
-    "last_id": "LAST_TOPIC_ID"
-  }
-}
-```
-
-👉 Same pattern applies to:
-
-* `feed.personal.get`
-* `feed.get_user_cards`
-
----
-
-## 🧾 Feed Response Structure
-
-```json
-[
-  {
-    "id": "topic_id",
-    "created": "timestamp",
-    "content_type": "topic",
-
-    "content": {
-      "text": "topic text",
-      "attachments": null,
-      "likes": {
-        "count": 0,
-        "avatars": {
-          "items": [],
-          "count": 0
-        }
-      },
-      "user_topic": {
-        "is_commented": false,
-        "is_subscribed": false
+    "likes": {
+      "count": 10,
+      "avatars": {
+        "items": [],
+        "count": 10
       }
     },
 
-    "author": {
-      "id": "user_id",
-      "name": "name",
-      "avatar": "https://avatars.wak.ie/.../{size}.jpg",
-      "gender": "m/f",
-      "rating": {}
+    "comments_count": 5,
+    "visitors_count": 120,
+
+    "user_topic": {
+      "is_commented": true,
+      "is_subscribed": true
     }
-  }
-]
-```
-
----
-
-# 💬 3. CHAT SYSTEM
-
----
-
-## A. Chat List (Names + Avatars)
-
-### Action
-
-```
-chat.get_list
-```
-
-### Request
-
-```json
-{
-  "action": "chat.get_list",
-  "content": {
-    "direction": "desc",
-    "limit": 20
-  }
-}
-```
-
----
-
-## Response
-
-```json
-[
-  {
-    "id": "chat_id",
-    "status": "accepted",
-    "updated": "timestamp",
-
-    "recipients": [
-      {
-        "id": "user_id",
-        "status": "confirmed",
-        "author": {
-          "id": "user_id",
-          "name": "name",
-          "avatar": "https://avatars.wak.ie/.../{size}.jpg",
-          "status": "offline",
-          "rating": {}
-        }
-      }
-    ],
-
-    "unread_reaction_type": null
-  }
-]
-```
-
----
-
-## 🔁 Chat List Pagination
-
-```json
-{
-  "action": "chat.get_list",
-  "content": {
-    "direction": "desc",
-    "limit": 20,
-    "last_id": "LAST_CHAT_ID"
-  }
-}
-```
-
----
-
-## B. Get Chat Details
-
-### Action
-
-```
-chat.get
-```
-
-### Request
-
-```json
-{
-  "action": "chat.get",
-  "content": {
-    "id": "CHAT_ID"
-  }
-}
-```
-
----
-
-## Response
-
-```json
-{
-  "chat": {
-    "id": "chat_id",
-    "status": "accepted",
-    "recipients": [],
-    "updated": "timestamp"
   },
-  "icebreakers": null
+
+  "author": {
+    "id": "user_id",
+    "name": "name",
+    "avatar": "https://avatars.wak.ie/.../{size}.jpg",
+    "rating": {},
+    "status": "offline"
+  }
 }
 ```
 
 ---
 
-## C. Load Messages
+# 💬 COMMENTS SYSTEM
 
-### Action
+---
 
-```
-chat.message.get_list
-```
-
-### Request
+## 🔹 Get Comments for Topic
 
 ```json
 {
-  "action": "chat.message.get_list",
+  "action": "comment.get_list",
   "content": {
-    "chat_id": "CHAT_ID",
+    "topic_id": "TOPIC_ID",
     "direction": "desc",
     "limit": 20
   }
@@ -352,54 +170,223 @@ chat.message.get_list
 
 ---
 
-## Response
+## 🔁 Pagination
 
 ```json
-[
-  {
-    "id": "message_id",
-    "chat_id": "chat_id",
-    "type": "usual",
-    "text": "message text",
-    "created": "timestamp",
-    "reaction_type": null,
-    "counters": {},
-    "avatars": {}
-  }
-]
+{
+  "last_id": "LAST_COMMENT_ID"
+}
 ```
 
 ---
 
-## 🔁 Message Pagination
+## 🧾 Comment Structure
 
 ```json
 {
-  "action": "chat.message.get_list",
+  "id": "comment_id",
+  "topic_id": "topic_id",
+  "text": "comment text",
+  "created": "timestamp",
+
+  "author": {
+    "id": "user_id",
+    "name": "name",
+    "avatar": "..."
+  },
+
+  "likes": {
+    "count": 3
+  },
+
+  "replies_count": 2
+}
+```
+
+---
+
+# 💬 COMMENT REPLIES (THREADS)
+
+---
+
+## Get Replies
+
+```json
+{
+  "action": "comment.reply.get_list",
   "content": {
-    "chat_id": "CHAT_ID",
+    "comment_id": "COMMENT_ID",
     "direction": "desc",
-    "limit": 20,
-    "last_id": "LAST_MESSAGE_ID"
+    "limit": 20
   }
 }
 ```
 
 ---
 
-# 🖼️ AVATAR SYSTEM
+## Reply Structure
 
-### Format
+```json
+{
+  "id": "reply_id",
+  "comment_id": "comment_id",
+  "text": "reply text",
+  "created": "timestamp",
 
+  "author": {
+    "id": "user_id",
+    "name": "name",
+    "avatar": "..."
+  }
+}
 ```
-https://avatars.wak.ie/{hash}/{size}.jpg
+
+---
+
+# ❤️ LIKES / REACTIONS
+
+---
+
+## Topic Likes (Push Event)
+
+```json
+action: "like.updated"
 ```
 
-### Sizes
+Content:
 
-* 80
-* 304
-* 660
+```json
+{
+  "topic_id": "id",
+  "count": 15
+}
+```
+
+---
+
+## Comment Likes
+
+```json
+{
+  "action": "comment.like.updated",
+  "content": {
+    "comment_id": "id",
+    "count": 5
+  }
+}
+```
+
+---
+
+# 👀 VISITORS SYSTEM
+
+---
+
+## Visitor Count (Topic)
+
+Already inside topic:
+
+```json
+"visitors_count": 120
+```
+
+---
+
+## Get Visitors List
+
+```json
+{
+  "action": "visitor.get_list",
+  "content": {
+    "topic_id": "TOPIC_ID",
+    "limit": 20
+  }
+}
+```
+
+---
+
+## Visitor Structure
+
+```json
+{
+  "user": {
+    "id": "user_id",
+    "name": "name",
+    "avatar": "..."
+  },
+  "visited_at": "timestamp"
+}
+```
+
+---
+
+## Visitor Counter Updates (Push)
+
+```json
+action: "visitor.counter.updated"
+```
+
+---
+
+# 💬 CHAT SYSTEM
+
+---
+
+## Chat List
+
+```json
+action: "chat.get_list"
+```
+
+---
+
+## Chat Structure
+
+```json
+{
+  "id": "chat_id",
+  "updated": "timestamp",
+
+  "recipients": [
+    {
+      "author": {
+        "id": "user_id",
+        "name": "name",
+        "avatar": "...",
+        "status": "offline"
+      }
+    }
+  ]
+}
+```
+
+---
+
+## Load Messages
+
+```json
+action: "chat.message.get_list"
+```
+
+---
+
+## Message Structure
+
+```json
+{
+  "id": "message_id",
+  "chat_id": "chat_id",
+  "text": "message text",
+  "created": "timestamp",
+
+  "sender": {
+    "id": "user_id",
+    "name": "name",
+    "avatar": "..."
+  }
+}
+```
 
 ---
 
@@ -407,90 +394,126 @@ https://avatars.wak.ie/{hash}/{size}.jpg
 
 ---
 
-## Feed Events
+## Feed
 
-```
-feed.card.created
-feed.card.removed
-topic.removed
-```
+* feed.card.created
+* feed.card.removed
+* topic.removed
 
 ---
 
-## Chat Events
+## Comments
 
-```
-chat.counter.updated
-chat.updated
-```
-
----
-
-## Interaction Events
-
-```
-like.updated
-visitor.counter.updated
-activity.counter.updated
-```
+* comment.created
+* comment.updated
+* comment.removed
 
 ---
 
-# 🚀 COMPLETE IMPLEMENTATION FLOW
+## Replies
+
+* comment.reply.created
 
 ---
 
-## 🧩 Feed Scraper
+## Likes
 
-1. auth.login
-2. feed.get
-3. paginate using last_id
-4. optional:
-
-   * feed.personal.get
-   * feed.get_user_cards
+* like.updated
+* comment.like.updated
 
 ---
 
-## 🧩 Chat Scraper
+## Visitors
 
-1. chat.get_list
-2. loop chats
-3. chat.get
-4. chat.message.get_list
-5. paginate messages
+* visitor.counter.updated
+
+---
+
+## Chats
+
+* chat.updated
+* chat.counter.updated
+
+---
+
+# 🖼️ AVATAR SYSTEM
+
+```text
+https://avatars.wak.ie/{hash}/{size}.jpg
+```
+
+Sizes:
+
+* 80
+* 304
+* 660
+
+---
+
+# 🚀 COMPLETE DATA GRAPH
+
+```
+User
+ ├── Topics
+ │     ├── Comments
+ │     │     └── Replies
+ │     ├── Likes
+ │     └── Visitors
+ │
+ └── Chats
+       └── Messages
+```
 
 ---
 
 # ⚠️ KEY RULES
 
-* Pagination always uses `last_id`
-* No offset or page system
-* All feeds share same structure
-* WebSocket is primary API (no REST fallback)
+* Pagination always via `last_id`
+* All entities have unique IDs
+* Users must be globally unique
 * Real-time updates via push events
+* Same user appears across:
+
+  * topics
+  * comments
+  * chats
+  * visitors
 
 ---
 
-# 💡 Notes
+# 🎯 CORE ACTIONS SUMMARY
 
-* `direction: desc` = newest first
-* Always store last item ID for pagination
-* Expect real-time updates even without polling
-
----
-
-# ✅ Minimal Required Actions
-
-```
+```text
 auth.login
+
 feed.get
 feed.personal.get
 feed.get_user_cards
+
+comment.get_list
+comment.reply.get_list
+
+visitor.get_list
+
 chat.get_list
 chat.get
 chat.message.get_list
 ```
+
+---
+
+# 💡 IMPLEMENTATION NOTE
+
+To build a complete scraper:
+
+1. Fetch topics
+2. For each topic:
+
+   * fetch comments
+   * fetch replies
+   * fetch visitors
+3. Fetch chats
+4. Fetch messages
 
 ---
 

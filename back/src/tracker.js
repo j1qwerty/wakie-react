@@ -148,6 +148,8 @@ class WakieTracker {
         chatModule.handleChatResponse(this, data);
       } else if (reqId.startsWith('chat.message.get_list')) {
         chatModule.handleChatResponse(this, data);
+      } else if (reqId.startsWith('topic.comment.get_list') || data.action === 'topic.comment.get_list') {
+        feedModule.handleCommentsResponse(this, data);
       }
 
       if (msgType === 'visitor.counter.updated') {
@@ -364,6 +366,10 @@ class WakieTracker {
             feedModule.fetchMyTopics(this, this.ws, null, 50);
           }
           
+          if (tick % 10 === 0) {
+            chatModule.fetchChats(this, this.ws, null, null, 50);
+          }
+          
           tick++;
         } catch (e) {
           // Ignore polling errors
@@ -382,6 +388,20 @@ class WakieTracker {
     feedModule.fetchMyTopics(this, this.ws, lastId, limit);
   }
 
+  fetchComments(topicId, lastId) {
+    if (!this.isConnected || !this.ws) return;
+    const reqId = `topic.comment.get_list_${Date.now()}`;
+    const payload = {
+      action: "topic.comment.get_list",
+      content: { topic_id: topicId, direction: "desc", limit: 50 },
+      request_id: reqId,
+      type: "request"
+    };
+    if (lastId) payload.content.last_id = lastId;
+    this.ws.send(JSON.stringify(payload));
+    this.logTraffic("Sent", payload);
+  }
+  
   fetchChats(lastId, topicId, limit) {
     chatModule.fetchChats(this, this.ws, lastId, topicId, limit);
   }
@@ -424,6 +444,10 @@ class WakieTracker {
 
   getMessagesCount(chatId) {
     return this.db.getMessagesCount(this.activeAccountToken, chatId);
+  }
+
+  getComments(topicId) {
+    return this.db.getComments(this.activeAccountToken, topicId);
   }
 
   getProfile() {
