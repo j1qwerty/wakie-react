@@ -6,31 +6,70 @@ import { ChatCard } from '../../components/chats';
 import { Button, PageLoader, EmptyState } from '../../components/ui';
 
 export function ChatsPage() {
-  const { refreshKey } = useApp();
+  const { refreshKey, connected } = useApp();
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [chats, setChats] = useState([]);
   const [total, setTotal] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const pageSize = 100;
 
-  const fetchChats = useCallback(async () => {
-    setLoading(true);
+  const fetchChats = useCallback(async (append = false, offset = 0) => {
+    if (append) setLoadingMore(true);
+    else setLoading(true);
+
     try {
-      const data = await chatsApi.get({ limit: 100 });
-      setChats(data.chats || []);
+      const data = await chatsApi.get({ limit: pageSize, offset });
+      const newChats = data.chats || [];
+
+      if (append) {
+        setChats(prev => {
+          const existingIds = new Set(prev.map(c => c.chat_id));
+          const unique = newChats.filter(c => !existingIds.has(c.chat_id));
+          return [...prev, ...unique];
+        });
+      } else {
+        setChats(newChats);
+      }
       setTotal(data.total || 0);
+      setHasMore(data.has_more || false);
     } catch (err) {
       console.error('Failed to fetch chats:', err);
     } finally {
       setLoading(false);
+      setLoadingMore(false);
     }
   }, []);
 
   useEffect(() => {
-    fetchChats();
+    fetchChats(false, 0);
   }, [fetchChats, refreshKey]);
 
   const handleChatClick = (chatId) => {
     navigate(`/chats/${chatId}`);
+  };
+
+  const handleLoadMore = () => {
+    fetchChats(true, chats.length);
+  };
+
+  const handleFetchOlder = async () => {
+    if (!connected) return;
+    setLoadingMore(true);
+    try {
+      // Pass null for topicId to load a general chat list page
+      // Pass the oldest chat's updated_at or id if backend supported it,
+      // but Wakie API uses offset or last_id based on topics.
+      // We will just let the backend fetch the default page.
+      await chatsApi.fetch(null, chats[chats.length - 1]?.chat_id, pageSize);
+      // Wait slightly then refresh from DB
+      setTimeout(() => fetchChats(false, 0), 2000);
+    } catch (err) {
+      console.error('Failed to fetch older chats:', err);
+    } finally {
+      setLoadingMore(false);
+    }
   };
 
   return (
@@ -53,15 +92,38 @@ export function ChatsPage() {
           }
         />
       ) : (
-        <div className="space-y-3">
-          {chats.map((chat) => (
-            <ChatCard 
-              key={chat.chat_id} 
-              chat={chat} 
-              onClick={() => handleChatClick(chat.chat_id)}
-            />
-          ))}
-        </div>
+        <>
+          <div className="space-y-3">
+            {chats.map((chat) => (
+              <ChatCard 
+                key={chat.chat_id} 
+                chat={chat} 
+                onClick={() => handleChatClick(chat.chat_id)}
+              />
+            ))}
+          </div>
+
+          <div className="flex justify-center gap-2">
+            {hasMore && (
+              <Button 
+                variant="outline" 
+                onClick={handleLoadMore}
+                loading={loadingMore}
+              >
+                Load More from DB
+              </Button>
+            )}
+            {connected && (
+              <Button 
+                variant="primary" 
+                onClick={handleFetchOlder}
+                loading={loadingMore}
+              >
+                Fetch Older from Server
+              </Button>
+            )}
+          </div>
+        </>
       )}
     </div>
   );
