@@ -1,13 +1,14 @@
 function fetchChats(tracker, ws, lastId = null, topicId = null, limit = 50) {
   if (!tracker.isConnected || !ws) return;
 
+  const timestamp = Date.now();
   const payload = {
     action: "chat.get_list",
     content: {
       limit: limit,
       direction: "desc"
     },
-    request_id: `chat.get_list_${Date.now()}`,
+    request_id: `chat_list_${timestamp}`,
     type: "request"
   };
 
@@ -18,6 +19,7 @@ function fetchChats(tracker, ws, lastId = null, topicId = null, limit = 50) {
     payload.content.last_id = lastId;
   }
 
+  console.log('[Chat] Fetching chats, request_id:', payload.request_id);
   ws.send(JSON.stringify(payload));
   tracker.logTraffic("Sent", payload);
 }
@@ -25,6 +27,7 @@ function fetchChats(tracker, ws, lastId = null, topicId = null, limit = 50) {
 function fetchMessages(tracker, ws, chatId, lastId = null, limit = 50) {
   if (!tracker.isConnected || !ws) return;
 
+  const timestamp = Date.now();
   const payload = {
     action: "chat.message.get_list",
     content: {
@@ -32,7 +35,7 @@ function fetchMessages(tracker, ws, chatId, lastId = null, limit = 50) {
       direction: "desc",
       limit: limit
     },
-    request_id: `chat.message.get_list_${Date.now()}`,
+    request_id: `chat_msg_${timestamp}`,
     type: "request"
   };
 
@@ -40,6 +43,7 @@ function fetchMessages(tracker, ws, chatId, lastId = null, limit = 50) {
     payload.content.last_id = lastId;
   }
 
+  console.log('[Chat] Fetching messages for chat:', chatId, 'request_id:', payload.request_id);
   ws.send(JSON.stringify(payload));
   tracker.logTraffic("Sent", payload);
 }
@@ -50,13 +54,21 @@ function handleChatResponse(tracker, data) {
   for (const item of rawItems) {
     if (!item || typeof item !== 'object') continue;
 
+    // Handle wrapped format { id, content: {...} }
     const chatData = item.content && typeof item.content === 'object' ? item.content : item;
 
     if (!chatData || typeof chatData !== 'object') continue;
 
-    if (chatData.text !== undefined && (chatData.author_id || chatData.author || chatData.sender) && (chatData.chat_id || chatData.topic_id)) {
+    // Check for message: has type field or has id + chat_id + text
+    const isMessage = chatData.type !== undefined ||
+      (chatData.id && chatData.chat_id && chatData.text !== undefined);
+
+    // Check for chat: has recipients or updated or last_message
+    const isChat = chatData.recipients || chatData.updated || chatData.last_message;
+
+    if (isMessage) {
       handleMessage(tracker, chatData);
-    } else if (chatData.last_message !== undefined || chatData.recipients || chatData.updated) {
+    } else if (isChat) {
       handleChat(tracker, chatData);
     }
   }

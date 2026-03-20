@@ -14,7 +14,7 @@ class WakieDB {
 
   async _initDb() {
     const SQL = await initSqlJs();
-    
+
     if (fs.existsSync(this.dbPath)) {
       const fileBuffer = fs.readFileSync(this.dbPath);
       this.db = new SQL.Database(fileBuffer);
@@ -160,6 +160,43 @@ class WakieDB {
         reactions TEXT,
         created_at TEXT,
         PRIMARY KEY (comment_id, account_token)
+      )
+    `);
+
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS topic_likes (
+        content_id TEXT,
+        account_token TEXT NOT NULL,
+        content_type TEXT DEFAULT 'topic',
+        count INTEGER DEFAULT 0,
+        counters TEXT,
+        avatars TEXT,
+        updated_at TEXT,
+        PRIMARY KEY (content_id, account_token)
+      )
+    `);
+
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS like_users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        content_id TEXT,
+        account_token TEXT NOT NULL,
+        content_type TEXT DEFAULT 'topic',
+        user_id TEXT,
+        user_name TEXT,
+        reaction_type TEXT DEFAULT 'thumbs_up',
+        UNIQUE(content_id, account_token, user_id)
+      )
+    `);
+
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS topic_participants (
+        topic_id TEXT,
+        account_token TEXT NOT NULL,
+        count INTEGER DEFAULT 0,
+        participants TEXT,
+        updated_at TEXT,
+        PRIMARY KEY (topic_id, account_token)
       )
     `);
 
@@ -332,9 +369,9 @@ class WakieDB {
   upsertTopic(accountToken, topicId, authorId, authorName, avatarUrl, title, likes, comments, feedType, createdAt) {
     const now = new Date().toISOString();
     if (!accountToken || !topicId) return;
-    
+
     const day = createdAt ? createdAt.slice(0, 10) : now.slice(0, 10);
-    
+
     this._run(`
       INSERT INTO topics(topic_id, account_token, author_id, author_name, avatar_url, title, likes, comments, feed_type, created_at, fetched_at, fetched_date)
       VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -356,7 +393,7 @@ class WakieDB {
   upsertComment(accountToken, commentId, topicId, authorId, authorName, avatarUrl, text, likes, reactions, createdAt) {
     if (!accountToken || !commentId || !topicId) return;
     const now = new Date().toISOString();
-    
+
     this._run(`
       INSERT INTO comments(comment_id, account_token, topic_id, author_id, author_name, avatar_url, text, likes, reactions, created_at, fetched_at)
       VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -373,7 +410,7 @@ class WakieDB {
     const comments = this._queryAll('SELECT * FROM comments WHERE account_token = ? AND topic_id = ? ORDER BY created_at ASC', [accountToken, topicId]);
     for (const c of comments) {
       if (typeof c.reactions === 'string') {
-        try { c.reactions = JSON.parse(c.reactions); } catch(e) { c.reactions = []; }
+        try { c.reactions = JSON.parse(c.reactions); } catch (e) { c.reactions = []; }
       }
     }
     return comments;
@@ -381,7 +418,7 @@ class WakieDB {
 
   getTopics(accountToken, feedType = null, limit = 100, offset = 0, userId = null, search = null) {
     if (!accountToken) return [];
-    
+
     let conditions = ['topics.account_token = ?'];
     let params = [accountToken];
 
@@ -415,12 +452,12 @@ class WakieDB {
 
   getTopicsBefore(accountToken, beforeId, feedType = null, limit = 100, userId = null, search = null) {
     if (!accountToken || !beforeId) return [];
-    
+
     const beforeTopic = this._queryOne(
       'SELECT COALESCE(created_at, fetched_at) as created_at FROM topics WHERE topic_id = ? AND account_token = ?',
       [beforeId, accountToken]
     );
-    
+
     if (!beforeTopic) return [];
 
     let conditions = ['topics.account_token = ?', 'COALESCE(topics.created_at, topics.fetched_at) < ?'];
@@ -456,7 +493,7 @@ class WakieDB {
 
   getTopicsCount(accountToken, feedType = null, userId = null, search = null) {
     if (!accountToken) return 0;
-    
+
     let conditions = ['account_token = ?'];
     let params = [accountToken];
 
@@ -502,7 +539,7 @@ class WakieDB {
     if (!accountToken || !chatId) return;
     const now = new Date().toISOString();
     const day = now.slice(0, 10);
-    
+
     this._run(`
       INSERT INTO chats(chat_id, account_token, other_user_id, other_name, avatar_url, last_message, unread_count, updated_at, fetched_date)
       VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -538,7 +575,7 @@ class WakieDB {
     if (!accountToken || !messageId) return;
     const now = new Date().toISOString();
     const day = now.slice(0, 10);
-    
+
     this._run(`
       INSERT INTO messages(message_id, account_token, chat_id, sender_id, text, created_at, created_ts, fetched_date)
       VALUES(?, ?, ?, ?, ?, ?, ?, ?)
@@ -566,9 +603,9 @@ class WakieDB {
   upsertSelfProfile(accountToken, userId, name, age, gender, country, about, avatarUrl, stats) {
     const now = new Date().toISOString();
     const statsJson = JSON.stringify(stats);
-    
+
     if (!accountToken || !userId) return;
-    
+
     this._run(`
       INSERT INTO self_profile(user_id, account_token, name, age, gender, country, about, avatar_url, stats, last_updated)
       VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -590,7 +627,7 @@ class WakieDB {
       'SELECT * FROM self_profile WHERE account_token = ? ORDER BY last_updated DESC LIMIT 1',
       [accountToken]
     );
-    
+
     if (row && row.stats) {
       try {
         row.stats = JSON.parse(row.stats);
@@ -603,7 +640,7 @@ class WakieDB {
 
   upsertVisitor(accountToken, userId, name, avatarUrl, country, lastSeen) {
     if (!accountToken || !userId) return;
-    
+
     this._run(`
       INSERT INTO visitors(user_id, account_token, name, avatar_url, country, last_seen)
       VALUES(?, ?, ?, ?, ?, ?)
@@ -676,7 +713,7 @@ class WakieDB {
 
   getTopicsByDateRange(accountToken, fromDate, toDate, feedType = null, userId = null) {
     if (!accountToken || !fromDate || !toDate) return [];
-    
+
     let conditions = ['account_token = ?', 'fetched_date >= ?', 'fetched_date <= ?'];
     let params = [accountToken, fromDate, toDate];
 
@@ -703,7 +740,7 @@ class WakieDB {
 
   getUsersByDateRange(accountToken, fromDate, toDate) {
     if (!accountToken || !fromDate || !toDate) return [];
-    
+
     return this._queryAll(`
       SELECT * FROM users 
       WHERE account_token = ? 
@@ -715,7 +752,7 @@ class WakieDB {
 
   getChatsByDateRange(accountToken, fromDate, toDate) {
     if (!accountToken || !fromDate || !toDate) return [];
-    
+
     return this._queryAll(`
       SELECT chats.*, users.name as other_name, users.avatar_url
       FROM chats
@@ -729,7 +766,7 @@ class WakieDB {
 
   upsertComment(accountToken, commentId, topicId, authorId, authorName, avatarUrl, text, likes, reactionsData, createdAt) {
     if (!accountToken || !commentId || !topicId) return;
-    
+
     // SQLite doesn't natively support JSON objects, so reactions are stringified
     const reactionsStr = reactionsData ? JSON.stringify(reactionsData) : '{}';
 
@@ -750,7 +787,7 @@ class WakieDB {
 
   getComments(accountToken, topicId) {
     if (!accountToken || !topicId) return [];
-    
+
     const rows = this._queryAll(`
       SELECT * FROM comments 
       WHERE account_token = ? AND topic_id = ?
@@ -768,9 +805,137 @@ class WakieDB {
     });
   }
 
+  // ==================== LIKES & REACTIONS ====================
+
+  saveLikeInfo(accountToken, contentId, contentType, count, counters, avatars) {
+    if (!accountToken || !contentId) return;
+
+    const countersStr = counters ? JSON.stringify(counters) : '{}';
+    const avatarsStr = avatars ? JSON.stringify(avatars) : '{}';
+    const now = new Date().toISOString();
+
+    this._run(`
+      INSERT INTO topic_likes (content_id, account_token, content_type, count, counters, avatars, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(content_id, account_token) DO UPDATE SET
+        count = excluded.count,
+        counters = excluded.counters,
+        avatars = excluded.avatars,
+        updated_at = excluded.updated_at
+    `, [contentId, accountToken, contentType || 'topic', count || 0, countersStr, avatarsStr, now]);
+  }
+
+  saveLikeUser(accountToken, contentId, contentType, userId, userName, reactionType) {
+    if (!accountToken || !contentId || !userId) return;
+
+    this._run(`
+      INSERT INTO like_users (content_id, account_token, content_type, user_id, user_name, reaction_type)
+      VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(content_id, account_token, user_id) DO UPDATE SET
+        user_name = excluded.user_name,
+        reaction_type = excluded.reaction_type
+    `, [contentId, accountToken, contentType || 'topic', userId, userName, reactionType || 'thumbs_up']);
+  }
+
+  saveTopicParticipants(accountToken, topicId, participants, count) {
+    if (!accountToken || !topicId) return;
+
+    const participantsStr = participants ? JSON.stringify(participants) : '[]';
+    const now = new Date().toISOString();
+
+    this._run(`
+      INSERT INTO topic_participants (topic_id, account_token, count, participants, updated_at)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(topic_id, account_token) DO UPDATE SET
+        count = excluded.count,
+        participants = excluded.participants,
+        updated_at = excluded.updated_at
+    `, [topicId, accountToken, count || 0, participantsStr, now]);
+  }
+
+  getTopicLikes(accountToken, topicId) {
+    if (!accountToken || !topicId) return { count: 0, users: [], counters: {} };
+
+    // Get like info
+    const likeRow = this._queryOne(`
+      SELECT * FROM topic_likes WHERE content_id = ? AND account_token = ? AND content_type = 'topic'
+    `, [topicId, accountToken]);
+
+    // Get users who liked
+    const users = this._queryAll(`
+      SELECT * FROM like_users WHERE content_id = ? AND account_token = ? AND content_type = 'topic'
+    `, [topicId, accountToken]);
+
+    let counters = {};
+    if (likeRow && likeRow.counters) {
+      try {
+        counters = JSON.parse(likeRow.counters);
+      } catch (e) {
+        counters = {};
+      }
+    }
+
+    return {
+      count: likeRow ? likeRow.count : 0,
+      users: users || [],
+      counters: counters
+    };
+  }
+
+  getCommentLikes(accountToken, commentId) {
+    if (!accountToken || !commentId) return { count: 0, users: [], counters: {} };
+
+    // Get like info
+    const likeRow = this._queryOne(`
+      SELECT * FROM topic_likes WHERE content_id = ? AND account_token = ? AND content_type = 'topic_comment'
+    `, [commentId, accountToken]);
+
+    // Get users who liked
+    const users = this._queryAll(`
+      SELECT * FROM like_users WHERE content_id = ? AND account_token = ? AND content_type = 'topic_comment'
+    `, [commentId, accountToken]);
+
+    let counters = {};
+    if (likeRow && likeRow.counters) {
+      try {
+        counters = JSON.parse(likeRow.counters);
+      } catch (e) {
+        counters = {};
+      }
+    }
+
+    return {
+      count: likeRow ? likeRow.count : 0,
+      users: users || [],
+      counters: counters
+    };
+  }
+
+  getTopicParticipants(accountToken, topicId) {
+    if (!accountToken || !topicId) return { count: 0, participants: [] };
+
+    const row = this._queryOne(`
+      SELECT * FROM topic_participants WHERE topic_id = ? AND account_token = ?
+    `, [topicId, accountToken]);
+
+    let participants = [];
+    if (row && row.participants) {
+      try {
+        participants = JSON.parse(row.participants);
+      } catch (e) {
+        participants = [];
+      }
+    }
+
+    return {
+      count: row ? row.count : 0,
+      participants: participants
+    };
+  }
+
   getMessagesByDateRange(accountToken, fromDate, toDate, chatId = null) {
     if (!accountToken || !fromDate || !toDate) return [];
-    
+
     let conditions = ['account_token = ?', 'fetched_date >= ?', 'fetched_date <= ?'];
     let params = [accountToken, fromDate, toDate];
 

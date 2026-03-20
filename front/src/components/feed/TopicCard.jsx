@@ -8,6 +8,9 @@ export function TopicCard({ topic, onClick }) {
   const [showComments, setShowComments] = useState(false);
   const [loadingComments, setLoadingComments] = useState(false);
   const [commentsList, setCommentsList] = useState([]);
+  const [likesData, setLikesData] = useState({ count: 0, users: [], counters: {} });
+  const [participantsData, setParticipantsData] = useState({ count: 0, participants: [] });
+  const [loadingLikes, setLoadingLikes] = useState(false);
 
   const feedTypeColors = {
     live: 'bg-blue-100 text-blue-800',
@@ -20,16 +23,16 @@ export function TopicCard({ topic, onClick }) {
     const date = new Date(dateStr);
     const now = new Date();
     const diff = now - date;
-    
+
     const minutes = Math.floor(diff / 60000);
     const hours = Math.floor(diff / 3600000);
     const days = Math.floor(diff / 86400000);
-    
+
     if (minutes < 1) return 'Just now';
     if (minutes < 60) return `${minutes}m ago`;
     if (hours < 24) return `${hours}h ago`;
     if (days < 7) return `${days}d ago`;
-    
+
     return date.toLocaleDateString();
   };
 
@@ -38,7 +41,7 @@ export function TopicCard({ topic, onClick }) {
       setLoadingComments(true);
       const dbResp = await topicsApi.getComments(topic.topic_id);
       setCommentsList(dbResp.comments || []);
-      
+
       if (connected) {
         await topicsApi.loadComments(topic.topic_id);
         setTimeout(async () => {
@@ -60,11 +63,29 @@ export function TopicCard({ topic, onClick }) {
     }
   };
 
+  const loadLikes = async () => {
+    try {
+      setLoadingLikes(true);
+      // Trigger fetching likes from server
+      const likesResp = await topicsApi.getLikes(topic.topic_id);
+      setLikesData(likesResp.likes || { count: 0, users: [], counters: {} });
+
+      // Also get participants
+      const participantsResp = await topicsApi.getParticipants(topic.topic_id);
+      setParticipantsData(participantsResp.participants || { count: 0, participants: [] });
+    } catch (err) {
+      console.error('Failed to load likes', err);
+    } finally {
+      setLoadingLikes(false);
+    }
+  };
+
   const toggleComments = (e) => {
     if (e) e.stopPropagation();
     if (!showComments) {
       setShowComments(true);
       loadComments();
+      loadLikes();
     } else {
       setShowComments(false);
     }
@@ -72,17 +93,17 @@ export function TopicCard({ topic, onClick }) {
 
   return (
     <>
-      <div 
+      <div
         onClick={onClick || toggleComments}
         className="bg-white rounded-lg shadow-sm border border-gray-200 p-4 hover:shadow-md transition-shadow cursor-pointer"
       >
         <div className="flex items-start gap-3">
-          <Avatar 
-            src={topic.avatar_url} 
-            name={topic.author_name} 
-            size="lg" 
+          <Avatar
+            src={topic.avatar_url}
+            name={topic.author_name}
+            size="lg"
           />
-          
+
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 mb-1">
               <span className="font-medium text-gray-900 truncate">
@@ -97,15 +118,15 @@ export function TopicCard({ topic, onClick }) {
                 </span>
               )}
             </div>
-            
+
             <p className="text-gray-700 text-sm line-clamp-3 mb-3">
               {topic.title}
             </p>
-            
+
             <div className="flex items-center justify-between text-xs text-gray-500 mt-2">
               <span>{formatDate(topic.created_at)}</span>
               <div className="flex items-center gap-3">
-                <button 
+                <button
                   className="flex items-center gap-1.5 px-3 py-1.5 bg-gray-50 hover:bg-gray-100 rounded-full transition-colors border border-gray-100"
                   onClick={(e) => { e.stopPropagation(); }}
                 >
@@ -114,8 +135,8 @@ export function TopicCard({ topic, onClick }) {
                   </svg>
                   <span className="font-medium text-gray-700">{topic.likes || 0}</span>
                 </button>
-                
-                <button 
+
+                <button
                   className="flex items-center gap-1.5 px-3 py-1.5 bg-gray-50 hover:bg-gray-100 rounded-full transition-colors border border-gray-100"
                   onClick={toggleComments}
                 >
@@ -136,9 +157,22 @@ export function TopicCard({ topic, onClick }) {
           <div>
             <span className="font-semibold text-gray-900 block">{topic.author_name}</span>
             <p className="text-gray-700 text-sm mt-1 mb-2">{topic.title}</p>
-            <div className="flex gap-4 text-xs text-gray-400">
-              <span className="flex items-center gap-1">likes: {topic.likes || 0}</span>
+            <div className="flex gap-4 text-xs text-gray-400 flex-wrap">
+              <span className="flex items-center gap-1">
+                likes: {likesData.count > 0 ? likesData.count : (topic.likes || 0)}
+                {likesData.users && likesData.users.length > 0 && (
+                  <span className="text-gray-500 ml-1">
+                    ({likesData.users.slice(0, 3).map(u => u.user_name).join(', ')}
+                    {likesData.users.length > 3 && ` +${likesData.users.length - 3} more`})
+                  </span>
+                )}
+              </span>
               <span className="flex items-center gap-1">comments: {topic.comments || 0}</span>
+              {participantsData.count > 0 && (
+                <span className="flex items-center gap-1">
+                  <span className="text-green-600">{participantsData.count} participants</span>
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -158,7 +192,7 @@ export function TopicCard({ topic, onClick }) {
                     <span className="text-xs text-gray-400">{formatDate(comment.created_at)}</span>
                   </div>
                   <p className="text-sm text-gray-800 whitespace-pre-wrap">{comment.text}</p>
-                  
+
                   {(comment.likes > 0 || (comment.reactions && Object.keys(comment.reactions.counters || {}).length > 0)) && (
                     <div className="mt-2.5 flex flex-col gap-1.5 pt-2 border-t border-gray-100">
                       <div className="flex flex-wrap gap-1.5 items-center">
@@ -177,7 +211,7 @@ export function TopicCard({ topic, onClick }) {
                           );
                         })}
                       </div>
-                      
+
                       {comment.reactions?.avatars && Object.keys(comment.reactions.avatars).length > 0 && (
                         <div className="flex flex-wrap items-center mt-1">
                           {Object.entries(comment.reactions.avatars).map(([rType, users]) => (
@@ -187,11 +221,11 @@ export function TopicCard({ topic, onClick }) {
                               </span>
                               <div className="flex -space-x-1.5 hover:-space-x-1 transition-all">
                                 {users.slice(0, 5).map((u, i) => (
-                                  <img 
-                                    key={i} 
-                                    src={u.url ? u.url.replace('{size}', '80') : 'https://ui-avatars.com/api/?name=User'} 
-                                    className="w-4 h-4 rounded-full ring-1 ring-white object-cover shadow-sm" 
-                                    alt="User" 
+                                  <img
+                                    key={i}
+                                    src={u.url ? u.url.replace('{size}', '80') : 'https://ui-avatars.com/api/?name=User'}
+                                    className="w-4 h-4 rounded-full ring-1 ring-white object-cover shadow-sm"
+                                    alt="User"
                                     title="Reacted user"
                                   />
                                 ))}

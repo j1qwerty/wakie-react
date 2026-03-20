@@ -3,6 +3,8 @@ const { WSS_URL, getDefaultPayload } = require('./config');
 const WakieDB = require('./database');
 const feedModule = require('./feed');
 const chatModule = require('./chat');
+const commentsModule = require('./comments');
+const likesModule = require('./likes');
 
 class WakieTracker {
   constructor() {
@@ -134,22 +136,59 @@ class WakieTracker {
 
       if (reqId.startsWith('auth.login')) {
         this._handleLoginResponse(data);
-      } else if (reqId === 'feed.get_live' || reqId.startsWith('feed.get_history') || reqId.startsWith('feed.get_live')) {
-        feedModule.handleFeedResponse(this, data, 'live');
-      } else if (reqId === 'feed.personal.get_personal' || reqId.startsWith('feed.personal.get_history') || reqId.startsWith('feed.personal.get_personal')) {
-        feedModule.handleFeedResponse(this, data, 'personal');
+      } else if (reqId.startsWith('feed.get_user_cards') || reqId.startsWith('user_topics')) {
+        // Must check BEFORE feed.get_ to avoid incorrect matching
+        console.log('[Tracker] Matching my topics:', reqId);
+        feedModule.handleMyTopicsResponse(this, data);
       } else if (reqId.startsWith('feed.next')) {
         feedModule.handleFeedResponse(this, data, 'live');
       } else if (reqId.startsWith('feed.personal.next')) {
         feedModule.handleFeedResponse(this, data, 'personal');
-      } else if (reqId.startsWith('feed.get_user_cards') || reqId.startsWith('topic.get_list')) {
-        feedModule.handleMyTopicsResponse(this, data);
-      } else if (reqId.startsWith('chat.get_list')) {
+      } else if (reqId.startsWith('feed_get_') || reqId.startsWith('feed.get')) {
+        // Match feed_get_xxx patterns for feed pagination (e.g., feed_get_1234567890)
+        console.log('[Tracker] Matching feed get:', reqId);
+        // Determine feed type based on content
+        const content = data.content;
+        const hasUserId = content && content.user_id;
+        const feedType = hasUserId ? 'my' : 'live';
+        feedModule.handleFeedResponse(this, data, feedType);
+      } else if (reqId.startsWith('feed.get_')) {
+        // Match feed.get_xxx patterns for history fetch (e.g., feed.get_1234567890)
+        console.log('[Tracker] Matching live feed (history):', reqId);
+        feedModule.handleFeedResponse(this, data, 'live');
+      } else if (reqId === 'feed.personal.get_personal' || reqId.startsWith('feed.personal.get_history') || reqId.startsWith('feed.personal.get_personal')) {
+        // Original patterns for personal feed
+        feedModule.handleFeedResponse(this, data, 'personal');
+      } else if (reqId.startsWith('feed.personal.get_')) {
+        // Match feed.personal.get_xxx patterns for history fetch
+        feedModule.handleFeedResponse(this, data, 'personal');
+      } else if (reqId.startsWith('chat_list_')) {
+        // Match chat_list_xxx patterns for chat list
+        console.log('[Tracker] Matching chat list:', reqId);
         chatModule.handleChatResponse(this, data);
-      } else if (reqId.startsWith('chat.message.get_list') || data.action === 'chat.message.get_list') {
+      } else if (reqId.startsWith('chat.get_list')) {
+        console.log('[Tracker] Matching chat list (legacy):', reqId);
+        chatModule.handleChatResponse(this, data);
+      } else if (reqId.startsWith('chat_msg_') || reqId.startsWith('chat.message.get_list') || data.action === 'chat.message.get_list') {
+        console.log('[Tracker] Matching chat messages:', reqId);
         chatModule.handleChatResponse(this, data);
       } else if (reqId.startsWith('comment.get_list') || reqId.startsWith('topic.comment.get_list') || data.action === 'comment.get_list' || data.action === 'topic.comment.get_list_v2') {
-        feedModule.handleCommentsResponse(this, data);
+        console.log('[Tracker] Matching comments:', reqId);
+        commentsModule.handleCommentsResponse(this, data);
+      } else if (reqId.startsWith('like.get_reactions')) {
+        console.log('[Tracker] Matching likes:', reqId);
+        likesModule.handleLikesListResponse(this, data);
+      } else {
+        console.log('[Tracker] Unmatched request_id:', reqId, 'action:', action);
+      }
+
+      // Handle real-time update events (not responses)
+      if (action === 'like.updated') {
+        console.log('[Tracker] Handling like.updated event');
+        likesModule.handleLikeUpdated(this, data);
+      } else if (action === 'topic.participants.updated') {
+        console.log('[Tracker] Handling topic.participants.updated event');
+        likesModule.handleTopicParticipantsUpdated(this, data);
       }
 
       if (msgType === 'visitor.counter.updated') {
@@ -410,8 +449,20 @@ class WakieTracker {
     chatModule.fetchMessages(this, this.ws, chatId, lastId, limit);
   }
 
-  fetchMessages(chatId, lastId, limit) {
-    chatModule.fetchMessages(this, this.ws, chatId, lastId, limit);
+  fetchLikesList(contentId, contentType = "topic", reactionType = null, limit = 20) {
+    likesModule.fetchLikesList(this, this.ws, contentId, contentType, reactionType, limit);
+  }
+
+  getTopicLikes(topicId) {
+    return likesModule.getTopicLikesFromDb(this, topicId);
+  }
+
+  getCommentLikes(commentId) {
+    return likesModule.getCommentLikesFromDb(this, commentId);
+  }
+
+  getTopicParticipants(topicId) {
+    return this.db.getTopicParticipants(this.getActiveAccount(), topicId);
   }
 
   getTopicsForApi(feedType = null, limit = 100, offset = 0, userId = null, search = null) {

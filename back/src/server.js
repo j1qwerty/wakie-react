@@ -49,7 +49,7 @@ app.get('/status', (req, res) => {
 
 app.get('/topics', (req, res) => {
   const { feed_type, limit, offset, user_id, search, before_id } = req.query;
-  
+
   const limitVal = parseInt(limit) || 50;
   const offsetVal = parseInt(offset) || 0;
 
@@ -85,15 +85,43 @@ app.get('/topics', (req, res) => {
   });
 });
 
+app.get('/topic_likes', (req, res) => {
+  const { topic_id } = req.query;
+
+  if (!topic_id) {
+    return sendJson(res, { error: 'topic_id required' }, 400);
+  }
+
+  // First fetch the latest likes from server
+  tracker.fetchLikesList(topic_id, "topic", null, 50);
+
+  // Then get from database (may be empty initially)
+  const likes = tracker.getTopicLikes(topic_id);
+
+  sendJson(res, { likes });
+});
+
+app.get('/topic_participants', (req, res) => {
+  const { topic_id } = req.query;
+
+  if (!topic_id) {
+    return sendJson(res, { error: 'topic_id required' }, 400);
+  }
+
+  const participants = tracker.getTopicParticipants(topic_id);
+
+  sendJson(res, { participants });
+});
+
 app.get('/users', (req, res) => {
   const { search } = req.query;
-  
+
   let users = tracker.getUsersForApi();
-  
+
   if (search) {
     const s = search.toLowerCase();
-    users = users.filter(u => 
-      (u.name || '').toLowerCase().includes(s) || 
+    users = users.filter(u =>
+      (u.name || '').toLowerCase().includes(s) ||
       (u.user_id || '').toLowerCase().includes(s)
     );
   }
@@ -109,7 +137,7 @@ app.get('/users', (req, res) => {
 
 app.get('/user_detail', (req, res) => {
   const { user_id } = req.query;
-  
+
   if (!user_id) {
     return sendJson(res, { error: 'user_id required' }, 400);
   }
@@ -124,7 +152,7 @@ app.get('/user_detail', (req, res) => {
 
 app.get('/profile', (req, res) => {
   const profile = tracker.getProfile();
-  
+
   sendJson(res, {
     basic_info: profile ? {
       name: profile.name,
@@ -153,7 +181,7 @@ app.get('/accounts', (req, res) => {
 app.get('/active_account', (req, res) => {
   const token = tracker.getActiveAccount();
   let account = null;
-  
+
   if (token) {
     const accounts = tracker.db.getAppAccounts();
     for (const acc of accounts) {
@@ -171,31 +199,31 @@ app.get('/chats', (req, res) => {
   const { limit, offset } = req.query;
   const limitVal = parseInt(limit) || 100;
   const offsetVal = parseInt(offset) || 0;
-  
+
   const chats = tracker.getChatsForApi(limitVal, offsetVal);
   const total = tracker.getChatsCount();
-  
+
   sendJson(res, { chats, total, has_more: offsetVal + chats.length < total });
 });
 
 app.get('/chat_messages', (req, res) => {
-  const { topic_id, limit, offset } = req.query;
-  
-  if (!topic_id) {
-    return sendJson(res, { error: 'topic_id required' }, 400);
+  const { chat_id, limit, offset } = req.query;
+
+  if (!chat_id) {
+    return sendJson(res, { error: 'chat_id required' }, 400);
   }
 
   const limitVal = parseInt(limit) || 50;
   const offsetVal = parseInt(offset) || 0;
 
   const messages = tracker.getMessagesForApi(
-    topic_id,
+    chat_id,
     limitVal,
     offsetVal
   );
 
-  const total = tracker.getMessagesCount(topic_id);
-  
+  const total = tracker.getMessagesCount(chat_id);
+
   sendJson(res, { messages, total, has_more: offsetVal + messages.length < total });
 });
 
@@ -214,7 +242,7 @@ app.get('/config', (req, res) => {
 
 app.get('/traffic', (req, res) => {
   const { type } = req.query;
-  
+
   let logs = tracker.trafficLog;
   if (type && type !== 'All') {
     logs = logs.filter(l => l.type === type);
@@ -225,19 +253,19 @@ app.get('/traffic', (req, res) => {
 
 app.post('/connect', async (req, res) => {
   const { token, udid } = req.body;
-  
+
   if (!token) {
     return sendJson(res, { error: 'Token is required' }, 400);
   }
-  
+
   const udidVal = udid || DEFAULT_UDID;
-  
+
   const result = await tracker.connect(token, udidVal, null);
-  
+
   if (result === 'connected') {
     tracker.startBackgroundPolling();
   }
-  
+
   sendJson(res, { result, connected: tracker.isConnected });
 });
 
@@ -248,51 +276,63 @@ app.post('/disconnect', (req, res) => {
 
 app.post('/load_older', (req, res) => {
   const { feed_type, last_id } = req.body;
-  
+
   if (feed_type === 'my') {
-    tracker.fetchMyTopics(last_id, 50);
+    tracker.fetchMyTopics(last_id, 20);
+  } else if (feed_type === 'personal') {
+    tracker.fetchHistory('personal', last_id);
   } else {
-    tracker.fetchHistory(feed_type || 'live', last_id);
+    tracker.fetchHistory('live', last_id);
   }
-  
+
   sendJson(res, { result: 'pagination_requested', feed_type });
 });
 
 app.post('/load_comments', (req, res) => {
   const { topic_id, last_id } = req.body;
-  
+
   if (!topic_id) return sendJson(res, { error: 'topic_id required' }, 400);
 
   tracker.fetchComments(topic_id, last_id);
-  
+
   sendJson(res, { result: 'comments_requested', topic_id });
 });
 
 app.get('/comments', (req, res) => {
   const { topic_id } = req.query;
-  
+
   if (!topic_id) return sendJson(res, { error: 'topic_id required' }, 400);
 
   const comments = tracker.getComments(topic_id);
-  
+
   sendJson(res, { comments });
+});
+
+app.post('/load_likes', (req, res) => {
+  const { content_id, content_type, reaction_type, limit } = req.body;
+
+  if (!content_id) return sendJson(res, { error: 'content_id required' }, 400);
+
+  tracker.fetchLikesList(content_id, content_type || 'topic', reaction_type, limit || 20);
+
+  sendJson(res, { result: 'likes_requested', content_id });
 });
 
 app.post('/load_chats', (req, res) => {
   const { topic_id, last_id, limit } = req.body;
-  
+
   tracker.fetchChats(last_id, topic_id, limit || 50);
-  
+
   sendJson(res, { result: 'chat_load_requested' });
 });
 
 app.post('/load_messages', (req, res) => {
   const { chat_id, last_id, limit } = req.body;
-  
+
   if (!chat_id) return sendJson(res, { error: 'chat_id required' }, 400);
 
   tracker.fetchMessages(chat_id, last_id, limit || 50);
-  
+
   sendJson(res, { result: 'messages_load_requested' });
 });
 
@@ -300,53 +340,53 @@ app.post('/settings', (req, res) => {
   for (const [key, value] of Object.entries(req.body)) {
     tracker.db.setSetting(key, String(value));
   }
-  
+
   sendJson(res, { result: 'saved' });
 });
 
 app.post('/clear_topics', (req, res) => {
   const { feed_type } = req.body;
-  
+
   if (!feed_type || !['live', 'personal', 'my'].includes(feed_type)) {
     return sendJson(res, { error: 'feed_type required (live, personal, my)' }, 400);
   }
-  
+
   const deleted = tracker.deleteTopics(feed_type);
-  
+
   sendJson(res, { result: 'cleared', feed_type, deleted });
 });
 
 app.post('/active_account', (req, res) => {
   const { token } = req.body;
-  
+
   tracker.setActiveAccount(token);
-  
+
   sendJson(res, { result: 'active_account_set', active_token: tracker.getActiveAccount() });
 });
 
 app.post('/accounts/delete', (req, res) => {
   const { token } = req.body;
-  
+
   if (!token) {
     return sendJson(res, { error: 'token required' }, 400);
   }
-  
+
   if (tracker.getActiveAccount() === token) {
     tracker.setActiveAccount(null);
   }
-  
+
   tracker.db.deleteAccountData(token);
-  
+
   sendJson(res, { result: 'deleted', token });
 });
 
 app.post('/accounts/add', (req, res) => {
   const { token, udid, name } = req.body;
-  
+
   if (!token) {
     return sendJson(res, { error: 'token required' }, 400);
   }
-  
+
   try {
     tracker.db.upsertAppAccount(token, udid || '', '', name || 'New Account', '');
     sendJson(res, { result: 'added', token });
@@ -357,15 +397,15 @@ app.post('/accounts/add', (req, res) => {
 
 app.post('/export/topics', (req, res) => {
   const { feed_type } = req.body;
-  
+
   const { success, path } = tracker.exportTopicsCsv(feed_type);
-  
+
   sendJson(res, { result: success ? 'exported' : 'failed', path });
 });
 
 app.post('/export', (req, res) => {
   const { type, user_ids, from_date, to_date, format } = req.body;
-  
+
   if (!from_date || !to_date) {
     return sendJson(res, { error: 'from_date and to_date are required' }, 400);
   }
@@ -397,7 +437,7 @@ app.post('/export', (req, res) => {
 
   const fs = require('fs');
   const path = require('path');
-  
+
   const exportDir = path.join(__dirname, '..', 'exports');
   if (!fs.existsSync(exportDir)) {
     fs.mkdirSync(exportDir, { recursive: true });
@@ -409,7 +449,7 @@ app.post('/export', (req, res) => {
   if (format === 'csv' && data.length > 0) {
     const headers = Object.keys(data[0]);
     const csvRows = [headers.join(',')];
-    
+
     for (const row of data) {
       const values = headers.map(h => {
         const val = row[h];
@@ -422,7 +462,7 @@ app.post('/export', (req, res) => {
       });
       csvRows.push(values.join(','));
     }
-    
+
     output = csvRows.join('\n');
     contentType = 'text/csv';
     filename += '.csv';
@@ -435,9 +475,9 @@ app.post('/export', (req, res) => {
   const target = path.join(exportDir, filename);
   fs.writeFileSync(target, output, 'utf8');
 
-  sendJson(res, { 
-    result: 'exported', 
-    path: target, 
+  sendJson(res, {
+    result: 'exported',
+    path: target,
     count: data.length,
     format: format || 'json'
   });

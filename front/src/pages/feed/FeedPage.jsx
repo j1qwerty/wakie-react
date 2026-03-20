@@ -106,10 +106,10 @@ export function FeedPage() {
       // Find the last topic in the list that matches this feed type so we paginate the correct stream
       const matchingTopics = topics.filter(t => t.feed_type === ft);
       const lastTopic = matchingTopics.length > 0 ? matchingTopics[matchingTopics.length - 1] : topics[topics.length - 1];
-      
+
       await connectionApi.loadOlder(ft, lastTopic?.topic_id);
-      // Wait a moment for backend to fetch, then refresh
-      setTimeout(() => fetchTopics(false, 0), 2000);
+      // Wait a moment for backend to fetch, then refresh - append to existing topics
+      setTimeout(() => fetchTopics(true, topics.length), 2000);
     } catch (err) {
       console.error('Failed to load older:', err);
     } finally {

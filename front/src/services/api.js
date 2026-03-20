@@ -58,6 +58,10 @@ export const topicsApi = {
   get: (params = {}) => api.get('/topics', params),
   getComments: (topicId) => api.get('/comments', { topic_id: topicId }),
   loadComments: (topicId) => api.post('/load_comments', { topic_id: topicId }),
+  loadLikes: (contentId, contentType = 'topic', reactionType = null) =>
+    api.post('/load_likes', { content_id: contentId, content_type: contentType, reaction_type: reactionType }),
+  getLikes: (topicId) => api.get('/topic_likes', { topic_id: topicId }),
+  getParticipants: (topicId) => api.get('/topic_participants', { topic_id: topicId }),
   getByDate: (fromDate, toDate, feedType = null, userId = null) =>
     api.post('/export', { type: 'topics', from_date: fromDate, to_date: toDate, feed_type: feedType, user_ids: userId ? [userId] : null }),
   export: (feedType = null) => api.post('/export/topics', { feed_type: feedType }),
