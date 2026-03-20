@@ -140,7 +140,7 @@ class WakieTracker {
 
       if (reqId.startsWith('auth.login')) {
         this._handleLoginResponse(data);
-      } else if (reqId.startsWith('feed.get_user_cards') || reqId.startsWith('user_topics')) {
+      } else if (reqId.startsWith('feed.get_user_cards') || reqId.startsWith('user_topics_')) {
         // Must check BEFORE feed.get_ to avoid incorrect matching
         console.log('[Tracker] Matching my topics:', reqId);
         feedModule.handleMyTopicsResponse(this, data);
@@ -148,32 +148,34 @@ class WakieTracker {
         feedModule.handleFeedResponse(this, data, 'live');
       } else if (reqId.startsWith('feed.personal.next')) {
         feedModule.handleFeedResponse(this, data, 'personal');
-      } else if (reqId.startsWith('feed_get_') || reqId.startsWith('feed.get')) {
-        // Match feed_get_xxx patterns for feed pagination (e.g., feed_get_1234567890)
-        console.log('[Tracker] Matching feed get:', reqId);
+      } else if (reqId.startsWith('feed.get_')) {
+        // Match feed.get_xxx patterns for feed pagination (e.g., feed.get_1234567890)
+        // This includes history requests with is_history: true
+        console.log('[Tracker] Matching feed get/history:', reqId);
         // Determine feed type based on content
         const content = data.content;
         const hasUserId = content && content.user_id;
         const feedType = hasUserId ? 'my' : 'live';
         feedModule.handleFeedResponse(this, data, feedType);
-      } else if (reqId.startsWith('feed.get_')) {
-        // Match feed.get_xxx patterns for history fetch (e.g., feed.get_1234567890)
-        console.log('[Tracker] Matching live feed (history):', reqId);
-        feedModule.handleFeedResponse(this, data, 'live');
+      } else if (reqId.startsWith('feed_get_') || reqId.startsWith('feed_get_initial')) {
+        // Match feed_get_xxx patterns (legacy format)
+        console.log('[Tracker] Matching feed get (legacy):', reqId);
+        const content = data.content;
+        const hasUserId = content && content.user_id;
+        const feedType = hasUserId ? 'my' : 'live';
+        feedModule.handleFeedResponse(this, data, feedType);
       } else if (reqId === 'feed.personal.get_personal' || reqId.startsWith('feed.personal.get_history') || reqId.startsWith('feed.personal.get_personal')) {
         // Original patterns for personal feed
         feedModule.handleFeedResponse(this, data, 'personal');
       } else if (reqId.startsWith('feed.personal.get_')) {
         // Match feed.personal.get_xxx patterns for history fetch
         feedModule.handleFeedResponse(this, data, 'personal');
-      } else if (reqId.startsWith('chat_list_')) {
-        // Match chat_list_xxx patterns for chat list
+      } else if (reqId.startsWith('chat.get_list') && !reqId.startsWith('chat.message.get_list')) {
+        // Match only chat.get_list_xxx (NOT chat.message.get_list_xxx) for chat list
         console.log('[Tracker] Matching chat list:', reqId);
         chatModule.handleChatResponse(this, data);
-      } else if (reqId.startsWith('chat.get_list')) {
-        console.log('[Tracker] Matching chat list (legacy):', reqId);
-        chatModule.handleChatResponse(this, data);
-      } else if (reqId.startsWith('chat_msg_') || reqId.startsWith('chat.message.get_list') || data.action === 'chat.message.get_list') {
+      } else if (reqId.startsWith('chat.message.get_list')) {
+        // Match chat.message.get_list_xxx for chat messages
         console.log('[Tracker] Matching chat messages:', reqId);
         chatModule.handleChatResponse(this, data);
       } else if (reqId.startsWith('comment.get_list') || reqId.startsWith('topic.comment.get_list') || data.action === 'comment.get_list' || data.action === 'topic.comment.get_list_v2') {

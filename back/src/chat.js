@@ -8,13 +8,12 @@ function fetchChats(tracker, ws, lastId = null, topicId = null, limit = 50) {
       limit: limit,
       direction: "desc"
     },
-    request_id: `chat_list_${timestamp}`,
+    // Use the exact format the server expects: chat.get_list_xxx
+    request_id: `chat.get_list_${timestamp}`,
     type: "request"
   };
 
-  if (topicId) {
-    payload.content.topic_id = topicId;
-  }
+  // Note: chat.get_list doesn't use topic_id, it's for getting all chats
   if (lastId) {
     payload.content.last_id = lastId;
   }
@@ -31,11 +30,13 @@ function fetchMessages(tracker, ws, chatId, lastId = null, limit = 50) {
   const payload = {
     action: "chat.message.get_list",
     content: {
-      chat_id: chatId,
+      // Server uses "id" not "chat_id"
+      id: chatId,
       direction: "desc",
       limit: limit
     },
-    request_id: `chat_msg_${timestamp}`,
+    // Use the exact format the server expects: chat.message.get_list_xxx
+    request_id: `chat.message.get_list_${timestamp}`,
     type: "request"
   };
 
@@ -59,9 +60,10 @@ function handleChatResponse(tracker, data) {
 
     if (!chatData || typeof chatData !== 'object') continue;
 
-    // Check for message: has type field or has id + chat_id + text
+    // Check for message: has type field or has id + topic_id + text
+    // Note: Server responses don't include chat_id, messages have topic_id instead
     const isMessage = chatData.type !== undefined ||
-      (chatData.id && chatData.chat_id && chatData.text !== undefined);
+      (chatData.id && chatData.topic_id && chatData.text !== undefined);
 
     // Check for chat: has recipients or updated or last_message
     const isChat = chatData.recipients || chatData.updated || chatData.last_message;

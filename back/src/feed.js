@@ -36,8 +36,8 @@ function fetchHistory(tracker, feedType = "live", lastId = null) {
   const oldestId = lastId || tracker.db.getOldestTopicId(tracker.getActiveAccount(), feedType);
 
   const action = feedType === "my" ? "feed.get_user_cards" : "feed.get";
-  // Use feed_get_ prefix to match server response format
-  const reqId = `feed_get_${Date.now()}`;
+  // Use the exact format the server expects: feed.get_xxx
+  const reqId = `feed.get_${Date.now()}`;
 
   const payload = {
     action: action,
@@ -49,15 +49,15 @@ function fetchHistory(tracker, feedType = "live", lastId = null) {
     type: "request"
   };
 
+  // For history/pagination requests, server expects is_history: true
+  if (oldestId) {
+    payload.content.is_history = true;
+    payload.content.last_id = oldestId;
+  }
+
   // For my topics, we need user_id
   if (feedType === "my" && tracker.selfUserId) {
     payload.content.user_id = tracker.selfUserId;
-  }
-
-  // Only add last_id if we have one (for pagination)
-  // If no last_id, the server will return the latest topics
-  if (oldestId) {
-    payload.content.last_id = oldestId;
   }
 
   tracker.ws.send(JSON.stringify(payload));
@@ -67,7 +67,8 @@ function fetchHistory(tracker, feedType = "live", lastId = null) {
 function fetchMyTopics(tracker, ws, lastId = null, limit = 50) {
   if (!tracker.isConnected || !ws) return;
 
-  const reqId = `user_topics_${Date.now()}`;
+  // Use the exact format the server expects: feed.get_user_cards_xxx
+  const reqId = `feed.get_user_cards_${Date.now()}`;
 
   const payload = {
     action: "feed.get_user_cards",
@@ -80,6 +81,7 @@ function fetchMyTopics(tracker, ws, lastId = null, limit = 50) {
     type: "request"
   };
 
+  // For pagination, server expects last_id
   if (lastId) {
     payload.content.last_id = lastId;
   }

@@ -8,6 +8,8 @@ export function FeedPage() {
   const { refreshKey, stats, connected } = useApp();
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [loadingAll, setLoadingAll] = useState(false);
+  const [loadAllProgress, setLoadAllProgress] = useState('');
   const [topics, setTopics] = useState([]);
   const [total, setTotal] = useState(0);
   const [feedType, setFeedType] = useState('all');
@@ -15,6 +17,7 @@ export function FeedPage() {
   const [hasMore, setHasMore] = useState(false);
   const pageSize = 20;
   const lastRefreshKeyRef = useRef(refreshKey);
+  const loadAllCancelledRef = useRef(false);
 
   // Initial fetch or when feedType/search changes — full reset
   const fetchTopics = useCallback(async (append = false, offset = 0) => {
@@ -117,6 +120,94 @@ export function FeedPage() {
     }
   };
 
+  // Load ALL topics from server by iteratively fetching until no more topics
+  const handleLoadAll = async () => {
+    if (!connected) return;
+
+    const feedTypeForLoad = feedType === 'my' ? 'my_topics' : feedType === 'personal' ? 'personal' : null;
+    if (!feedTypeForLoad) {
+      alert('Load All is only available for Personal and My Topics feeds');
+      return;
+    }
+
+    setLoadingAll(true);
+    loadAllCancelledRef.current = false;
+    setLoadAllProgress('Starting...');
+
+    try {
+      let lastTopicId = null;
+      let totalLoaded = 0;
+      const maxIterations = 100; // Safety limit
+      let iteration = 0;
+
+      while (iteration < maxIterations && !loadAllCancelledRef.current) {
+        iteration++;
+        setLoadAllProgress(`Loading batch ${iteration}... (${totalLoaded} topics so far)`);
+
+        // Send request to load older topics
+        await connectionApi.loadOlder(feedTypeForLoad, lastTopicId);
+
+        // Wait for the backend to process the response and store in DB
+        await new Promise(resolve => setTimeout(resolve, 2500));
+
+        // Fetch from local DB to get the new topics
+        const data = await topicsApi.get({
+          limit: pageSize * iteration,
+          offset: 0,
+          feed_type: feedTypeForLoad
+        });
+
+        const newTopics = data.topics || [];
+
+        if (newTopics.length === 0 || newTopics.length === totalLoaded) {
+          // No new topics, we're done
+          break;
+        }
+
+        // Find the newest topics that we haven't seen
+        const currentIds = new Set(topics.map(t => t.topic_id));
+        const reallyNew = newTopics.filter(t => !currentIds.has(t.topic_id));
+
+        if (reallyNew.length === 0) {
+          // No more new topics
+          break;
+        }
+
+        // Add to our list
+        setTopics(prev => {
+          const existingIds = new Set(prev.map(t => t.topic_id));
+          const unique = reallyNew.filter(t => !existingIds.has(t.topic_id));
+          return [...prev, ...unique];
+        });
+
+        totalLoaded = topics.length + unique.length;
+
+        // Get the last topic ID for next iteration
+        lastTopicId = newTopics[newTopics.length - 1]?.topic_id;
+
+        if (!lastTopicId) break;
+      }
+
+      setLoadAllProgress(loadAllCancelledRef.current
+        ? `Stopped at ${totalLoaded} topics`
+        : `Done! Loaded ${totalLoaded} topics`);
+
+      // Final refresh from DB
+      setTimeout(() => fetchTopics(false, 0), 1000);
+
+    } catch (err) {
+      console.error('Failed to load all:', err);
+      setLoadAllProgress('Error loading topics');
+    } finally {
+      setLoadingAll(false);
+      setTimeout(() => setLoadAllProgress(''), 3000);
+    }
+  };
+
+  const cancelLoadAll = () => {
+    loadAllCancelledRef.current = true;
+  };
+
   const feedTabs = [
     { id: 'all', label: 'All', count: stats.total_topics },
     { id: 'live', label: 'Live', count: stats.live_topics },
@@ -172,7 +263,7 @@ export function FeedPage() {
             </div>
           )}
 
-          <div className="flex justify-center gap-2 mt-4">
+          <div className="flex justify-center gap-2 mt-4 flex-wrap">
             {hasMore && topics.length > 0 && (
               <Button
                 variant="outline"
@@ -191,7 +282,24 @@ export function FeedPage() {
                 Fetch Older from Server
               </Button>
             )}
+            {/* Load All button for Personal and My Topics */}
+            {(feedType === 'personal' || feedType === 'my') && connected && (
+              <Button
+                variant={loadingAll ? "outline" : "secondary"}
+                onClick={loadingAll ? cancelLoadAll : handleLoadAll}
+                loading={loadingAll}
+              >
+                {loadingAll ? '⏹ Stop' : '⚡ Load All'}
+              </Button>
+            )}
           </div>
+
+          {/* Load All Progress */}
+          {loadAllProgress && (
+            <div className="text-center text-sm text-blue-600 mt-2 font-medium">
+              {loadAllProgress}
+            </div>
+          )}
         </>
       )}
     </div>
