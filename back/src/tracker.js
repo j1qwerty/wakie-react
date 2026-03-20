@@ -148,7 +148,7 @@ class WakieTracker {
         chatModule.handleChatResponse(this, data);
       } else if (reqId.startsWith('chat.message.get_list')) {
         chatModule.handleChatResponse(this, data);
-      } else if (reqId.startsWith('topic.comment.get_list') || data.action === 'topic.comment.get_list') {
+      } else if (reqId.startsWith('comment.get_list') || data.action === 'comment.get_list') {
         feedModule.handleCommentsResponse(this, data);
       }
 
@@ -390,9 +390,9 @@ class WakieTracker {
 
   fetchComments(topicId, lastId) {
     if (!this.isConnected || !this.ws) return;
-    const reqId = `topic.comment.get_list_${Date.now()}`;
+    const reqId = `comment.get_list_${Date.now()}`;
     const payload = {
-      action: "topic.comment.get_list",
+      action: "comment.get_list",
       content: { topic_id: topicId, direction: "desc", limit: 50 },
       request_id: reqId,
       type: "request"
@@ -404,6 +404,10 @@ class WakieTracker {
   
   fetchChats(lastId, topicId, limit) {
     chatModule.fetchChats(this, this.ws, lastId, topicId, limit);
+  }
+
+  fetchMessages(chatId, lastId, limit) {
+    chatModule.fetchMessages(this, this.ws, chatId, lastId, limit);
   }
 
   fetchMessages(chatId, lastId, limit) {

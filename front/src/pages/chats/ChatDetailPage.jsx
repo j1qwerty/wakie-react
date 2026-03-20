@@ -51,6 +51,13 @@ export function ChatDetailPage() {
         });
       } else {
         setMessages(msgs.sort((a, b) => new Date(a.created_ts) - new Date(b.created_ts)));
+
+        // If connected natively trigger a live websocket fetch and poll back in 2s
+        if (connected) {
+          chatsApi.loadMessages(chatId, null, pageSize)
+            .catch(err => console.error('Failed triggering loadMessages', err));
+            // Let the background polling loop catch it or prompt the user directly.
+        }
       }
       
       setHasMore(msgData.has_more || false);
@@ -97,7 +104,7 @@ export function ChatDetailPage() {
     setLoadingMore(true);
     try {
       const oldestMsg = messages[0];
-      await chatsApi.fetch(chatId, oldestMsg.message_id, pageSize);
+      await chatsApi.loadMessages(chatId, oldestMsg.message_id, pageSize);
       // Wait slightly then refresh from DB
       setTimeout(() => fetchChatData(true, messages.length), 2000);
     } catch (err) {

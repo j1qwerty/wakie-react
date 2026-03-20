@@ -73,6 +73,8 @@ export const usersApi = {
 export const chatsApi = {
   get: (params = {}) => api.get('/chats', params),
   getMessages: (chatId, params = {}) => api.get('/chat_messages', { topic_id: chatId, ...params }),
+  loadMessages: (chatId, lastId = null, limit = 50) => 
+    api.post('/load_messages', { chat_id: chatId, last_id: lastId, limit }),
   getByDate: (fromDate, toDate) => 
     api.post('/export', { type: 'chats', from_date: fromDate, to_date: toDate }),
   fetch: (topicId = null, lastId = null, limit = 50) => 

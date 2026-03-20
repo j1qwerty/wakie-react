@@ -286,6 +286,16 @@ app.post('/load_chats', (req, res) => {
   sendJson(res, { result: 'chat_load_requested' });
 });
 
+app.post('/load_messages', (req, res) => {
+  const { chat_id, last_id, limit } = req.body;
+  
+  if (!chat_id) return sendJson(res, { error: 'chat_id required' }, 400);
+
+  tracker.fetchMessages(chat_id, last_id, limit || 50);
+  
+  sendJson(res, { result: 'messages_load_requested' });
+});
+
 app.post('/settings', (req, res) => {
   for (const [key, value] of Object.entries(req.body)) {
     tracker.db.setSetting(key, String(value));

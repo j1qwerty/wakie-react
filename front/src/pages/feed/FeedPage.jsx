@@ -102,8 +102,11 @@ export function FeedPage() {
     if (!connected) return;
     setLoadingMore(true);
     try {
-      const lastTopic = topics[topics.length - 1];
       const ft = feedType === 'all' ? 'live' : feedType;
+      // Find the last topic in the list that matches this feed type so we paginate the correct stream
+      const matchingTopics = topics.filter(t => t.feed_type === ft);
+      const lastTopic = matchingTopics.length > 0 ? matchingTopics[matchingTopics.length - 1] : topics[topics.length - 1];
+      
       await connectionApi.loadOlder(ft, lastTopic?.topic_id);
       // Wait a moment for backend to fetch, then refresh
       setTimeout(() => fetchTopics(false, 0), 2000);
@@ -146,26 +149,28 @@ export function FeedPage() {
 
       {loading && topics.length === 0 ? (
         <PageLoader />
-      ) : topics.length === 0 ? (
-        <EmptyState
-          title="No topics found"
-          description="Connect to fetch live topics or switch to offline mode to view local data."
-          icon={
-            <svg className="w-16 h-16" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M19 20H5a2 2 0 01-2-2V6a2 2 0 012-2h10a2 2 0 012 2v1m2 13a2 2 0 01-2-2V7m2 13a2 2 0 002-2V9a2 2 0 00-2-2h-2m-4-3H9M7 16h6M7 8h6v4H7V8z" />
-            </svg>
-          }
-        />
       ) : (
         <>
-          <div className="space-y-3">
-            {topics.map((topic) => (
-              <TopicCard key={topic.topic_id} topic={topic} />
-            ))}
-          </div>
+          {topics.length === 0 ? (
+            <EmptyState
+              title="No topics found"
+              description="Connect to fetch live topics or switch to offline mode to view local data."
+              icon={
+                <svg className="w-16 h-16" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M19 20H5a2 2 0 01-2-2V6a2 2 0 012-2h10a2 2 0 012 2v1m2 13a2 2 0 01-2-2V7m2 13a2 2 0 002-2V9a2 2 0 00-2-2h-2m-4-3H9M7 16h6M7 8h6v4H7V8z" />
+                </svg>
+              }
+            />
+          ) : (
+            <div className="space-y-3">
+              {topics.map((topic) => (
+                <TopicCard key={topic.topic_id} topic={topic} />
+              ))}
+            </div>
+          )}
 
-          <div className="flex justify-center gap-2">
-            {hasMore && (
+          <div className="flex justify-center gap-2 mt-4">
+            {hasMore && topics.length > 0 && (
               <Button
                 variant="outline"
                 onClick={handleLoadMore}

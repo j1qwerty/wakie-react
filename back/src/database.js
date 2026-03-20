@@ -159,7 +159,6 @@ class WakieDB {
         likes INTEGER DEFAULT 0,
         reactions TEXT,
         created_at TEXT,
-        fetched_at TEXT,
         PRIMARY KEY (comment_id, account_token)
       )
     `);
@@ -726,6 +725,47 @@ class WakieDB {
         AND chats.fetched_date <= ?
       ORDER BY updated_at DESC
     `, [accountToken, fromDate, toDate]);
+  }
+
+  upsertComment(accountToken, commentId, topicId, authorId, authorName, avatarUrl, text, likes, reactionsData, createdAt) {
+    if (!accountToken || !commentId || !topicId) return;
+    
+    // SQLite doesn't natively support JSON objects, so reactions are stringified
+    const reactionsStr = reactionsData ? JSON.stringify(reactionsData) : '{}';
+
+    this._run(`
+      INSERT INTO comments (
+        comment_id, account_token, topic_id, author_id, author_name, avatar_url, text, likes, reactions, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(comment_id, account_token) DO UPDATE SET
+        author_name = excluded.author_name,
+        avatar_url = excluded.avatar_url,
+        text = excluded.text,
+        likes = excluded.likes,
+        reactions = excluded.reactions
+    `, [
+      commentId, accountToken, topicId, authorId, authorName, avatarUrl, text, likes, reactionsStr, createdAt
+    ]);
+  }
+
+  getComments(accountToken, topicId) {
+    if (!accountToken || !topicId) return [];
+    
+    const rows = this._queryAll(`
+      SELECT * FROM comments 
+      WHERE account_token = ? AND topic_id = ?
+      ORDER BY created_at ASC
+    `, [accountToken, topicId]);
+
+    // Parse the JSON string back to an object before sending to frontend
+    return rows.map(row => {
+      try {
+        row.reactions = JSON.parse(row.reactions);
+      } catch (e) {
+        row.reactions = { counters: {}, avatars: {} };
+      }
+      return row;
+    });
   }
 
   getMessagesByDateRange(accountToken, fromDate, toDate, chatId = null) {
