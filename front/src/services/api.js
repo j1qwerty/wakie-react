@@ -120,4 +120,8 @@ export const exportApi = {
     api.post('/export', { type, from_date: fromDate, to_date: toDate, user_ids: userIds, format }),
 };
 
+export const trafficApi = {
+  get: (type = null) => api.get('/traffic', type ? { type } : {}),
+};
+
 export default api;

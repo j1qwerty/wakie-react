@@ -159,3 +159,60 @@ System Volume Information/
 MERGE_MSG
 FETCH_HEAD
 ORIG_HEAD
+
+# ===========================================
+# .NET / ASP.NET
+# ===========================================
+**/bin/
+**/obj/
+**/Debug/
+**/Release/
+**/x64/
+**/x86/
+**/TestResults/
+
+# User-specific files
+*.user
+*.userosscache
+*.suo
+*.rsuser
+
+# Rider / VS
+.idea/
+.vs/
+
+# NuGet
+*.nupkg
+**/packages/
+project.lock.json
+project.fragment.lock.json
+artifacts/
+
+# ASP.NET specific
+**/appsettings.Development.json
+**/appsettings.*.local.json
+
+# Publish output
+**/publish/
+
+# ===========================================
+# Laravel / PHP
+# ===========================================
+**/vendor/
+composer.lock
+
+# Laravel specific
+**/.env
+**/.env.*
+**/storage/*.key
+**/storage/logs/*
+**/storage/framework/cache/*
+**/storage/framework/sessions/*
+**/storage/framework/views/*
+**/bootstrap/cache/*.php
+
+# Public storage (optional - ignore if generated)
+**/public/storage
+
+# PHPUnit
+**/.phpunit.result.cache

@@ -64,7 +64,7 @@ function fetchHistory(tracker, feedType = "live", lastId = null) {
   tracker.logTraffic("Sent", payload);
 }
 
-function fetchMyTopics(tracker, ws, lastId = null, limit = 20) {
+function fetchMyTopics(tracker, ws, lastId = null, limit = 50) {
   if (!tracker.isConnected || !ws) return;
 
   const reqId = `user_topics_${Date.now()}`;

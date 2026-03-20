@@ -1,18 +1,51 @@
 import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
-import { Badge, Avatar } from '../ui';
+import { Badge, Avatar, Button } from '../ui';
+
+const navItems = [
+  {
+    path: '/',
+    label: 'Feed',
+  },
+  {
+    path: '/users',
+    label: 'Users',
+  },
+  {
+    path: '/chats',
+    label: 'Chats',
+  },
+  {
+    path: '/accounts',
+    label: 'Accounts',
+  },
+  {
+    path: '/export',
+    label: 'Export',
+  },
+];
 
 export function Header() {
-  const { connected, mode, activeAccount, accounts } = useApp();
-  
+  const { connected, mode, activeAccount, accounts, connect, disconnect } = useApp();
+
   const currentAccount = accounts.find(a => a.token === activeAccount);
+  const location = useLocation();
+
+  const handleConnectToggle = () => {
+    if (connected) {
+      disconnect();
+    } else {
+      connect();
+    }
+  };
 
   return (
-    <header className="bg-white shadow-sm border-b border-gray-200">
-      <div className="px-4 py-3 flex items-center justify-between">
+    <header className="sticky top-0 z-50 bg-white shadow-sm border-b border-gray-200">
+      {/* Top row - Brand and Connect */}
+      <div className="px-4 py-2 flex items-center justify-between border-b border-gray-100">
         <div className="flex items-center gap-3">
-          <h1 className="text-xl font-bold text-gray-800">Wakie Tracker</h1>
+          <h1 className="text-lg font-bold text-gray-800">Wakie</h1>
           <Badge variant={connected ? 'success' : 'default'}>
             {connected ? 'Online' : 'Offline'}
           </Badge>
@@ -20,20 +53,49 @@ export function Header() {
             {mode === 'online' ? 'Live' : 'Local'}
           </Badge>
         </div>
-        
+
         <div className="flex items-center gap-3">
           {currentAccount && (
             <div className="flex items-center gap-2">
-              <Avatar 
-                src={currentAccount.avatar_url} 
-                name={currentAccount.name} 
-                size="sm" 
+              <Avatar
+                src={currentAccount.avatar_url}
+                name={currentAccount.name}
+                size="sm"
               />
-              <span className="text-sm text-gray-700">{currentAccount.name}</span>
+              <span className="text-sm text-gray-700 hidden sm:inline">{currentAccount.name}</span>
             </div>
           )}
+          <Button
+            variant={connected ? 'danger' : 'primary'}
+            size="sm"
+            onClick={handleConnectToggle}
+          >
+            {connected ? 'Disconnect' : 'Connect'}
+          </Button>
         </div>
       </div>
+
+      {/* Navigation row */}
+      <nav className="px-4 py-2 flex items-center gap-1 overflow-x-auto">
+        {navItems.map((item) => {
+          const isActive = location.pathname === item.path;
+          return (
+            <Link
+              key={item.path}
+              to={item.path}
+              className={`
+                px-3 py-1.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap
+                ${isActive
+                  ? 'bg-blue-100 text-blue-700'
+                  : 'text-gray-600 hover:bg-gray-100'
+                }
+              `}
+            >
+              {item.label}
+            </Link>
+          );
+        })}
+      </nav>
     </header>
   );
 }

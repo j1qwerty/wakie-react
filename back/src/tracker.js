@@ -103,11 +103,15 @@ class WakieTracker {
 
   logTraffic(direction, data) {
     const timestamp = new Date().toTimeString().split(' ')[0];
+    const parsed = typeof data === 'string' ? JSON.parse(data) : data;
+
     this.trafficLog.unshift({
       sequence: this.logCounter,
       time: timestamp,
       type: direction,
-      data: data
+      action: parsed.action || null,
+      request_id: parsed.request_id || null,
+      content: parsed.content || parsed
     });
     this.logCounter++;
 

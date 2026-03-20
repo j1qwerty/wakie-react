@@ -131,11 +131,14 @@ export function FeedPage() {
         <span className="text-sm text-gray-500">{total} topics</span>
       </div>
 
-      <Tabs
-        tabs={feedTabs}
-        activeTab={feedType}
-        onChange={handleFeedTypeChange}
-      />
+      {/* Sticky Tabs */}
+      <div className="sticky top-0 z-10 bg-gray-100 py-2 -mx-4 px-4 -mt-4">
+        <Tabs
+          tabs={feedTabs}
+          activeTab={feedType}
+          onChange={handleFeedTypeChange}
+        />
+      </div>
 
       <form onSubmit={handleSearch} className="flex gap-2">
         <Input

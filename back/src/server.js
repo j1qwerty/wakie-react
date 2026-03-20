@@ -277,6 +277,12 @@ app.post('/disconnect', (req, res) => {
 app.post('/load_older', (req, res) => {
   const { feed_type, last_id } = req.body;
 
+  // Check if WebSocket is connected
+  if (!tracker.isConnected || !tracker.ws) {
+    console.log('[Server] WebSocket not connected, cannot load older topics');
+    return sendJson(res, { error: 'WebSocket not connected. Please connect first.' }, 503);
+  }
+
   if (feed_type === 'my') {
     tracker.fetchMyTopics(last_id, 20);
   } else if (feed_type === 'personal') {
@@ -292,6 +298,12 @@ app.post('/load_comments', (req, res) => {
   const { topic_id, last_id } = req.body;
 
   if (!topic_id) return sendJson(res, { error: 'topic_id required' }, 400);
+
+  // Check if WebSocket is connected
+  if (!tracker.isConnected || !tracker.ws) {
+    console.log('[Server] WebSocket not connected, cannot fetch comments');
+    return sendJson(res, { error: 'WebSocket not connected. Please connect first.' }, 503);
+  }
 
   tracker.fetchComments(topic_id, last_id);
 
@@ -330,6 +342,12 @@ app.post('/load_messages', (req, res) => {
   const { chat_id, last_id, limit } = req.body;
 
   if (!chat_id) return sendJson(res, { error: 'chat_id required' }, 400);
+
+  // Check if WebSocket is connected
+  if (!tracker.isConnected || !tracker.ws) {
+    console.log('[Server] WebSocket not connected, cannot fetch messages');
+    return sendJson(res, { error: 'WebSocket not connected. Please connect first.' }, 503);
+  }
 
   tracker.fetchMessages(chat_id, last_id, limit || 50);
 
