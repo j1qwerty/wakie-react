@@ -1,0 +1,709 @@
+const initSqlJs = require('sql.js');
+const path = require('path');
+const fs = require('fs');
+
+const DB_PATH = path.join(__dirname, '..', 'wakie_tracker.db');
+
+class WakieDB {
+  constructor(dbPath = DB_PATH) {
+    this.dbPath = dbPath;
+    this.db = null;
+    this.ready = false;
+    this._initDb();
+  }
+
+  async _initDb() {
+    const SQL = await initSqlJs();
+    
+    if (fs.existsSync(this.dbPath)) {
+      const fileBuffer = fs.readFileSync(this.dbPath);
+      this.db = new SQL.Database(fileBuffer);
+    } else {
+      this.db = new SQL.Database();
+    }
+
+    this._createTables();
+    this._seedDefaultAccounts();
+    this.ready = true;
+  }
+
+  _createTables() {
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS app_accounts (
+        token TEXT PRIMARY KEY,
+        udid TEXT,
+        user_id TEXT,
+        name TEXT,
+        avatar_url TEXT,
+        last_used TEXT
+      )
+    `);
+
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS settings (
+        key TEXT PRIMARY KEY,
+        value TEXT
+      )
+    `);
+
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS events_raw (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        direction TEXT,
+        action TEXT,
+        payload TEXT,
+        ts TEXT
+      )
+    `);
+
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS users (
+        user_id TEXT,
+        account_token TEXT NOT NULL,
+        name TEXT,
+        age TEXT,
+        country TEXT,
+        avatar_url TEXT,
+        avatar_path TEXT,
+        topics_found INTEGER DEFAULT 0,
+        first_seen TEXT,
+        last_seen TEXT,
+        PRIMARY KEY (user_id, account_token)
+      )
+    `);
+
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS topics (
+        topic_id TEXT,
+        account_token TEXT NOT NULL,
+        author_id TEXT,
+        author_name TEXT,
+        avatar_url TEXT,
+        title TEXT,
+        likes INTEGER DEFAULT 0,
+        comments INTEGER DEFAULT 0,
+        feed_type TEXT DEFAULT 'live',
+        created_at TEXT,
+        fetched_at TEXT,
+        fetched_date TEXT,
+        PRIMARY KEY (topic_id, account_token)
+      )
+    `);
+
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS self_profile (
+        user_id TEXT,
+        account_token TEXT NOT NULL,
+        name TEXT,
+        age TEXT,
+        gender TEXT,
+        country TEXT,
+        about TEXT,
+        avatar_url TEXT,
+        stats TEXT,
+        last_updated TEXT,
+        PRIMARY KEY (user_id, account_token)
+      )
+    `);
+
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS visitors (
+        user_id TEXT,
+        account_token TEXT NOT NULL,
+        name TEXT,
+        avatar_url TEXT,
+        country TEXT,
+        last_seen TEXT,
+        PRIMARY KEY (user_id, account_token)
+      )
+    `);
+
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS chats (
+        chat_id TEXT,
+        account_token TEXT NOT NULL,
+        other_user_id TEXT,
+        other_name TEXT,
+        avatar_url TEXT,
+        last_message TEXT,
+        unread_count INTEGER DEFAULT 0,
+        updated_at TEXT,
+        fetched_date TEXT,
+        PRIMARY KEY (chat_id, account_token)
+      )
+    `);
+
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS messages (
+        message_id TEXT,
+        account_token TEXT NOT NULL,
+        chat_id TEXT,
+        sender_id TEXT,
+        text TEXT,
+        created_at TEXT,
+        created_ts INTEGER,
+        fetched_date TEXT,
+        PRIMARY KEY (message_id, account_token)
+      )
+    `);
+
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS sync_state (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        type TEXT,
+        ref_id TEXT,
+        last_id TEXT,
+        updated_at TEXT,
+        UNIQUE(type, ref_id)
+      )
+    `);
+
+    this._createIndices();
+    this._save();
+  }
+
+  _createIndices() {
+    this.db.run('CREATE INDEX IF NOT EXISTS idx_topics_created ON topics(account_token, created_at DESC)');
+    this.db.run('CREATE INDEX IF NOT EXISTS idx_topics_feed ON topics(account_token, feed_type)');
+    this.db.run('CREATE INDEX IF NOT EXISTS idx_topics_author ON topics(account_token, author_id)');
+    this.db.run('CREATE INDEX IF NOT EXISTS idx_topics_date ON topics(account_token, fetched_date)');
+    this.db.run('CREATE INDEX IF NOT EXISTS idx_users_seen ON users(account_token, last_seen DESC)');
+    this.db.run('CREATE INDEX IF NOT EXISTS idx_chats_updated ON chats(account_token, updated_at DESC)');
+    this.db.run('CREATE INDEX IF NOT EXISTS idx_messages_chat ON messages(account_token, chat_id, created_ts DESC)');
+  }
+
+  _save() {
+    const data = this.db.export();
+    const buffer = Buffer.from(data);
+    fs.writeFileSync(this.dbPath, buffer);
+  }
+
+  _seedDefaultAccounts() {
+    const now = new Date().toISOString();
+
+    // Always upsert the confirmed-working primary account from captured HAR
+    this.db.run(`
+      INSERT INTO app_accounts (token, udid, name, avatar_url, last_used)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(token) DO UPDATE SET
+        udid = excluded.udid,
+        name = CASE WHEN name = '' OR name IS NULL THEN excluded.name ELSE name END,
+        last_used = excluded.last_used
+    `, ['9becefe6108c5c28026b1d770faddd741ddef4d8d49ea0d6156778b8fedc7036', '062123a9-a0f2-3874-89a8-61ed044b7921', 'Primary Account', '', now]);
+
+    this.db.run(`
+      INSERT OR IGNORE INTO app_accounts (token, udid, name, avatar_url, last_used)
+      VALUES (?, ?, ?, ?, ?)
+    `, ['04b068019bef049f57a86ddd766ca523efa06243b48cc2f69df23c29dd4a1f3f', '062123a9-a0f2-3874-89a8-61ed044b7921', 'Account 2', '', now]);
+
+    // ✅ Force-set active account to the confirmed working token
+    // This overrides any stale value left in the DB from previous runs
+    this.db.run(
+      `INSERT OR REPLACE INTO settings(key, value) VALUES('active_account_token', ?)`,
+      ['9becefe6108c5c28026b1d770faddd741ddef4d8d49ea0d6156778b8fedc7036']
+    );
+
+    this._save();
+  }
+
+  _queryAll(sql, params = []) {
+    const stmt = this.db.prepare(sql);
+    if (params.length > 0) {
+      stmt.bind(params);
+    }
+    const results = [];
+    while (stmt.step()) {
+      const row = stmt.getAsObject();
+      results.push(row);
+    }
+    stmt.free();
+    return results;
+  }
+
+  _queryOne(sql, params = []) {
+    const stmt = this.db.prepare(sql);
+    if (params.length > 0) {
+      stmt.bind(params);
+    }
+    let result = null;
+    if (stmt.step()) {
+      result = stmt.getAsObject();
+    }
+    stmt.free();
+    return result;
+  }
+
+  _run(sql, params = []) {
+    this.db.run(sql, params);
+    this._save();
+  }
+
+  getSetting(key, defaultValue = null) {
+    const row = this._queryOne('SELECT value FROM settings WHERE key = ?', [key]);
+    return row ? row.value : defaultValue;
+  }
+
+  setSetting(key, value) {
+    this._run('INSERT OR REPLACE INTO settings(key, value) VALUES(?, ?)', [key, value]);
+  }
+
+  upsertAppAccount(token, udid, userId, name, avatarUrl) {
+    const now = new Date().toISOString();
+    this._run(`
+      INSERT INTO app_accounts(token, udid, user_id, name, avatar_url, last_used)
+      VALUES(?, ?, ?, ?, ?, ?)
+      ON CONFLICT(token) DO UPDATE SET
+        udid = excluded.udid,
+        user_id = excluded.user_id,
+        name = excluded.name,
+        avatar_url = excluded.avatar_url,
+        last_used = excluded.last_used
+    `, [token, udid, userId, name, avatarUrl, now]);
+  }
+
+  getAppAccounts() {
+    return this._queryAll('SELECT * FROM app_accounts ORDER BY last_used DESC');
+  }
+
+  upsertUser(accountToken, userId, name, age, country, avatarUrl) {
+    const now = new Date().toISOString();
+    if (!accountToken || !userId) return 0;
+
+    const existing = this._queryOne(
+      'SELECT avatar_url, avatar_path FROM users WHERE user_id = ? AND account_token = ?',
+      [userId, accountToken]
+    );
+
+    // Count actual unique topics by this user in the topics table
+    const topicCountRow = this._queryOne(
+      'SELECT COUNT(*) as cnt FROM topics WHERE author_id = ? AND account_token = ?',
+      [userId, accountToken]
+    );
+    const actualTopicCount = topicCountRow ? topicCountRow.cnt : 0;
+
+    if (existing) {
+      this._run(`
+        UPDATE users SET name = ?, age = ?, country = ?, avatar_url = ?, last_seen = ?, topics_found = ?
+        WHERE user_id = ? AND account_token = ?
+      `, [name, age, country, avatarUrl || existing.avatar_url, now, actualTopicCount, userId, accountToken]);
+      return actualTopicCount;
+    } else {
+      this._run(`
+        INSERT INTO users(user_id, account_token, name, age, country, avatar_url, topics_found, first_seen, last_seen)
+        VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `, [userId, accountToken, name, age, country, avatarUrl, actualTopicCount, now, now]);
+      return actualTopicCount;
+    }
+  }
+
+  getUserById(accountToken, userId) {
+    if (!accountToken || !userId) return null;
+    return this._queryOne('SELECT * FROM users WHERE account_token = ? AND user_id = ?', [accountToken, userId]);
+  }
+
+  getAllUsers(accountToken) {
+    if (!accountToken) return [];
+    return this._queryAll('SELECT * FROM users WHERE account_token = ? ORDER BY last_seen DESC', [accountToken]);
+
+  }
+
+  getUsersCount(accountToken) {
+    if (!accountToken) return 0;
+    const result = this._queryOne('SELECT COUNT(*) as count FROM users WHERE account_token = ?', [accountToken]);
+    return result ? result.count : 0;
+  }
+
+  upsertTopic(accountToken, topicId, authorId, authorName, avatarUrl, title, likes, comments, feedType, createdAt) {
+    const now = new Date().toISOString();
+    if (!accountToken || !topicId) return;
+    
+    const day = createdAt ? createdAt.slice(0, 10) : now.slice(0, 10);
+    
+    this._run(`
+      INSERT INTO topics(topic_id, account_token, author_id, author_name, avatar_url, title, likes, comments, feed_type, created_at, fetched_at, fetched_date)
+      VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(topic_id, account_token) DO UPDATE SET
+        author_name = excluded.author_name,
+        avatar_url = excluded.avatar_url,
+        title = excluded.title,
+        likes = excluded.likes,
+        comments = excluded.comments,
+        fetched_at = excluded.fetched_at,
+        feed_type = CASE 
+          WHEN (SELECT feed_type FROM topics WHERE topic_id = excluded.topic_id AND account_token = excluded.account_token) = 'my' THEN 'my'
+          WHEN (SELECT feed_type FROM topics WHERE topic_id = excluded.topic_id AND account_token = excluded.account_token) = 'personal' AND excluded.feed_type != 'my' THEN 'personal'
+          ELSE excluded.feed_type 
+        END
+    `, [topicId, accountToken, authorId, authorName, avatarUrl, title, likes, comments, feedType, createdAt, now, day]);
+  }
+
+  getTopics(accountToken, feedType = null, limit = 100, offset = 0, userId = null, search = null) {
+    if (!accountToken) return [];
+    
+    let conditions = ['topics.account_token = ?'];
+    let params = [accountToken];
+
+    if (feedType && feedType !== 'all') {
+      conditions.push('feed_type = ?');
+      params.push(feedType);
+    }
+
+    if (userId) {
+      conditions.push('author_id = ?');
+      params.push(userId);
+    }
+
+    if (search) {
+      conditions.push('(author_name LIKE ? OR title LIKE ?)');
+      params.push(`%${search}%`, `%${search}%`);
+    }
+
+    const where = 'WHERE ' + conditions.join(' AND ');
+    params.push(limit, offset);
+
+    return this._queryAll(`
+      SELECT topics.*, users.topics_found as author_topics
+      FROM topics
+      LEFT JOIN users ON topics.author_id = users.user_id AND topics.account_token = users.account_token
+      ${where}
+      ORDER BY COALESCE(created_at, fetched_at) DESC
+      LIMIT ? OFFSET ?
+    `, params);
+  }
+
+  getTopicsBefore(accountToken, beforeId, feedType = null, limit = 100, userId = null, search = null) {
+    if (!accountToken || !beforeId) return [];
+    
+    const beforeTopic = this._queryOne(
+      'SELECT COALESCE(created_at, fetched_at) as created_at FROM topics WHERE topic_id = ? AND account_token = ?',
+      [beforeId, accountToken]
+    );
+    
+    if (!beforeTopic) return [];
+
+    let conditions = ['topics.account_token = ?', 'COALESCE(topics.created_at, topics.fetched_at) < ?'];
+    let params = [accountToken, beforeTopic.created_at];
+
+    if (feedType && feedType !== 'all') {
+      conditions.push('feed_type = ?');
+      params.push(feedType);
+    }
+
+    if (userId) {
+      conditions.push('author_id = ?');
+      params.push(userId);
+    }
+
+    if (search) {
+      conditions.push('(author_name LIKE ? OR title LIKE ?)');
+      params.push(`%${search}%`, `%${search}%`);
+    }
+
+    const where = 'WHERE ' + conditions.join(' AND ');
+    params.push(limit);
+
+    return this._queryAll(`
+      SELECT topics.*, users.topics_found as author_topics
+      FROM topics
+      LEFT JOIN users ON topics.author_id = users.user_id AND topics.account_token = users.account_token
+      ${where}
+      ORDER BY COALESCE(created_at, fetched_at) DESC
+      LIMIT ?
+    `, params);
+  }
+
+  getTopicsCount(accountToken, feedType = null, userId = null, search = null) {
+    if (!accountToken) return 0;
+    
+    let conditions = ['account_token = ?'];
+    let params = [accountToken];
+
+    if (feedType && feedType !== 'all') {
+      conditions.push('feed_type = ?');
+      params.push(feedType);
+    }
+
+    if (userId) {
+      conditions.push('author_id = ?');
+      params.push(userId);
+    }
+
+    if (search) {
+      conditions.push('(author_name LIKE ? OR title LIKE ?)');
+      params.push(`%${search}%`, `%${search}%`);
+    }
+
+    const where = 'WHERE ' + conditions.join(' AND ');
+    const result = this._queryOne(`SELECT COUNT(*) as count FROM topics ${where}`, params);
+    return result ? result.count : 0;
+  }
+
+  getOldestTopicId(accountToken, feedType = 'live') {
+    if (!accountToken) return null;
+    const result = this._queryOne(
+      'SELECT topic_id FROM topics WHERE account_token = ? AND feed_type = ? ORDER BY created_at ASC LIMIT 1',
+      [accountToken, feedType]
+    );
+    return result ? result.topic_id : null;
+  }
+
+  getNewestTopicId(accountToken, feedType = 'live') {
+    if (!accountToken) return null;
+    const result = this._queryOne(
+      'SELECT topic_id FROM topics WHERE account_token = ? AND feed_type = ? ORDER BY created_at DESC LIMIT 1',
+      [accountToken, feedType]
+    );
+    return result ? result.topic_id : null;
+  }
+
+  upsertChat(accountToken, chatId, otherUserId, otherName, avatarUrl, lastMessage, unreadCount, updatedAt) {
+    if (!accountToken || !chatId) return;
+    const now = new Date().toISOString();
+    const day = now.slice(0, 10);
+    
+    this._run(`
+      INSERT INTO chats(chat_id, account_token, other_user_id, other_name, avatar_url, last_message, unread_count, updated_at, fetched_date)
+      VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(chat_id, account_token) DO UPDATE SET
+        other_user_id = excluded.other_user_id,
+        other_name = excluded.other_name,
+        avatar_url = excluded.avatar_url,
+        last_message = excluded.last_message,
+        unread_count = excluded.unread_count,
+        updated_at = excluded.updated_at
+    `, [chatId, accountToken, otherUserId, otherName, avatarUrl, lastMessage, unreadCount, updatedAt, day]);
+  }
+
+  getChats(accountToken, limit = 100, offset = 0) {
+    if (!accountToken) return [];
+    return this._queryAll(`
+      SELECT chats.*, COALESCE(chats.other_name, users.name) as other_name, COALESCE(chats.avatar_url, users.avatar_url) as avatar_url
+      FROM chats
+      LEFT JOIN users ON chats.other_user_id = users.user_id AND chats.account_token = users.account_token
+      WHERE chats.account_token = ?
+      ORDER BY updated_at DESC
+      LIMIT ? OFFSET ?
+    `, [accountToken, limit, offset]);
+  }
+
+  getChatsCount(accountToken) {
+    if (!accountToken) return 0;
+    const result = this._queryOne('SELECT COUNT(*) as count FROM chats WHERE account_token = ?', [accountToken]);
+    return result ? result.count : 0;
+  }
+
+  upsertMessage(accountToken, messageId, chatId, senderId, text, createdAt, createdTs) {
+    if (!accountToken || !messageId) return;
+    const now = new Date().toISOString();
+    const day = now.slice(0, 10);
+    
+    this._run(`
+      INSERT INTO messages(message_id, account_token, chat_id, sender_id, text, created_at, created_ts, fetched_date)
+      VALUES(?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(message_id, account_token) DO UPDATE SET
+        text = excluded.text
+    `, [messageId, accountToken, chatId, senderId, text, createdAt, createdTs, day]);
+  }
+
+  getMessages(accountToken, chatId, limit = 50, offset = 0) {
+    if (!accountToken) return [];
+    return this._queryAll(`
+      SELECT * FROM messages 
+      WHERE account_token = ? AND chat_id = ? 
+      ORDER BY created_ts DESC 
+      LIMIT ? OFFSET ?
+    `, [accountToken, chatId, limit, offset]);
+  }
+
+  getMessagesCount(accountToken, chatId) {
+    if (!accountToken) return 0;
+    const result = this._queryOne('SELECT COUNT(*) as count FROM messages WHERE account_token = ? AND chat_id = ?', [accountToken, chatId]);
+    return result ? result.count : 0;
+  }
+
+  upsertSelfProfile(accountToken, userId, name, age, gender, country, about, avatarUrl, stats) {
+    const now = new Date().toISOString();
+    const statsJson = JSON.stringify(stats);
+    
+    if (!accountToken || !userId) return;
+    
+    this._run(`
+      INSERT INTO self_profile(user_id, account_token, name, age, gender, country, about, avatar_url, stats, last_updated)
+      VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(user_id, account_token) DO UPDATE SET
+        name = excluded.name,
+        age = excluded.age,
+        gender = excluded.gender,
+        country = excluded.country,
+        about = excluded.about,
+        avatar_url = excluded.avatar_url,
+        stats = excluded.stats,
+        last_updated = excluded.last_updated
+    `, [userId, accountToken, name, age, gender, country, about, avatarUrl, statsJson, now]);
+  }
+
+  getSelfProfile(accountToken) {
+    if (!accountToken) return null;
+    const row = this._queryOne(
+      'SELECT * FROM self_profile WHERE account_token = ? ORDER BY last_updated DESC LIMIT 1',
+      [accountToken]
+    );
+    
+    if (row && row.stats) {
+      try {
+        row.stats = JSON.parse(row.stats);
+      } catch (e) {
+        row.stats = {};
+      }
+    }
+    return row;
+  }
+
+  upsertVisitor(accountToken, userId, name, avatarUrl, country, lastSeen) {
+    if (!accountToken || !userId) return;
+    
+    this._run(`
+      INSERT INTO visitors(user_id, account_token, name, avatar_url, country, last_seen)
+      VALUES(?, ?, ?, ?, ?, ?)
+      ON CONFLICT(user_id, account_token) DO UPDATE SET
+        name = excluded.name,
+        avatar_url = excluded.avatar_url,
+        country = excluded.country,
+        last_seen = excluded.last_seen
+    `, [userId, accountToken, name, avatarUrl, country, lastSeen]);
+  }
+
+  getVisitors(accountToken, limit = 50) {
+    if (!accountToken) return [];
+    return this._queryAll(
+      'SELECT * FROM visitors WHERE account_token = ? ORDER BY last_seen DESC LIMIT ?',
+      [accountToken, limit]
+    );
+  }
+
+  getStats(accountToken) {
+    if (!accountToken) {
+      return {
+        total_topics: 0,
+        live_topics: 0,
+        personal_topics: 0,
+        my_topics: 0,
+        users_count: 0,
+        stored_visitors: 0
+      };
+    }
+
+    const totalTopics = this._queryOne('SELECT COUNT(*) as count FROM topics WHERE account_token = ?', [accountToken]);
+    const liveCount = this._queryOne("SELECT COUNT(*) as count FROM topics WHERE account_token = ? AND feed_type = 'live'", [accountToken]);
+    const persCount = this._queryOne("SELECT COUNT(*) as count FROM topics WHERE account_token = ? AND feed_type = 'personal'", [accountToken]);
+    const myCount = this._queryOne("SELECT COUNT(*) as count FROM topics WHERE account_token = ? AND feed_type = 'my'", [accountToken]);
+    const usersCount = this._queryOne('SELECT COUNT(*) as count FROM users WHERE account_token = ?', [accountToken]);
+    const visitorCount = this._queryOne('SELECT COUNT(*) as count FROM visitors WHERE account_token = ?', [accountToken]);
+
+    return {
+      total_topics: totalTopics ? totalTopics.count : 0,
+      live_topics: liveCount ? liveCount.count : 0,
+      personal_topics: persCount ? persCount.count : 0,
+      my_topics: myCount ? myCount.count : 0,
+      users_count: usersCount ? usersCount.count : 0,
+      stored_visitors: visitorCount ? visitorCount.count : 0
+    };
+  }
+
+  deleteTopics(accountToken, feedType) {
+    if (!accountToken || !feedType) return 0;
+    this._run('DELETE FROM topics WHERE account_token = ? AND feed_type = ?', [accountToken, feedType]);
+    return 1;
+  }
+
+  getMostRecentAccountToken() {
+    const result = this._queryOne('SELECT token FROM app_accounts ORDER BY last_used DESC LIMIT 1');
+    return result ? result.token : null;
+  }
+
+  deleteAccountData(accountToken) {
+    if (!accountToken) return;
+    this._run('DELETE FROM topics WHERE account_token = ?', [accountToken]);
+    this._run('DELETE FROM users WHERE account_token = ?', [accountToken]);
+    this._run('DELETE FROM self_profile WHERE account_token = ?', [accountToken]);
+    this._run('DELETE FROM visitors WHERE account_token = ?', [accountToken]);
+    this._run('DELETE FROM chats WHERE account_token = ?', [accountToken]);
+    this._run('DELETE FROM messages WHERE account_token = ?', [accountToken]);
+    this._run('DELETE FROM app_accounts WHERE token = ?', [accountToken]);
+  }
+
+  getTopicsByDateRange(accountToken, fromDate, toDate, feedType = null, userId = null) {
+    if (!accountToken || !fromDate || !toDate) return [];
+    
+    let conditions = ['account_token = ?', 'fetched_date >= ?', 'fetched_date <= ?'];
+    let params = [accountToken, fromDate, toDate];
+
+    if (feedType && feedType !== 'all') {
+      conditions.push('feed_type = ?');
+      params.push(feedType);
+    }
+
+    if (userId) {
+      conditions.push('author_id = ?');
+      params.push(userId);
+    }
+
+    const where = 'WHERE ' + conditions.join(' AND ');
+
+    return this._queryAll(`
+      SELECT topics.*, users.topics_found as author_topics
+      FROM topics
+      LEFT JOIN users ON topics.author_id = users.user_id AND topics.account_token = users.account_token
+      ${where}
+      ORDER BY COALESCE(created_at, fetched_at) DESC
+    `, params);
+  }
+
+  getUsersByDateRange(accountToken, fromDate, toDate) {
+    if (!accountToken || !fromDate || !toDate) return [];
+    
+    return this._queryAll(`
+      SELECT * FROM users 
+      WHERE account_token = ? 
+        AND (first_seen >= ? OR last_seen >= ?)
+        AND (first_seen <= ? OR last_seen <= ?)
+      ORDER BY last_seen DESC
+    `, [accountToken, fromDate, fromDate, toDate, toDate]);
+  }
+
+  getChatsByDateRange(accountToken, fromDate, toDate) {
+    if (!accountToken || !fromDate || !toDate) return [];
+    
+    return this._queryAll(`
+      SELECT chats.*, users.name as other_name, users.avatar_url
+      FROM chats
+      LEFT JOIN users ON chats.other_user_id = users.user_id AND chats.account_token = users.account_token
+      WHERE chats.account_token = ? 
+        AND chats.fetched_date >= ? 
+        AND chats.fetched_date <= ?
+      ORDER BY updated_at DESC
+    `, [accountToken, fromDate, toDate]);
+  }
+
+  getMessagesByDateRange(accountToken, fromDate, toDate, chatId = null) {
+    if (!accountToken || !fromDate || !toDate) return [];
+    
+    let conditions = ['account_token = ?', 'fetched_date >= ?', 'fetched_date <= ?'];
+    let params = [accountToken, fromDate, toDate];
+
+    if (chatId) {
+      conditions.push('chat_id = ?');
+      params.push(chatId);
+    }
+
+    const where = 'WHERE ' + conditions.join(' AND ');
+
+    return this._queryAll(`
+      SELECT * FROM messages 
+      ${where}
+      ORDER BY created_ts DESC
+    `, params);
+  }
+}
+
+module.exports = WakieDB;

@@ -1,0 +1,176 @@
+function fetchChats(tracker, ws, lastId = null, topicId = null, limit = 50) {
+  if (!tracker.isConnected || !ws) return;
+
+  const payload = {
+    action: "chat.get_list",
+    content: {
+      limit: limit,
+      direction: "desc"
+    },
+    request_id: `chat.get_list_${Date.now()}`,
+    type: "request"
+  };
+
+  if (topicId) {
+    payload.content.topic_id = topicId;
+  }
+  if (lastId) {
+    payload.content.last_id = lastId;
+  }
+
+  ws.send(JSON.stringify(payload));
+  tracker.logTraffic("Sent", payload);
+}
+
+function fetchMessages(tracker, ws, chatId, lastId = null, limit = 50) {
+  if (!tracker.isConnected || !ws) return;
+
+  const payload = {
+    action: "chat.message.get_list",
+    content: {
+      chat_id: chatId,
+      direction: "desc",
+      limit: limit
+    },
+    request_id: `chat.message.get_list_${Date.now()}`,
+    type: "request"
+  };
+
+  if (lastId) {
+    payload.content.last_id = lastId;
+  }
+
+  ws.send(JSON.stringify(payload));
+  tracker.logTraffic("Sent", payload);
+}
+
+function handleChatResponse(tracker, data) {
+  const rawItems = extractItems(data.content);
+  
+  for (const item of rawItems) {
+    if (!item || typeof item !== 'object') continue;
+
+    const chatData = item.content && typeof item.content === 'object' ? item.content : item;
+    
+    if (!chatData || typeof chatData !== 'object') continue;
+
+    if (chatData.text && (chatData.author_id || chatData.author) && (chatData.chat_id || chatData.topic_id)) {
+      handleMessage(tracker, chatData);
+    } else if (chatData.last_message || chatData.chat_id || chatData.topic_id) {
+      handleChat(tracker, chatData);
+    }
+  }
+}
+
+function handleMessage(tracker, msg) {
+  const accountToken = tracker.getActiveAccount();
+  if (!accountToken) return;
+
+  let authorId = msg.author_id;
+  if (!authorId && msg.author && typeof msg.author === 'object') {
+    authorId = msg.author.id;
+  }
+
+  let chatId = msg.chat_id || msg.topic_id;
+  if (!chatId && msg.topic && typeof msg.topic === 'object') {
+    chatId = msg.topic.id;
+  }
+
+  const messageId = msg.id || msg.message_id;
+  if (!messageId || !chatId) return;
+
+  const created = msg.created || new Date().toISOString();
+  const createdTs = parseEpoch(created);
+
+  tracker.db.upsertMessage(
+    accountToken,
+    messageId,
+    chatId,
+    authorId,
+    msg.text || '',
+    created,
+    createdTs
+  );
+}
+
+function handleChat(tracker, chatData) {
+  const accountToken = tracker.getActiveAccount();
+  if (!accountToken) return;
+
+  const chatId = chatData.id || chatData.chat_id || chatData.topic_id;
+  if (!chatId) return;
+
+  let lastMessage = '';
+  if (chatData.last_message && typeof chatData.last_message === 'object') {
+    lastMessage = chatData.last_message.text || '';
+  } else if (typeof chatData.last_message === 'string') {
+    lastMessage = chatData.last_message;
+  }
+
+  let otherUser = chatData.other_user || chatData.user || chatData.other || {};
+  if (typeof otherUser !== 'object') otherUser = {};
+
+  let avatar = otherUser.avatar || '';
+  if (typeof avatar === 'object') {
+    avatar = avatar.url || '';
+  }
+  if (typeof avatar === 'string') {
+    avatar = avatar.replace('{size}', '304');
+  }
+
+  const otherUserId = otherUser.id;
+  const otherName = otherUser.name || "Unknown";
+
+  if (otherUserId && avatar) {
+    const age = otherUser.age || "N/A";
+    const country = (otherUser.country && otherUser.country.title) || "Unknown";
+    
+    tracker.db.upsertUser(accountToken, otherUserId, otherName, age, country, avatar);
+  }
+
+  tracker.db.upsertChat(
+    accountToken,
+    chatId,
+    otherUserId,
+    otherName,
+    avatar,
+    lastMessage,
+    chatData.unread_count || 0,
+    chatData.updated || chatData.created || new Date().toISOString()
+  );
+}
+
+function extractItems(content) {
+  if (!content) return [];
+  if (Array.isArray(content)) return content;
+  if (typeof content === 'object') {
+    for (const key of ['items', 'data']) {
+      if (content[key] && Array.isArray(content[key])) {
+        return content[key];
+      }
+    }
+    return [content];
+  }
+  return [];
+}
+
+function parseEpoch(created) {
+  if (!created) return Math.floor(Date.now() / 1000);
+  
+  try {
+    if (typeof created === 'number') {
+      return Math.floor(created);
+    }
+    
+    const ts = created.replace('Z', '+00:00');
+    return Math.floor(new Date(ts).getTime() / 1000);
+  } catch (e) {
+    return Math.floor(Date.now() / 1000);
+  }
+}
+
+module.exports = {
+  fetchChats,
+  fetchMessages,
+  handleChatResponse
+};

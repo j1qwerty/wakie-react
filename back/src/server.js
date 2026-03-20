@@ -1,0 +1,420 @@
+const express = require('express');
+const cors = require('cors');
+const { DEFAULT_UDID, getDefaultPayload } = require('./config');
+const WakieTracker = require('./tracker');
+
+const app = express();
+const PORT = process.env.PORT || 8765;
+
+app.use(cors());
+app.use(express.json());
+
+const tracker = new WakieTracker();
+
+function sendJson(res, data, status = 200) {
+  res.status(status).json(data);
+}
+
+app.use((req, res, next) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  if (req.method === 'OPTIONS') {
+    return res.sendStatus(204);
+  }
+  next();
+});
+
+async function ensureReady(req, res, next) {
+  await tracker.ensureReady();
+  next();
+}
+
+app.use(ensureReady);
+
+app.get('/health', (req, res) => {
+  res.send('OK');
+});
+
+app.get('/status', (req, res) => {
+  const stats = tracker.getDbStats();
+  sendJson(res, {
+    connected: tracker.isConnected,
+    active_token: tracker.getActiveAccount(),
+    chats_count: tracker.getChatsCount(),
+    timestamp: new Date().toISOString(),
+    ...stats
+  });
+});
+
+app.get('/topics', (req, res) => {
+  const { feed_type, limit, offset, user_id, search, before_id } = req.query;
+  
+  const limitVal = parseInt(limit) || 50;
+  const offsetVal = parseInt(offset) || 0;
+
+  let topics;
+  let total;
+
+  if (before_id) {
+    topics = tracker.getTopicsBeforeApi(
+      before_id,
+      feed_type || null,
+      limitVal,
+      user_id || null,
+      search || null
+    );
+    total = topics.length;
+  } else {
+    topics = tracker.getTopicsForApi(
+      feed_type || null,
+      limitVal,
+      offsetVal,
+      user_id || null,
+      search || null
+    );
+    total = tracker.getTopicsCount(feed_type || null, user_id || null, search || null);
+  }
+
+  sendJson(res, {
+    topics,
+    total,
+    offset: offsetVal,
+    limit: limitVal,
+    has_more: offsetVal + topics.length < total
+  });
+});
+
+app.get('/users', (req, res) => {
+  const { search } = req.query;
+  
+  let users = tracker.getUsersForApi();
+  
+  if (search) {
+    const s = search.toLowerCase();
+    users = users.filter(u => 
+      (u.name || '').toLowerCase().includes(s) || 
+      (u.user_id || '').toLowerCase().includes(s)
+    );
+  }
+
+  for (const u of users) {
+    if (u.avatar_path) {
+      u.avatar_url = u.avatar_path;
+    }
+  }
+
+  sendJson(res, { users, total: users.length });
+});
+
+app.get('/user_detail', (req, res) => {
+  const { user_id } = req.query;
+  
+  if (!user_id) {
+    return sendJson(res, { error: 'user_id required' }, 400);
+  }
+
+  const user = tracker.db.getUserById(tracker.getActiveAccount(), user_id);
+  if (user && user.avatar_path) {
+    user.avatar_url = user.avatar_path;
+  }
+
+  sendJson(res, { user });
+});
+
+app.get('/profile', (req, res) => {
+  const profile = tracker.getProfile();
+  
+  sendJson(res, {
+    basic_info: profile ? {
+      name: profile.name,
+      avatar_url: profile.avatar_url,
+      about: profile.about,
+      age: profile.age,
+      gender: profile.gender,
+      country: profile.country
+    } : null,
+    important_stats: profile ? profile.stats : {},
+    visitor_count: tracker.profileVisitorCount
+  });
+});
+
+app.get('/visitors', (req, res) => {
+  const { limit } = req.query;
+  const visitors = tracker.getVisitors(parseInt(limit) || 100);
+  sendJson(res, { visitors });
+});
+
+app.get('/accounts', (req, res) => {
+  const accounts = tracker.db.getAppAccounts();
+  sendJson(res, { accounts, active_token: tracker.getActiveAccount() });
+});
+
+app.get('/active_account', (req, res) => {
+  const token = tracker.getActiveAccount();
+  let account = null;
+  
+  if (token) {
+    const accounts = tracker.db.getAppAccounts();
+    for (const acc of accounts) {
+      if (acc.token === token) {
+        account = acc;
+        break;
+      }
+    }
+  }
+
+  sendJson(res, { active_token: token, account });
+});
+
+app.get('/chats', (req, res) => {
+  const { limit, offset } = req.query;
+  const limitVal = parseInt(limit) || 100;
+  const offsetVal = parseInt(offset) || 0;
+  
+  const chats = tracker.getChatsForApi(limitVal, offsetVal);
+  const total = tracker.getChatsCount();
+  
+  sendJson(res, { chats, total, has_more: offsetVal + chats.length < total });
+});
+
+app.get('/chat_messages', (req, res) => {
+  const { topic_id, limit, offset } = req.query;
+  
+  if (!topic_id) {
+    return sendJson(res, { error: 'topic_id required' }, 400);
+  }
+
+  const limitVal = parseInt(limit) || 50;
+  const offsetVal = parseInt(offset) || 0;
+
+  const messages = tracker.getMessagesForApi(
+    topic_id,
+    limitVal,
+    offsetVal
+  );
+
+  const total = tracker.getMessagesCount(topic_id);
+  
+  sendJson(res, { messages, total, has_more: offsetVal + messages.length < total });
+});
+
+app.get('/settings', (req, res) => {
+  sendJson(res, tracker.db.getAllSettings());
+});
+
+app.get('/config', (req, res) => {
+  const activeToken = tracker.getActiveAccount();
+  sendJson(res, {
+    token: activeToken || '',
+    udid: DEFAULT_UDID,
+    payload: activeToken ? getDefaultPayload(activeToken) : null
+  });
+});
+
+app.get('/traffic', (req, res) => {
+  const { type } = req.query;
+  
+  let logs = tracker.trafficLog;
+  if (type && type !== 'All') {
+    logs = logs.filter(l => l.type === type);
+  }
+
+  sendJson(res, { logs: logs.slice(0, 100) });
+});
+
+app.post('/connect', async (req, res) => {
+  const { token, udid } = req.body;
+  
+  if (!token) {
+    return sendJson(res, { error: 'Token is required' }, 400);
+  }
+  
+  const udidVal = udid || DEFAULT_UDID;
+  
+  const result = await tracker.connect(token, udidVal, null);
+  
+  if (result === 'connected') {
+    tracker.startBackgroundPolling();
+  }
+  
+  sendJson(res, { result, connected: tracker.isConnected });
+});
+
+app.post('/disconnect', (req, res) => {
+  tracker.disconnect();
+  sendJson(res, { result: 'disconnected' });
+});
+
+app.post('/load_older', (req, res) => {
+  const { feed_type, last_id } = req.body;
+  
+  if (feed_type === 'my') {
+    tracker.fetchMyTopics(last_id, 50);
+  } else {
+    tracker.fetchHistory(feed_type || 'live', last_id);
+  }
+  
+  sendJson(res, { result: 'pagination_requested', feed_type });
+});
+
+app.post('/load_chats', (req, res) => {
+  const { topic_id, last_id, limit } = req.body;
+  
+  tracker.fetchChats(last_id, topic_id, limit || 50);
+  
+  sendJson(res, { result: 'chat_load_requested' });
+});
+
+app.post('/settings', (req, res) => {
+  for (const [key, value] of Object.entries(req.body)) {
+    tracker.db.setSetting(key, String(value));
+  }
+  
+  sendJson(res, { result: 'saved' });
+});
+
+app.post('/clear_topics', (req, res) => {
+  const { feed_type } = req.body;
+  
+  if (!feed_type || !['live', 'personal', 'my'].includes(feed_type)) {
+    return sendJson(res, { error: 'feed_type required (live, personal, my)' }, 400);
+  }
+  
+  const deleted = tracker.deleteTopics(feed_type);
+  
+  sendJson(res, { result: 'cleared', feed_type, deleted });
+});
+
+app.post('/active_account', (req, res) => {
+  const { token } = req.body;
+  
+  tracker.setActiveAccount(token);
+  
+  sendJson(res, { result: 'active_account_set', active_token: tracker.getActiveAccount() });
+});
+
+app.post('/accounts/delete', (req, res) => {
+  const { token } = req.body;
+  
+  if (!token) {
+    return sendJson(res, { error: 'token required' }, 400);
+  }
+  
+  if (tracker.getActiveAccount() === token) {
+    tracker.setActiveAccount(null);
+  }
+  
+  tracker.db.deleteAccountData(token);
+  
+  sendJson(res, { result: 'deleted', token });
+});
+
+app.post('/accounts/add', (req, res) => {
+  const { token, udid, name } = req.body;
+  
+  if (!token) {
+    return sendJson(res, { error: 'token required' }, 400);
+  }
+  
+  try {
+    tracker.db.upsertAppAccount(token, udid || '', '', name || 'New Account', '');
+    sendJson(res, { result: 'added', token });
+  } catch (err) {
+    sendJson(res, { error: err.message }, 500);
+  }
+});
+
+app.post('/export/topics', (req, res) => {
+  const { feed_type } = req.body;
+  
+  const { success, path } = tracker.exportTopicsCsv(feed_type);
+  
+  sendJson(res, { result: success ? 'exported' : 'failed', path });
+});
+
+app.post('/export', (req, res) => {
+  const { type, user_ids, from_date, to_date, format } = req.body;
+  
+  if (!from_date || !to_date) {
+    return sendJson(res, { error: 'from_date and to_date are required' }, 400);
+  }
+
+  const accountToken = tracker.getActiveAccount();
+  let data = [];
+  let filename = '';
+
+  switch (type) {
+    case 'topics':
+      data = tracker.db.getTopicsByDateRange(accountToken, from_date, to_date, null, user_ids ? user_ids[0] : null);
+      filename = 'topics_export';
+      break;
+    case 'users':
+      data = tracker.db.getUsersByDateRange(accountToken, from_date, to_date);
+      filename = 'users_export';
+      break;
+    case 'chats':
+      data = tracker.db.getChatsByDateRange(accountToken, from_date, to_date);
+      filename = 'chats_export';
+      break;
+    case 'messages':
+      data = tracker.db.getMessagesByDateRange(accountToken, from_date, to_date);
+      filename = 'messages_export';
+      break;
+    default:
+      return sendJson(res, { error: 'Invalid type. Must be: topics, users, chats, messages' }, 400);
+  }
+
+  const fs = require('fs');
+  const path = require('path');
+  
+  const exportDir = path.join(__dirname, '..', 'exports');
+  if (!fs.existsSync(exportDir)) {
+    fs.mkdirSync(exportDir, { recursive: true });
+  }
+
+  let output;
+  let contentType;
+
+  if (format === 'csv' && data.length > 0) {
+    const headers = Object.keys(data[0]);
+    const csvRows = [headers.join(',')];
+    
+    for (const row of data) {
+      const values = headers.map(h => {
+        const val = row[h];
+        if (val === null || val === undefined) return '';
+        const str = String(val);
+        if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+          return `"${str.replace(/"/g, '""')}"`;
+        }
+        return str;
+      });
+      csvRows.push(values.join(','));
+    }
+    
+    output = csvRows.join('\n');
+    contentType = 'text/csv';
+    filename += '.csv';
+  } else {
+    output = JSON.stringify(data, null, 2);
+    contentType = 'application/json';
+    filename += '.json';
+  }
+
+  const target = path.join(exportDir, filename);
+  fs.writeFileSync(target, output, 'utf8');
+
+  sendJson(res, { 
+    result: 'exported', 
+    path: target, 
+    count: data.length,
+    format: format || 'json'
+  });
+});
+
+app.listen(PORT, () => {
+  console.log(`[DataServer] API running on http://localhost:${PORT}`);
+});
+
+module.exports = app;

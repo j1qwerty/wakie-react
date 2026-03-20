@@ -1,0 +1,102 @@
+import React from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import { useApp } from '../../context/AppContext';
+
+const navItems = [
+  {
+    path: '/',
+    label: 'Feed',
+    icon: (
+      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 10h16M4 14h16M4 18h16" />
+      </svg>
+    ),
+  },
+  {
+    path: '/users',
+    label: 'Users',
+    icon: (
+      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
+      </svg>
+    ),
+  },
+  {
+    path: '/chats',
+    label: 'Chats',
+    icon: (
+      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+      </svg>
+    ),
+  },
+  {
+    path: '/accounts',
+    label: 'Accounts',
+    icon: (
+      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
+      </svg>
+    ),
+  },
+  {
+    path: '/export',
+    label: 'Export',
+    icon: (
+      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+      </svg>
+    ),
+  },
+];
+
+export function Sidebar() {
+  const location = useLocation();
+  const { stats } = useApp();
+
+  return (
+    <aside className="w-56 bg-white shadow-sm border-r border-gray-200 min-h-[calc(100vh-56px)]">
+      <nav className="p-3 space-y-1">
+        {navItems.map((item) => {
+          const isActive = location.pathname === item.path;
+          return (
+            <Link
+              key={item.path}
+              to={item.path}
+              className={`
+                flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors
+                ${isActive 
+                  ? 'bg-blue-50 text-blue-700' 
+                  : 'text-gray-700 hover:bg-gray-100'
+                }
+              `}
+            >
+              {item.icon}
+              <span>{item.label}</span>
+              {item.path === '/' && stats.total_topics > 0 && (
+                <span className="ml-auto text-xs text-gray-500">
+                  {stats.total_topics}
+                </span>
+              )}
+              {item.path === '/users' && stats.users_count > 0 && (
+                <span className="ml-auto text-xs text-gray-500">
+                  {stats.users_count}
+                </span>
+              )}
+            </Link>
+          );
+        })}
+      </nav>
+      
+      <div className="p-3 border-t border-gray-200">
+        <div className="text-xs text-gray-500 space-y-1">
+          <p>Live: {stats.live_topics}</p>
+          <p>Personal: {stats.personal_topics}</p>
+          <p>My Topics: {stats.my_topics}</p>
+        </div>
+      </div>
+    </aside>
+  );
+}
+
+export default Sidebar;

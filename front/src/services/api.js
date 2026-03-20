@@ -1,0 +1,115 @@
+const API_BASE = '/api';
+
+async function request(endpoint, options = {}) {
+  const url = `${API_BASE}${endpoint}`;
+  
+  const config = {
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+    ...options,
+  };
+
+  if (config.body && typeof config.body === 'object') {
+    config.body = JSON.stringify(config.body);
+  }
+
+  const response = await fetch(url, config);
+  
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ error: 'Request failed' }));
+    throw new Error(error.error || `HTTP ${response.status}`);
+  }
+
+  return response.json();
+}
+
+export const api = {
+  get: (endpoint, params = {}) => {
+    // Remove null/undefined values — URLSearchParams turns them into the string "null"
+    const cleanParams = Object.fromEntries(
+      Object.entries(params).filter(([, v]) => v !== null && v !== undefined && v !== '')
+    );
+    const queryString = new URLSearchParams(cleanParams).toString();
+    const url = queryString ? `${endpoint}?${queryString}` : endpoint;
+    return request(url);
+  },
+
+  post: (endpoint, body = {}) => {
+    return request(endpoint, { method: 'POST', body });
+  },
+
+  put: (endpoint, body = {}) => {
+    return request(endpoint, { method: 'PUT', body });
+  },
+
+  delete: (endpoint) => {
+    return request(endpoint, { method: 'DELETE' });
+  },
+};
+
+export const statusApi = {
+  get: () => api.get('/status'),
+  getConfig: () => api.get('/config'),
+};
+
+export const topicsApi = {
+  get: (params = {}) => api.get('/topics', params),
+  getByDate: (fromDate, toDate, feedType = null, userId = null) => 
+    api.post('/export', { type: 'topics', from_date: fromDate, to_date: toDate, feed_type: feedType, user_ids: userId ? [userId] : null }),
+  export: (feedType = null) => api.post('/export/topics', { feed_type: feedType }),
+};
+
+export const usersApi = {
+  get: (search = null) => api.get('/users', search ? { search } : {}),
+  getById: (userId) => api.get('/user_detail', { user_id: userId }),
+  getByDate: (fromDate, toDate) => 
+    api.post('/export', { type: 'users', from_date: fromDate, to_date: toDate }),
+};
+
+export const chatsApi = {
+  get: (params = {}) => api.get('/chats', params),
+  getMessages: (chatId, params = {}) => api.get('/chat_messages', { topic_id: chatId, ...params }),
+  getByDate: (fromDate, toDate) => 
+    api.post('/export', { type: 'chats', from_date: fromDate, to_date: toDate }),
+  fetch: (topicId = null, lastId = null, limit = 50) => 
+    api.post('/load_chats', { topic_id: topicId, last_id: lastId, limit }),
+};
+
+export const messagesApi = {
+  getByDate: (fromDate, toDate, chatId = null) => 
+    api.post('/export', { type: 'messages', from_date: fromDate, to_date: toDate, chat_id: chatId }),
+};
+
+export const profileApi = {
+  get: () => api.get('/profile'),
+  getVisitors: (limit = 100) => api.get('/visitors', { limit }),
+};
+
+export const accountsApi = {
+  get: () => api.get('/accounts'),
+  getActive: () => api.get('/active_account'),
+  setActive: (token) => api.post('/active_account', { token }),
+  delete: (token) => api.post('/accounts/delete', { token }),
+  add: (token, udid, name) => api.post('/accounts/add', { token, udid, name }),
+};
+
+export const connectionApi = {
+  connect: (token, udid, payload) => api.post('/connect', { token, udid, payload }),
+  disconnect: () => api.post('/disconnect'),
+  loadOlder: (feedType, lastId) => api.post('/load_older', { feed_type: feedType, last_id }),
+};
+
+export const settingsApi = {
+  get: () => api.get('/settings'),
+  set: (settings) => api.post('/settings', settings),
+  clearTopics: (feedType) => api.post('/clear_topics', { feed_type: feedType }),
+};
+
+export const exportApi = {
+  export: (type, fromDate, toDate, userIds = null, format = 'json') => 
+    api.post('/export', { type, from_date: fromDate, to_date: toDate, user_ids: userIds, format }),
+};
+
+export default api;

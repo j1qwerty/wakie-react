@@ -24,11 +24,11 @@ Sec-WebSocket-Extensions: permessage-deflate; client_max_window_bits
 ### Auth Tokens Found (Multiple Users)
 1. **User 1 (Primary Config):**
    - Token: `04b068019bef049f57a86ddd766ca523efa06243b48cc2f69df23c29dd4a1f3f`
-   - UDID: `062123a9-a0f2-3874-89a8-61ed044b7921`
+   - UDID: `32d84b6d96fa6822-32d84b6d96fa6822-32d84b6d96fa6822`
 
 2. **User 2 (HAR Capture):**
    - Token: `fb472cb0e639d204edba115f7781ee42130c4f19416724be9aec1ecfbdc2428f`
-   - UDID: 32d84b6d96fa6822-32d84b6d96fa6822-32d84b6d96fa6822
+   - UDID: `32d84b6d96fa6822-32d84b6d96fa6822-32d84b6d96fa6822`
 
 ### Login Request Payload Structure
 ```json

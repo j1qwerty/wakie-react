@@ -1,0 +1,32 @@
+import React from 'react';
+import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { AppProvider } from './context/AppContext';
+import { Layout } from './components/layout';
+import { FeedPage } from './pages/feed';
+import { UsersPage, UserDetailPage } from './pages/users';
+import { ChatsPage, ChatDetailPage } from './pages/chats';
+import { AccountsPage } from './pages/accounts';
+import { ExportPage } from './pages/export';
+import { PageLoader } from './components/ui';
+
+function App() {
+  return (
+    <BrowserRouter>
+      <AppProvider>
+        <Layout>
+          <Routes>
+            <Route path="/" element={<FeedPage />} />
+            <Route path="/users" element={<UsersPage />} />
+            <Route path="/users/:userId" element={<UserDetailPage />} />
+            <Route path="/chats" element={<ChatsPage />} />
+            <Route path="/chats/:chatId" element={<ChatDetailPage />} />
+            <Route path="/accounts" element={<AccountsPage />} />
+            <Route path="/export" element={<ExportPage />} />
+          </Routes>
+        </Layout>
+      </AppProvider>
+    </BrowserRouter>
+  );
+}
+
+export default App;
