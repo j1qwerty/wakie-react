@@ -10,7 +10,7 @@ class WakieTracker {
     this.isConnected = false;
     this.trafficLog = [];
     this.logCounter = 1;
-    
+
     this.currentToken = '';
     this.currentUdid = '';
     this.selfUserId = '';
@@ -44,7 +44,7 @@ class WakieTracker {
   _loadDbIntoMemory() {
     try {
       if (!this.activeAccountToken) return;
-      
+
       const liveTopics = this.db.getTopics(this.activeAccountToken, 'live', 500);
       for (const t of liveTopics) {
         this.liveFeed[t.topic_id] = this._dbRowToMem(t);
@@ -84,14 +84,14 @@ class WakieTracker {
     } else {
       this.db.setSetting('active_account_token', '');
     }
-    
+
     this.liveFeed = {};
     this.personalFeed = {};
     this.myFeed = {};
     this.userBasicInfo = {};
     this.userStats = {};
     this.profileVisitorCount = 0;
-    
+
     this._loadDbIntoMemory();
   }
 
@@ -108,7 +108,7 @@ class WakieTracker {
       data: data
     });
     this.logCounter++;
-    
+
     if (this.trafficLog.length > 200) {
       this.trafficLog.pop();
     }
@@ -118,7 +118,7 @@ class WakieTracker {
     try {
       const data = JSON.parse(message);
       this.logTraffic("Received", data);
-      
+
       const msgType = data.type || '';
       const action = data.action || '';
       const reqId = data.request_id || '';
@@ -134,9 +134,9 @@ class WakieTracker {
 
       if (reqId.startsWith('auth.login')) {
         this._handleLoginResponse(data);
-      } else if (reqId === 'feed.get_live' || reqId === 'feed.get_history') {
+      } else if (reqId === 'feed.get_live' || reqId.startsWith('feed.get_history') || reqId.startsWith('feed.get_live')) {
         feedModule.handleFeedResponse(this, data, 'live');
-      } else if (reqId === 'feed.personal.get_personal' || reqId === 'feed.personal.get_history') {
+      } else if (reqId === 'feed.personal.get_personal' || reqId.startsWith('feed.personal.get_history') || reqId.startsWith('feed.personal.get_personal')) {
         feedModule.handleFeedResponse(this, data, 'personal');
       } else if (reqId.startsWith('feed.next')) {
         feedModule.handleFeedResponse(this, data, 'live');
@@ -146,9 +146,9 @@ class WakieTracker {
         feedModule.handleMyTopicsResponse(this, data);
       } else if (reqId.startsWith('chat.get_list')) {
         chatModule.handleChatResponse(this, data);
-      } else if (reqId.startsWith('chat.message.get_list')) {
+      } else if (reqId.startsWith('chat.message.get_list') || data.action === 'chat.message.get_list') {
         chatModule.handleChatResponse(this, data);
-      } else if (reqId.startsWith('comment.get_list') || data.action === 'comment.get_list') {
+      } else if (reqId.startsWith('comment.get_list') || reqId.startsWith('topic.comment.get_list') || data.action === 'comment.get_list' || data.action === 'topic.comment.get_list_v2') {
         feedModule.handleCommentsResponse(this, data);
       }
 
@@ -163,10 +163,10 @@ class WakieTracker {
 
   _handleBulk(data, reqId) {
     const bulkItems = data.items || data.bulk || [];
-    
+
     for (const item of bulkItems) {
       const itAction = item.action;
-      
+
       if (itAction === 'topic.created') {
         const content = item.content || {};
         const parsed = feedModule.parseSingleTopic(this, content, 'live');
@@ -195,24 +195,24 @@ class WakieTracker {
 
   _sendResponse(reqId) {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
-    
+
     const response = {
       content: {},
       ok: true,
       request_id: reqId,
       type: "response"
     };
-    
+
     this.ws.send(JSON.stringify(response));
   }
 
   _handleLoginResponse(data) {
     const content = data.content || {};
-    
+
     if (content.user_id) {
       this.selfUserId = content.user_id;
       this.isConnected = true;
-      
+
       if (this.loginEvent) {
         this.loginEvent(true);
         this.loginEvent = null;
@@ -235,9 +235,9 @@ class WakieTracker {
           gender: content.gender || '',
           country: content.country || ''
         };
-        
+
         this.userStats = content.stats || {};
-        
+
         this.db.upsertSelfProfile(
           this.activeAccountToken,
           content.user_id,
@@ -253,7 +253,7 @@ class WakieTracker {
     } else if (content.error) {
       this.lastLoginError = content.error;
       this.isConnected = false;
-      
+
       if (this.loginEvent) {
         this.loginEvent(false);
         this.loginEvent = null;
@@ -273,7 +273,7 @@ class WakieTracker {
         console.log('[CONNECT] Received token:', token);
         let payload = getDefaultPayload(token);
         console.log('[CONNECT] Generated payload auth_token:', payload?.content?.auth_token);
-        
+
         if (payload && payload.content) {
           payload.content.now = new Date().toISOString().slice(0, 19).replace('T', 'T');
         }
@@ -294,7 +294,7 @@ class WakieTracker {
         this.trafficLog = [];
 
         const wsUrl = WSS_URL;
-        
+
         this.ws = new WebSocket(wsUrl, {
           headers: headers
         });
@@ -351,7 +351,7 @@ class WakieTracker {
   startBackgroundPolling() {
     const poll = () => {
       let tick = 0;
-      
+
       const interval = setInterval(() => {
         if (!this.isConnected || !this.ws) {
           clearInterval(interval);
@@ -361,15 +361,15 @@ class WakieTracker {
         try {
           feedModule.fetchLiveFeed(this, this.ws);
           feedModule.fetchPersonalFeed(this, this.ws);
-          
+
           if (tick % 30 === 0) {
             feedModule.fetchMyTopics(this, this.ws, null, 50);
           }
-          
+
           if (tick % 10 === 0) {
             chatModule.fetchChats(this, this.ws, null, null, 50);
           }
-          
+
           tick++;
         } catch (e) {
           // Ignore polling errors
@@ -390,9 +390,9 @@ class WakieTracker {
 
   fetchComments(topicId, lastId) {
     if (!this.isConnected || !this.ws) return;
-    const reqId = `comment.get_list_${Date.now()}`;
+    const reqId = `topic.comment.get_list_v2_${Date.now()}`;
     const payload = {
-      action: "comment.get_list",
+      action: "topic.comment.get_list_v2",
       content: { topic_id: topicId, direction: "desc", limit: 50 },
       request_id: reqId,
       type: "request"
@@ -401,7 +401,7 @@ class WakieTracker {
     this.ws.send(JSON.stringify(payload));
     this.logTraffic("Sent", payload);
   }
-  
+
   fetchChats(lastId, topicId, limit) {
     chatModule.fetchChats(this, this.ws, lastId, topicId, limit);
   }
@@ -474,7 +474,7 @@ class WakieTracker {
 
     const fs = require('fs');
     const path = require('path');
-    
+
     const exportDir = path.join(__dirname, '..', 'exports');
     if (!fs.existsSync(exportDir)) {
       fs.mkdirSync(exportDir, { recursive: true });

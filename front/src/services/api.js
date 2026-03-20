@@ -2,7 +2,7 @@ const API_BASE = '/api';
 
 async function request(endpoint, options = {}) {
   const url = `${API_BASE}${endpoint}`;
-  
+
   const config = {
     headers: {
       'Content-Type': 'application/json',
@@ -16,7 +16,7 @@ async function request(endpoint, options = {}) {
   }
 
   const response = await fetch(url, config);
-  
+
   if (!response.ok) {
     const error = await response.json().catch(() => ({ error: 'Request failed' }));
     throw new Error(error.error || `HTTP ${response.status}`);
@@ -58,7 +58,7 @@ export const topicsApi = {
   get: (params = {}) => api.get('/topics', params),
   getComments: (topicId) => api.get('/comments', { topic_id: topicId }),
   loadComments: (topicId) => api.post('/load_comments', { topic_id: topicId }),
-  getByDate: (fromDate, toDate, feedType = null, userId = null) => 
+  getByDate: (fromDate, toDate, feedType = null, userId = null) =>
     api.post('/export', { type: 'topics', from_date: fromDate, to_date: toDate, feed_type: feedType, user_ids: userId ? [userId] : null }),
   export: (feedType = null) => api.post('/export/topics', { feed_type: feedType }),
 };
@@ -66,23 +66,23 @@ export const topicsApi = {
 export const usersApi = {
   get: (search = null) => api.get('/users', search ? { search } : {}),
   getById: (userId) => api.get('/user_detail', { user_id: userId }),
-  getByDate: (fromDate, toDate) => 
+  getByDate: (fromDate, toDate) =>
     api.post('/export', { type: 'users', from_date: fromDate, to_date: toDate }),
 };
 
 export const chatsApi = {
   get: (params = {}) => api.get('/chats', params),
-  getMessages: (chatId, params = {}) => api.get('/chat_messages', { topic_id: chatId, ...params }),
-  loadMessages: (chatId, lastId = null, limit = 50) => 
+  getMessages: (chatId, params = {}) => api.get('/chat_messages', { chat_id: chatId, ...params }),
+  loadMessages: (chatId, lastId = null, limit = 50) =>
     api.post('/load_messages', { chat_id: chatId, last_id: lastId, limit }),
-  getByDate: (fromDate, toDate) => 
+  getByDate: (fromDate, toDate) =>
     api.post('/export', { type: 'chats', from_date: fromDate, to_date: toDate }),
-  fetch: (topicId = null, lastId = null, limit = 50) => 
+  fetch: (topicId = null, lastId = null, limit = 50) =>
     api.post('/load_chats', { topic_id: topicId, last_id: lastId, limit }),
 };
 
 export const messagesApi = {
-  getByDate: (fromDate, toDate, chatId = null) => 
+  getByDate: (fromDate, toDate, chatId = null) =>
     api.post('/export', { type: 'messages', from_date: fromDate, to_date: toDate, chat_id: chatId }),
 };
 
@@ -112,7 +112,7 @@ export const settingsApi = {
 };
 
 export const exportApi = {
-  export: (type, fromDate, toDate, userIds = null, format = 'json') => 
+  export: (type, fromDate, toDate, userIds = null, format = 'json') =>
     api.post('/export', { type, from_date: fromDate, to_date: toDate, user_ids: userIds, format }),
 };
 

@@ -46,12 +46,12 @@ function fetchMessages(tracker, ws, chatId, lastId = null, limit = 50) {
 
 function handleChatResponse(tracker, data) {
   const rawItems = extractItems(data.content);
-  
+
   for (const item of rawItems) {
     if (!item || typeof item !== 'object') continue;
 
     const chatData = item.content && typeof item.content === 'object' ? item.content : item;
-    
+
     if (!chatData || typeof chatData !== 'object') continue;
 
     if (chatData.text !== undefined && (chatData.author_id || chatData.author || chatData.sender) && (chatData.chat_id || chatData.topic_id)) {
@@ -134,7 +134,7 @@ function handleChat(tracker, chatData) {
   if (otherUserId && avatar) {
     const age = otherUser.age || "N/A";
     const country = (otherUser.country && otherUser.country.title) || "Unknown";
-    
+
     tracker.db.upsertUser(accountToken, otherUserId, otherName, age, country, avatar);
   }
 
@@ -154,24 +154,35 @@ function extractItems(content) {
   if (!content) return [];
   if (Array.isArray(content)) return content;
   if (typeof content === 'object') {
-    for (const key of ['items', 'data']) {
-      if (content[key] && Array.isArray(content[key])) {
-        return content[key];
-      }
+    // Check for items array (used by chat.message.get_list response)
+    if (content.items && Array.isArray(content.items)) {
+      return content.items;
     }
-    return [content];
+    // Check for data array
+    if (content.data && Array.isArray(content.data)) {
+      return content.data;
+    }
+    // Check for chats array (used by chat.get_list response)
+    if (content.chats && Array.isArray(content.chats)) {
+      return content.chats;
+    }
+    // If it's a single item object with id, return as array
+    if (content.id || content.chat_id || content.topic_id) {
+      return [content];
+    }
+    return [];
   }
   return [];
 }
 
 function parseEpoch(created) {
   if (!created) return Math.floor(Date.now() / 1000);
-  
+
   try {
     if (typeof created === 'number') {
       return Math.floor(created);
     }
-    
+
     const ts = created.replace('Z', '+00:00');
     return Math.floor(new Date(ts).getTime() / 1000);
   } catch (e) {
