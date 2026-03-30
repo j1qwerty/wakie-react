@@ -197,26 +197,72 @@ def build_responses_md(messages, round_label):
 
 def build_flow_md(messages, round_label):
     req_actions = [m for m in messages if m.get("type") == "request" and m.get("action")]
+    req_counter = Counter(r["action"] for r in req_actions)
+    has = req_counter.__contains__
     lines = []
     lines.append(f"# Flow Analysis ({round_label})")
     lines.append("")
     lines.append("## Inferred User Actions in This Set")
     lines.append("")
-    lines.append("- App launch + login.")
-    lines.append("- One Profile click (inferred from `user.get_own_profile` + gift/profile companion calls).")
-    lines.append("- Two Visitors clicks (inferred from two `visitor.get_list_v2` actions).")
+    if has("auth.login"):
+        lines.append("- App launch + login is present in this set.")
+    if req_counter.get("user.get_own_profile", 0) > 0:
+        lines.append(
+            f"- Profile interaction inferred (`user.get_own_profile` seen `{req_counter['user.get_own_profile']}` times, "
+            "with gifts companion calls)."
+        )
+    if req_counter.get("visitor.get_list_v2", 0) > 0:
+        lines.append(
+            f"- Visitors interaction inferred (`visitor.get_list_v2` seen `{req_counter['visitor.get_list_v2']}` times)."
+        )
+    if req_counter.get("feed.personal.get", 0) > 0 and req_counter.get("feed.personal.get", 0) > 1:
+        lines.append(
+            f"- My Feed refresh/load cycle inferred (`feed.personal.get` seen `{req_counter['feed.personal.get']}` times)."
+        )
+    if req_counter.get("feed.carousel.next", 0) > 0:
+        lines.append(
+            f"- Feed carousel pagination/removal cycle inferred (`feed.carousel.next` seen `{req_counter['feed.carousel.next']}` times)."
+        )
+    if (
+        req_counter.get("auth.login", 0) == 0
+        and req_counter.get("user.get_own_profile", 0) == 0
+        and req_counter.get("visitor.get_list_v2", 0) == 0
+        and req_counter.get("feed.personal.get", 0) == 0
+        and req_counter.get("feed.carousel.next", 0) == 0
+    ):
+        lines.append("- No strong explicit user click signal in this set; mostly push/background traffic.")
     lines.append("")
 
     lines.append("## High-Level Flow")
     lines.append("")
-    lines.append("1. `auth.login` request is sent with device metadata and auth token.")
-    lines.append("2. Server sends initialization and push counters (`talk.request.counter_updated`, bulk pushes).")
-    lines.append("3. Client sends startup capability/config actions (`moderation`, `mention`, `geo`, `appsflyer`, `permissions`, `ads`, push token).")
-    lines.append("4. Client opens feed stack (`navigation.update`, `feed.carousel.load`, `feed.get`, `feed.personal.get`).")
-    lines.append("5. Continuous push loop starts (bulk events: `feed.card.created/removed`, `topic.removed`, `author.updated`, `visitor.counter.updated`, `club.item.updated`).")
-    lines.append("6. Profile interaction window appears (`user.get_own_profile`, `paidfeatures.gifts.get_user_list`, `paidfeatures.gifts.get_wishlist`, navigation updates, analytics event).")
-    lines.append("7. Visitors interaction happens twice (`visitor.get_list_v2` appears twice) with corresponding `visitor.counter.updated` updates.")
-    lines.append("8. Feed carousel keeps updating with `feed.carousel.counter.updated`, `feed.carousel.next`, and card remove/create events.")
+    step = 1
+    if has("auth.login"):
+        lines.append(f"{step}. `auth.login` request starts authenticated websocket session.")
+        step += 1
+    if req_counter.get("feed.personal.get", 0) > 0:
+        lines.append(f"{step}. Personal feed fetch loop appears via `feed.personal.get`.")
+        step += 1
+    if req_counter.get("feed.carousel.next", 0) > 0 or req_counter.get("feed.carousel.cards.removed", 0) > 0:
+        lines.append(
+            f"{step}. Carousel pagination/removal cycle runs (`feed.carousel.cards.removed` + `feed.carousel.next`)."
+        )
+        step += 1
+    if req_counter.get("feed.card.created", 0) > 0 or req_counter.get("feed.carousel.counter.updated", 0) > 0:
+        lines.append(
+            f"{step}. New content/counter updates arrive (`feed.card.created`, `feed.carousel.counter.updated`)."
+        )
+        step += 1
+    if req_counter.get("navigation.topics_window", 0) > 0:
+        lines.append(f"{step}. Client updates visible topic window with `navigation.topics_window`.")
+        step += 1
+    if req_counter.get("visitor.get_list_v2", 0) > 0:
+        lines.append(f"{step}. Visitor list requests are triggered with `visitor.get_list_v2`.")
+        step += 1
+    if req_counter.get("user.get_own_profile", 0) > 0:
+        lines.append(f"{step}. Profile refresh calls are made (`user.get_own_profile` + gifts endpoints).")
+        step += 1
+    if step == 1:
+        lines.append("1. This set is dominated by websocket push traffic and acknowledgements.")
     lines.append("")
 
     lines.append("## Ordered Request Timeline")
