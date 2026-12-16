@@ -152,6 +152,98 @@ app.get('/user_detail', (req, res) => {
   sendJson(res, { user });
 });
 
+// ==================== Public profile of another user (on-demand live + cached) ====================
+// Discovery notes:
+//  - profile info:      user.get_profile  { id: userId }   (NOT user_id)
+//  - topics/posts:      feed.get_user_cards { user_id, direction, limit, last_id? }
+//  - fave lists:        faves.get_faves_list / faves.get_faved_list { user_id: target, ... }
+//  - profile clubs:     club.get_user_profile_clubs_list { user_id: target }
+// Visibility is gated by target's `show` allow-list + `is_private`.
+
+function profileCapabilities(profileRow) {
+  const p = profileRow?.profile || null;
+  const show = Array.isArray(p?.show) ? p.show : (profileRow?.show_list || []);
+  const isPrivate = Boolean(p?.is_private ?? profileRow?.is_private);
+  const isSelf = Boolean(p?.id && p.id === tracker.selfUserId);
+  return {
+    is_self: isSelf,
+    is_private: isPrivate,
+    show,
+    can_view_topics: isSelf || (!isPrivate && show.includes('topics_list')),
+    can_view_clubs: isSelf || (!isPrivate && show.includes('clubs_list')),
+    // Observed: the `faves_list` flag gates BOTH faves and faved-by lists for other users.
+    can_view_faves: isSelf || (!isPrivate && show.includes('faves_list')),
+    can_view_faved_by: isSelf || (!isPrivate && show.includes('faves_list')),
+  };
+}
+
+function apiErrorStatus(r) {
+  const code = r?.error || r?.code || '';
+  if (code === 'offline') return 503;
+  if (code === 'timeout') return 504;
+  if (code === 'access_forbidden' || code === 'user_denied') return 403;
+  return 400;
+}
+
+app.get('/user_profile', async (req, res) => {
+  const { user_id, live } = req.query;
+  if (!user_id) return sendJson(res, { error: 'user_id required' }, 400);
+  const fetchLive = live !== '0' && live !== 'false';
+  try {
+    const result = await tracker.getUserProfileForApi(user_id, fetchLive);
+    const row = result.profile;
+    const profile = row?.profile || null;
+    sendJson(res, {
+      profile: row,
+      raw: profile,
+      capabilities: profileCapabilities(row),
+      source: result.source,
+      live_error: result.live_error || null,
+    });
+  } catch (e) {
+    sendJson(res, { error: e.code || 'request_failed', message: e.message }, 500);
+  }
+});
+
+app.get('/user_profile/clubs', async (req, res) => {
+  const { user_id } = req.query;
+  if (!user_id) return sendJson(res, { error: 'user_id required' }, 400);
+  try {
+    const r = await tracker.fetchPublicClubs(user_id);
+    if (!r.ok) return sendJson(res, r, apiErrorStatus(r));
+    sendJson(res, r);
+  } catch (e) {
+    const r = { ok: false, error: e.code || 'request_failed', message: e.message };
+    sendJson(res, r, apiErrorStatus(r));
+  }
+});
+
+app.get('/user_profile/faves', async (req, res) => {
+  const { user_id, direction, last_id, limit } = req.query;
+  if (!user_id) return sendJson(res, { error: 'user_id required' }, 400);
+  try {
+    const r = await tracker.fetchPublicFaves(user_id, direction || 'received', last_id || null, parseInt(limit) || 50);
+    if (!r.ok) return sendJson(res, r, apiErrorStatus(r));
+    sendJson(res, r);
+  } catch (e) {
+    const r = { ok: false, error: e.code || 'request_failed', message: e.message };
+    sendJson(res, r, apiErrorStatus(r));
+  }
+});
+
+app.get('/user_profile/topics', async (req, res) => {
+  const { user_id, last_id, limit } = req.query;
+  if (!user_id) return sendJson(res, { error: 'user_id required' }, 400);
+  try {
+    const r = await tracker.fetchPublicTopics(user_id, last_id || null, parseInt(limit) || 20);
+    if (!r.ok) return sendJson(res, r, apiErrorStatus(r));
+    sendJson(res, r);
+  } catch (e) {
+    const r = { ok: false, error: e.code || 'request_failed', message: e.message };
+    sendJson(res, r, apiErrorStatus(r));
+  }
+});
+
 app.post('/users/favorite', (req, res) => {
   const { user_id, is_favorite, name, avatar_url } = req.body;
   if (!user_id) {

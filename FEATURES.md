@@ -13,7 +13,7 @@
 | 5 | **Personal Feed** | Topics from people you follow/fave plus personal feed snapshots | `Feed` page (personal); `GET /topics?feed_type=personal` | WS `feed.personal.get` → `topics` (`feed_type = 'personal'`) |
 | 6 | **My Topics** | Your own topics, with paging and refresh | `Feed` page (my topics); `GET /topics?feed_type=my` | WS `feed.get_user_cards` → `topics` (`feed_type = 'my'`) |
 | 7 | **Users directory** | Searchable list of all discovered users with profile counts | `Users` page; `GET /users` | `users` table (upserted from feeds, faves, visitors, chats) |
-| 8 | **User profile detail** | Shows user info, last seen, and their topics; can fetch more topics from Wakie | `/users/:userId`; `GET /user_detail`; `POST /load_user_topics` | WS `feed.get_user_cards` (per user) → `topics` |
+| 8 | **User public profile detail** | Shows cached/live public profile info, stats, custom info, clubs, faves/faved-by lists, and topics with privacy gating (private accounts + `show` allow-list); can fetch allowed sections on demand | `/users/:userId`; `GET /user_profile`, `/user_profile/clubs`, `/user_profile/faves`, `/user_profile/topics`; `GET /user_detail` | WS `user.get_profile` (`{id}`) → `user_profiles`; `club.get_user_profile_clubs_list`; `faves.get_faves_list` / `faves.get_faved_list`; `feed.get_user_cards` → `topics` |
 | 9 | **Own Profile** | Shows basic info, Wakie stats (topics, likes, comments, faves, faved), custom info blocks, visit count | `Profile & Visitors` page; `GET /profile` | WS `user.get_own_profile` + `auth.login` → `self_profile` |
 | 10 | **Visitors** | Who visited your profile; identified vs locked (avatar-only) visitors, visits count, search, refresh | `Visitors` page; `GET /visitors`; `POST /load_visitors` | WS `visitor.get_list_v2` + `visitor.counter.updated` → `visitors` |
 | 11 | **Chats** | Chat list, search, chat detail with messages and paging | `Chats` page, `/chats/:chatId`; `GET /chats`, `/chat_messages`; `POST /load_chats`, `/load_messages` | WS `chat.get_list`, `chat.message.get_list` → `chats`, `messages` |
@@ -21,7 +21,7 @@
 | 13 | **Likes & Participants** | Topic/comment like lists and reaction counts, topic participants | `GET /topic_likes`, `/topic_participants`; `POST /load_likes` | WS `like.get_reactions`, `like.updated`, `topic.participants.updated` → `topic_likes`, `like_users`, `topic_participants` |
 | 14 | **Multi-account & connection** | Add/delete accounts, switch active account, connect/disconnect WS, shows online/offline mode | `Accounts` page, header Connect/Disconnect; `POST /connect`, `/disconnect`, `/active_account`, `/accounts/add`, `/accounts/delete` | `app_accounts`, `settings` |
 | 15 | **Live WebSocket tracker** | Auto-login, response acking, bulk ack, background polling (feed/personal/my topics/chats), real-time push handling | Backend `WakieTracker` | `back/src/tracker.js` |
-| 16 | **Date-wise storage & sync state** | Stores `fetched_date`/`fetched_at`, keeps historical snapshots, supports incremental loading | Backend DB | `topics`, `messages`, `faves`, `sync_state` |
+| 16 | **Date-wise storage & sync state** | Stores `fetched_date`/`fetched_at`, keeps historical snapshots, supports incremental loading | Backend DB | `topics`, `messages`, `faves`, `user_profiles`, `sync_state` |
 
 ## Addon Features (local / convenience)
 
@@ -54,3 +54,14 @@
 | `GET` | `/faves?direction=received\|sent&search=...` | Return stored faves + counts (`my_faves`, `faved_me`) |
 | `POST` | `/load_faves` | Ask the live WS to re-fetch both fave lists |
 | — | `GET /status` | Now includes `my_faves_count` and `faved_me_count` |
+
+## Backend endpoints added for Public User Profiles
+
+See `USER_PROFILES.md` for discovered WS actions, privacy rules (`show` allow-list + `is_private`), and field/section behavior.
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| `GET` | `/user_profile?user_id=...&live=1\|0` | Cached/live target profile + derived capabilities (`can_view_topics`, `can_view_clubs`, `can_view_faves`, `is_private`, `show`) |
+| `GET` | `/user_profile/clubs?user_id=...` | Target's profile clubs (`club.get_user_profile_clubs_list`) |
+| `GET` | `/user_profile/faves?user_id=...&direction=received\|sent&last_id=...&limit=50` | One page of who faved the target (`received`) or whom the target faved (`sent`) |
+| `GET` | `/user_profile/topics?user_id=...&last_id=...&limit=20` | One page of target's topics (`feed.get_user_cards`), stored to `topics` |

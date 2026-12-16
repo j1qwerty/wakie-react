@@ -210,6 +210,28 @@ class WakieDB {
     `);
 
     this.db.run(`
+      CREATE TABLE IF NOT EXISTS user_profiles (
+        account_token TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        name TEXT,
+        avatar_url TEXT,
+        about TEXT,
+        age TEXT,
+        gender TEXT,
+        country TEXT,
+        birthday TEXT,
+        status TEXT,
+        is_private INTEGER DEFAULT 0,
+        show_list TEXT,
+        stats TEXT,
+        profile_json TEXT,
+        fetched_at TEXT,
+        fetched_date TEXT,
+        PRIMARY KEY (account_token, user_id)
+      )
+    `);
+
+    this.db.run(`
       CREATE TABLE IF NOT EXISTS faves (
         account_token TEXT NOT NULL,
         direction TEXT NOT NULL,
@@ -407,9 +429,8 @@ class WakieDB {
     const inFavesFlag = (options.inFaves === true || options.inFaves === 'yes') ? 1 : 0;
 
     if (existing) {
-      const nextFav = (options.syncFave && !existing.favorite_manual && inFavesFlag)
-        ? 1
-        : (existing.is_favorite ? 1 : 0);
+      // Favorites (★) are a manual addon — never auto-set from Wakie fave data.
+      const nextFav = existing.is_favorite ? 1 : 0;
       this._run(`
         UPDATE users SET name = ?, age = ?, country = ?, avatar_url = ?, last_seen = ?, topics_found = ?, is_favorite = ?
         WHERE user_id = ? AND account_token = ?
@@ -418,8 +439,8 @@ class WakieDB {
     } else {
       this._run(`
         INSERT INTO users(user_id, account_token, name, age, country, avatar_url, topics_found, is_favorite, favorite_manual, first_seen, last_seen)
-        VALUES(?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
-      `, [userId, accountToken, name, age, country, avatarUrl, actualTopicCount, inFavesFlag, now, now]);
+        VALUES(?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)
+      `, [userId, accountToken, name, age, country, avatarUrl, actualTopicCount, now, now]);
       return actualTopicCount;
     }
   }
@@ -1037,6 +1058,81 @@ class WakieDB {
     });
   }
 
+  // ==================== PUBLIC USER PROFILES (on-demand) ====================
+  // Full public profile captured from WS `user.get_profile` ({ id: userId }).
+  // Respects the target user's privacy: `show` allow-list + `is_private`.
+
+  upsertUserProfile(accountToken, profile) {
+    if (!accountToken || !profile || !profile.id) return null;
+    const now = new Date().toISOString();
+    const avatarUrl = String(profile.avatar || '').replace('{size}', '304');
+    const country = (profile.country && typeof profile.country === 'object')
+      ? (profile.country.title || '')
+      : (profile.country || '');
+    const show = Array.isArray(profile.show) ? profile.show : [];
+    const stats = profile.stats && typeof profile.stats === 'object' ? profile.stats : {};
+    const isPrivate = profile.is_private ? 1 : 0;
+    const age = profile.age === null || profile.age === undefined ? '' : String(profile.age);
+
+    this.db.run(`
+      INSERT INTO user_profiles (
+        account_token, user_id, name, avatar_url, about, age, gender, country, birthday, status,
+        is_private, show_list, stats, profile_json, fetched_at, fetched_date
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(account_token, user_id) DO UPDATE SET
+        name = COALESCE(NULLIF(excluded.name, ''), user_profiles.name),
+        avatar_url = COALESCE(NULLIF(excluded.avatar_url, ''), user_profiles.avatar_url),
+        about = excluded.about,
+        age = excluded.age,
+        gender = COALESCE(NULLIF(excluded.gender, ''), user_profiles.gender),
+        country = COALESCE(NULLIF(excluded.country, ''), user_profiles.country),
+        birthday = excluded.birthday,
+        status = excluded.status,
+        is_private = excluded.is_private,
+        show_list = excluded.show_list,
+        stats = excluded.stats,
+        profile_json = excluded.profile_json,
+        fetched_at = excluded.fetched_at,
+        fetched_date = excluded.fetched_date
+    `, [
+      accountToken, profile.id, profile.name || 'Unknown', avatarUrl, profile.about || '',
+      age, profile.gender || '', country, profile.birthday || '', profile.status || '',
+      isPrivate, JSON.stringify(show), JSON.stringify(stats), JSON.stringify(profile), now, now.slice(0, 10)
+    ]);
+
+    // Enrich the global users row without touching is_favorite / favorite_manual.
+    this.db.run(`
+      INSERT INTO users(user_id, account_token, name, age, country, avatar_url, topics_found, is_favorite, favorite_manual, first_seen, last_seen)
+      VALUES(?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?)
+      ON CONFLICT(user_id, account_token) DO UPDATE SET
+        name = COALESCE(NULLIF(excluded.name, ''), users.name),
+        age = COALESCE(NULLIF(excluded.age, ''), users.age),
+        country = COALESCE(NULLIF(excluded.country, ''), users.country),
+        avatar_url = COALESCE(NULLIF(excluded.avatar_url, ''), users.avatar_url),
+        last_seen = excluded.last_seen
+    `, [
+      profile.id, accountToken, profile.name || 'Unknown', age || 'N/A', country || 'Unknown',
+      avatarUrl, now, now
+    ]);
+
+    this._save();
+    return true;
+  }
+
+  getUserProfile(accountToken, userId) {
+    if (!accountToken || !userId) return null;
+    const row = this._queryOne('SELECT * FROM user_profiles WHERE account_token = ? AND user_id = ?', [accountToken, userId]);
+    if (!row) return null;
+    const parse = (s, fallback) => { try { return s ? JSON.parse(s) : fallback; } catch (e) { return fallback; } };
+    return {
+      ...row,
+      is_private: Boolean(row.is_private),
+      show_list: parse(row.show_list, []),
+      stats: parse(row.stats, {}),
+      profile: parse(row.profile_json, null),
+    };
+  }
+
   // ==================== FAVES (CORE) ====================
   // direction 'sent'     = faves.get_faves_list  = people I faved (my faves)
   // direction 'received' = faves.get_faved_list  = people who faved me (faved me)
@@ -1220,6 +1316,7 @@ class WakieDB {
     this._run('DELETE FROM chats WHERE account_token = ?', [accountToken]);
     this._run('DELETE FROM messages WHERE account_token = ?', [accountToken]);
     this._run('DELETE FROM faves WHERE account_token = ?', [accountToken]);
+    this._run('DELETE FROM user_profiles WHERE account_token = ?', [accountToken]);
     this._run('DELETE FROM app_accounts WHERE token = ?', [accountToken]);
   }
 

@@ -90,6 +90,12 @@ export const topicsApi = {
 export const usersApi = {
   get: (search = null) => api.get('/users', search ? { search } : {}),
   getById: (userId) => api.get('/user_detail', { user_id: userId }),
+  getProfile: (userId, live = true) => api.get('/user_profile', { user_id: userId, live: live ? '1' : '0' }),
+  getProfileClubs: (userId) => api.get('/user_profile/clubs', { user_id: userId }),
+  getProfileFaves: (userId, direction = 'received', lastId = null, limit = 50) =>
+    api.get('/user_profile/faves', { user_id: userId, direction, last_id: lastId, limit }),
+  getProfileTopics: (userId, lastId = null, limit = 20) =>
+    api.get('/user_profile/topics', { user_id: userId, last_id: lastId, limit }),
   loadTopics: (userId, lastId = null, limit = 20) =>
     api.post('/load_user_topics', { user_id: userId, last_id: lastId, limit }),
   setFavorite: (userId, isFavorite, meta = {}) =>

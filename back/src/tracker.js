@@ -25,6 +25,7 @@ class WakieTracker {
     this.userStats = {};
     this.profileVisitorCount = 0;
     this.favesSync = {};
+    this.pendingApiRequests = new Map();
 
     this.db = new WakieDB();
     this.activeAccountToken = null;
@@ -95,8 +96,20 @@ class WakieTracker {
     this.userStats = {};
     this.profileVisitorCount = 0;
     this.favesSync = {};
+    this._rejectPendingApiRequests('account_changed');
 
     this._loadDbIntoMemory();
+  }
+
+  _rejectPendingApiRequests(reason = 'disconnected') {
+    if (!this.pendingApiRequests) return;
+    for (const [, p] of this.pendingApiRequests) {
+      clearTimeout(p.timer);
+      const err = new Error(`Request cancelled: ${reason}`);
+      err.code = reason;
+      try { p.reject(err); } catch (e) {}
+    }
+    this.pendingApiRequests.clear();
   }
 
   getActiveAccount() {
@@ -130,6 +143,15 @@ class WakieTracker {
       const msgType = data.type || '';
       const action = data.action || '';
       const reqId = data.request_id || '';
+
+      // Resolve on-demand API requests initiated via apiRequest()
+      if (reqId.startsWith('api.') && this.pendingApiRequests && this.pendingApiRequests.has(reqId)) {
+        const pending = this.pendingApiRequests.get(reqId);
+        clearTimeout(pending.timer);
+        this.pendingApiRequests.delete(reqId);
+        pending.resolve(data);
+        return;
+      }
 
       if (msgType === 'bulk' || msgType === 'bulk_request') {
         this._handleBulk(data, reqId);
@@ -474,6 +496,7 @@ class WakieTracker {
 
         this.ws.on('close', (code, reason) => {
           this.isConnected = false;
+          this._rejectPendingApiRequests('ws_closed');
           this.logTraffic("System", { status: "Disconnected", code: code, msg: reason.toString() });
         });
 
@@ -509,6 +532,7 @@ class WakieTracker {
       this.ws = null;
     }
     this.isConnected = false;
+    this._rejectPendingApiRequests('disconnected');
   }
 
   startBackgroundPolling() {
@@ -553,6 +577,156 @@ class WakieTracker {
 
   fetchUserTopics(userId, lastId = null, limit = 20) {
     feedModule.fetchUserTopics(this, this.ws, userId, lastId, limit);
+  }
+
+  // ==================== On-demand public profile API ====================
+  // Used by server endpoints to fetch another user's public profile sections
+  // over the live WS and resolve directly via request_id (`api.*`).
+
+  apiRequest(action, content, timeoutMs = 15000) {
+    return new Promise((resolve, reject) => {
+      if (!this.isConnected || !this.ws || this.ws.readyState !== 1) {
+        const err = new Error('WebSocket not connected');
+        err.code = 'offline';
+        reject(err);
+        return;
+      }
+      const request_id = `api.${action}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const timer = setTimeout(() => {
+        this.pendingApiRequests.delete(request_id);
+        const err = new Error(`Request timeout: ${action}`);
+        err.code = 'timeout';
+        reject(err);
+      }, timeoutMs);
+      this.pendingApiRequests.set(request_id, { resolve, reject, timer, action });
+      const payload = { action, content: content || {}, request_id, type: 'request' };
+      try {
+        this.ws.send(JSON.stringify(payload));
+        this.logTraffic('Sent', payload);
+      } catch (e) {
+        clearTimeout(timer);
+        this.pendingApiRequests.delete(request_id);
+        reject(e);
+      }
+    });
+  }
+
+  _apiError(res, fallback = 'request_failed') {
+    const code = res?.content?.error || res?.error || fallback;
+    const message = res?.content?.message || res?.message || code;
+    return { ok: false, error: code, message };
+  }
+
+  async fetchPublicProfile(userId) {
+    if (!userId) return { ok: false, error: 'user_id_required' };
+    const res = await this.apiRequest('user.get_profile', { id: userId });
+    if (res && res.ok === false) return this._apiError(res);
+    const profile = res && res.content && typeof res.content === 'object' ? res.content : null;
+    if (!profile || !profile.id) return { ok: false, error: 'empty_profile' };
+    this.db.upsertUserProfile(this.getActiveAccount(), profile);
+    return { ok: true, profile };
+  }
+
+  async getUserProfileForApi(userId, fetchLive = true) {
+    const accountToken = this.getActiveAccount();
+    const cached = this.db.getUserProfile(accountToken, userId);
+    if (!fetchLive || !this.isConnected || !this.ws) {
+      return { profile: cached, source: cached ? 'cache' : 'none' };
+    }
+    try {
+      const live = await this.fetchPublicProfile(userId);
+      if (live.ok) {
+        return { profile: this.db.getUserProfile(accountToken, userId), source: 'live' };
+      }
+      return { profile: cached, source: cached ? 'cache' : 'none', live_error: live };
+    } catch (e) {
+      return {
+        profile: cached,
+        source: cached ? 'cache' : 'none',
+        live_error: { ok: false, error: e.code || 'request_failed', message: e.message },
+      };
+    }
+  }
+
+  async fetchPublicClubs(userId) {
+    if (!userId) return { ok: false, error: 'user_id_required' };
+    const res = await this.apiRequest('club.get_user_profile_clubs_list', { user_id: userId });
+    if (res && res.ok === false) return this._apiError(res);
+    const clubs = Array.isArray(res.content) ? res.content : [];
+    return { ok: true, clubs };
+  }
+
+  _normalizePublicFave(item, direction) {
+    const user = (item && typeof item.user === 'object' && item.user) ? item.user : (item || {});
+    let avatarUrl = '';
+    if (typeof user.avatar === 'string') avatarUrl = user.avatar.replace('{size}', '304');
+    else if (user.avatar && typeof user.avatar === 'object') avatarUrl = String(user.avatar.url || '').replace('{size}', '304');
+    const country = (user.country && typeof user.country === 'object')
+      ? (user.country.title || user.country.a2 || '')
+      : (user.country || '');
+    return {
+      direction,
+      fave_id: item?.id || null,
+      user_id: user.id || '',
+      name: user.name || 'Unknown',
+      avatar_url: avatarUrl,
+      gender: user.gender || '',
+      age: user.age === null || user.age === undefined ? '' : String(user.age),
+      country,
+      status: user.status || '',
+      timezone: user.timezone || '',
+      languages: Array.isArray(user.user_languages) ? user.user_languages : [],
+      rating_value: Number(user.rating?.value || 0),
+      rating_count: Number(user.rating?.count || 0),
+      in_faves: user.in_faves === 'yes' ? 'yes' : 'no',
+      fave_created_at: item?.created || null,
+      confirmed_at: item?.confirmed || null,
+    };
+  }
+
+  async fetchPublicFaves(userId, direction = 'received', lastId = null, limit = 50) {
+    if (!userId) return { ok: false, error: 'user_id_required' };
+    const dir = direction === 'sent' ? 'sent' : 'received';
+    const action = dir === 'sent' ? 'faves.get_faves_list' : 'faves.get_faved_list';
+    const lim = Math.max(1, Math.min(Number(limit) || 50, 50));
+    const content = { user_id: userId, direction: 'desc', limit: lim };
+    if (lastId) content.last_id = lastId;
+    const res = await this.apiRequest(action, content);
+    if (res && res.ok === false) return this._apiError(res);
+    const items = Array.isArray(res.content)
+      ? res.content
+      : (Array.isArray(res.content?.items) ? res.content.items : []);
+    const faves = items.map(it => this._normalizePublicFave(it, dir));
+    const last = items[items.length - 1];
+    const nextCursor = last?.id || null;
+    const hasMore = items.length === lim && !!nextCursor && nextCursor !== lastId;
+    return { ok: true, direction: dir, faves, nextCursor, hasMore, count: faves.length };
+  }
+
+  async fetchPublicTopics(userId, lastId = null, limit = 20) {
+    if (!userId) return { ok: false, error: 'user_id_required' };
+    const lim = Math.max(1, Math.min(Number(limit) || 20, 50));
+    const content = { user_id: userId, direction: 'desc', limit: lim };
+    if (lastId) content.last_id = lastId;
+    const res = await this.apiRequest('feed.get_user_cards', content);
+    if (res && res.ok === false) return this._apiError(res);
+    const items = Array.isArray(res.content)
+      ? res.content
+      : (Array.isArray(res.content?.items) ? res.content.items : []);
+    const topics = [];
+    for (const item of items) {
+      if (!item || typeof item !== 'object') continue;
+      const topic = item.content && typeof item.content === 'object' ? item.content : item;
+      const parsed = feedModule.parseSingleTopic(this, topic, 'live');
+      if (parsed) {
+        this.liveFeed[parsed.topic_id] = parsed;
+        topics.push(parsed);
+      }
+    }
+    const last = items[items.length - 1];
+    const nextCursor = last?.id || last?.content?.id || topics[topics.length - 1]?.topic_id || null;
+    const hasMore = items.length === lim && !!nextCursor && nextCursor !== lastId;
+    return { ok: true, topics, nextCursor, hasMore, count: topics.length };
   }
 
   // Fetches BOTH fave directions:
