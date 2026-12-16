@@ -19,94 +19,121 @@ export function ChatDetailPage() {
 
   const messagesEndRef = useRef(null);
   const scrollContainerRef = useRef(null);
-  const [isFirstLoad, setIsFirstLoad] = useState(true);
+  const initialFetchedChatRef = useRef(null);
 
   const fetchChatData = useCallback(async (append = false, offset = 0) => {
     if (!chatId) return;
-    
-    if (append) setLoadingMore(true);
-    else setLoading(true);
+
+    if (append && offset > 0) setLoadingMore(true);
 
     try {
-      // Remember scroll position from bottom before adding new messages at top
+      // Remember scroll position from bottom before prepending older messages
       let scrollFromBottom = 0;
-      if (append && scrollContainerRef.current) {
+      const shouldPreserveScroll = append && offset > 0 && scrollContainerRef.current;
+      if (shouldPreserveScroll) {
         const container = scrollContainerRef.current;
         scrollFromBottom = container.scrollHeight - container.scrollTop;
       }
 
-      const [msgData, chatsData] = await Promise.all([
+      const [msgData, chatsData, profileData] = await Promise.all([
         chatsApi.getMessages(chatId, { limit: pageSize, offset }),
-        chatsApi.get({ limit: 100 }),
+        chatsApi.get({ limit: 200 }),
+        profileApi.get().catch(() => null),
       ]);
 
       const msgs = msgData.messages || [];
-      const isInitialFetch = !append;
 
       if (append) {
         setMessages(prev => {
           const existingIds = new Set(prev.map(m => m.message_id));
           const unique = msgs.filter(m => !existingIds.has(m.message_id));
-          return [...unique, ...prev].sort((a, b) => new Date(a.created_ts) - new Date(b.created_ts));
+          if (unique.length === 0 && offset === 0) return prev;
+          return [...unique, ...prev].sort(
+            (a, b) => (Number(a.created_ts) || 0) - (Number(b.created_ts) || 0)
+          );
         });
       } else {
-        setMessages(msgs.sort((a, b) => new Date(a.created_ts) - new Date(b.created_ts)));
-
-        // If connected natively trigger a live websocket fetch and poll back in 2s
-        if (connected) {
-          chatsApi.loadMessages(chatId, null, pageSize)
-            .catch(err => console.error('Failed triggering loadMessages', err));
-            // Let the background polling loop catch it or prompt the user directly.
-        }
+        setMessages(
+          [...msgs].sort((a, b) => (Number(a.created_ts) || 0) - (Number(b.created_ts) || 0))
+        );
       }
-      
-      setHasMore(msgData.has_more || false);
+
+      if (offset > 0 || !append) {
+        setHasMore(msgData.has_more || false);
+      }
 
       const foundChat = (chatsData.chats || []).find(c => c.chat_id === chatId);
       setChat(foundChat);
 
-      if (foundChat?.other_user_id) {
+      const profileSelfId = profileData?.profile?.user_id || profileData?.user_id || null;
+      if (profileSelfId) {
+        setSelfUserId(profileSelfId);
+      } else if (foundChat?.other_user_id) {
         const selfMsg = msgs.find(m => m.sender_id && m.sender_id !== foundChat.other_user_id);
         if (selfMsg) setSelfUserId(selfMsg.sender_id);
       }
 
-      // Restore scroll position
-      if (append && scrollContainerRef.current) {
+      // Restore scroll position when loading older messages, or scroll to bottom on first load
+      if (shouldPreserveScroll) {
         requestAnimationFrame(() => {
           const container = scrollContainerRef.current;
-          container.scrollTop = container.scrollHeight - scrollFromBottom;
+          if (container) {
+            container.scrollTop = container.scrollHeight - scrollFromBottom;
+          }
         });
-      } else if (isInitialFetch) {
+      } else if (!append) {
         requestAnimationFrame(() => {
           messagesEndRef.current?.scrollIntoView({ behavior: 'auto' });
-          setIsFirstLoad(false);
         });
       }
     } catch (err) {
       console.error('Failed to fetch chat:', err);
     } finally {
-      if (!append) setLoading(false);
+      setLoading(false);
       setLoadingMore(false);
     }
   }, [chatId]);
 
+  // Initial load + one-time WS message sync per chatId (or upon reconnect)
   useEffect(() => {
-    // Only refresh bottom items on background poll
+    let cancelled = false;
+    setLoading(true);
     fetchChatData(false, 0);
-  }, [fetchChatData, refreshKey]);
+
+    if (connected && initialFetchedChatRef.current !== chatId) {
+      initialFetchedChatRef.current = chatId;
+      chatsApi.loadMessages(chatId, null, pageSize)
+        .then(() => new Promise(resolve => setTimeout(resolve, 1800)))
+        .then(() => {
+          if (!cancelled) return fetchChatData(true, 0);
+        })
+        .catch(err => console.error('Failed triggering loadMessages:', err));
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [chatId, connected, fetchChatData]);
+
+  // Periodic background DB merge without overwriting scrolled-up history or spamming WS
+  useEffect(() => {
+    if (refreshKey > 0) {
+      fetchChatData(true, 0);
+    }
+  }, [refreshKey, fetchChatData]);
 
   const handleLoadMoreDB = () => {
     fetchChatData(true, messages.length);
   };
 
   const handleFetchOlderServer = async () => {
-    if (!connected || messages.length === 0) return;
+    if (!connected || loadingMore) return;
     setLoadingMore(true);
     try {
       const oldestMsg = messages[0];
-      await chatsApi.loadMessages(chatId, oldestMsg.message_id, pageSize);
-      // Wait slightly then refresh from DB
-      setTimeout(() => fetchChatData(true, messages.length), 2000);
+      await chatsApi.loadMessages(chatId, oldestMsg?.message_id || null, pageSize);
+      await new Promise(resolve => setTimeout(resolve, 1800));
+      await fetchChatData(true, oldestMsg ? messages.length : 0);
     } catch (err) {
       console.error('Failed to fetch older chat messages:', err);
     } finally {
@@ -154,7 +181,7 @@ export function ChatDetailPage() {
         ref={scrollContainerRef} 
         className="h-[500px] overflow-y-auto flex flex-col p-4 bg-gray-50 rounded-lg shadow"
       >
-        <div className="flex justify-center gap-2 mb-4">
+        <div className="sticky top-0 z-10 flex justify-center gap-2 mb-4 py-1 bg-gray-50/95 backdrop-blur-sm">
           {hasMore && (
             <Button variant="outline" size="sm" onClick={handleLoadMoreDB} loading={loadingMore}>
               Load Older from DB
@@ -162,7 +189,7 @@ export function ChatDetailPage() {
           )}
           {connected && (
             <Button variant="primary" size="sm" onClick={handleFetchOlderServer} loading={loadingMore}>
-              Fetch Older from Server
+              {messages.length > 0 ? 'Fetch Older from Server' : 'Fetch Messages from Server'}
             </Button>
           )}
         </div>
@@ -182,6 +209,8 @@ export function ChatDetailPage() {
                   message={msg}
                   isOwn={isOwn}
                   showAvatar={showAvatar}
+                  avatarUrl={chat?.avatar_url}
+                  otherName={chat?.other_name}
                 />
               );
             })}

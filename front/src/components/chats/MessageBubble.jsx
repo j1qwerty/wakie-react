@@ -1,7 +1,7 @@
 import React from 'react';
 import { Avatar } from '../ui';
 
-export function MessageBubble({ message, isOwn, showAvatar = true }) {
+export function MessageBubble({ message, isOwn, showAvatar = true, avatarUrl = '', otherName = 'User' }) {
   const formatTime = (dateStr) => {
     if (!dateStr) return '';
     return new Date(dateStr).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -10,7 +10,7 @@ export function MessageBubble({ message, isOwn, showAvatar = true }) {
   return (
     <div className={`flex gap-3 ${isOwn ? 'flex-row-reverse' : ''}`}>
       {showAvatar && !isOwn && (
-        <Avatar name="User" size="sm" />
+        <Avatar src={avatarUrl} name={otherName || 'User'} size="sm" />
       )}
       {!showAvatar && !isOwn && <div className="w-8" />}
       

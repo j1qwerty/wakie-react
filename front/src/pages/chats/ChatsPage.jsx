@@ -54,17 +54,30 @@ export function ChatsPage() {
     fetchChats(true, chats.length);
   };
 
+  const [refreshing, setRefreshing] = useState(false);
+
+  const handleRefreshChats = async () => {
+    if (!connected || refreshing) return;
+    setRefreshing(true);
+    try {
+      await chatsApi.fetch(null, null, pageSize);
+      await new Promise(resolve => setTimeout(resolve, 1800));
+      await fetchChats(false, 0);
+    } catch (err) {
+      console.error('Failed to refresh chats:', err);
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
   const handleFetchOlder = async () => {
-    if (!connected) return;
+    if (!connected || loadingMore) return;
     setLoadingMore(true);
     try {
-      // Pass null for topicId to load a general chat list page
-      // Pass the oldest chat's updated_at or id if backend supported it,
-      // but Wakie API uses offset or last_id based on topics.
-      // We will just let the backend fetch the default page.
-      await chatsApi.fetch(null, chats[chats.length - 1]?.chat_id, pageSize);
-      // Wait slightly then refresh from DB
-      setTimeout(() => fetchChats(false, 0), 2000);
+      const oldestChat = chats[chats.length - 1];
+      await chatsApi.fetch(null, oldestChat?.chat_id || null, pageSize);
+      await new Promise(resolve => setTimeout(resolve, 1800));
+      await fetchChats(Boolean(oldestChat), oldestChat ? chats.length : 0);
     } catch (err) {
       console.error('Failed to fetch older chats:', err);
     } finally {
@@ -74,9 +87,29 @@ export function ChatsPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h2 className="text-xl font-bold text-gray-800">Chats</h2>
-        <span className="text-sm text-gray-500">{total} chats</span>
+      <div className="flex flex-wrap items-center justify-between gap-2 sticky top-0 z-10 bg-gray-50/95 backdrop-blur-sm py-2">
+        <div className="flex items-center gap-3">
+          <h2 className="text-xl font-bold text-gray-800">Chats</h2>
+          <span className="text-sm text-gray-500">{total} chats</span>
+        </div>
+        {connected && (
+          <div className="flex items-center gap-2">
+            <button
+              onClick={handleRefreshChats}
+              disabled={refreshing}
+              className="px-3 py-1.5 text-sm font-medium rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50"
+            >
+              {refreshing ? 'Refreshing...' : 'Refresh from Server'}
+            </button>
+            <button
+              onClick={handleFetchOlder}
+              disabled={loadingMore}
+              className="px-3 py-1.5 text-sm font-medium rounded-lg bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+            >
+              {loadingMore ? 'Fetching...' : 'Fetch Older'}
+            </button>
+          </div>
+        )}
       </div>
 
       {loading && chats.length === 0 ? (

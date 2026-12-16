@@ -8,12 +8,13 @@ function fetchChats(tracker, ws, lastId = null, topicId = null, limit = 50) {
       limit: limit,
       direction: "desc"
     },
-    // Use the exact format the server expects: chat.get_list_xxx
-    request_id: `chat.get_list_${timestamp}`,
+    request_id: `chat_list_${timestamp}`,
     type: "request"
   };
 
-  // Note: chat.get_list doesn't use topic_id, it's for getting all chats
+  if (topicId) {
+    payload.content.topic_id = topicId;
+  }
   if (lastId) {
     payload.content.last_id = lastId;
   }
@@ -30,13 +31,11 @@ function fetchMessages(tracker, ws, chatId, lastId = null, limit = 50) {
   const payload = {
     action: "chat.message.get_list",
     content: {
-      // Server uses "id" not "chat_id"
       id: chatId,
       direction: "desc",
       limit: limit
     },
-    // Use the exact format the server expects: chat.message.get_list_xxx
-    request_id: `chat.message.get_list_${timestamp}`,
+    request_id: `chat_msg_${timestamp}`,
     type: "request"
   };
 
@@ -60,18 +59,24 @@ function handleChatResponse(tracker, data) {
 
     if (!chatData || typeof chatData !== 'object') continue;
 
-    // Check for message: has type field or has id + topic_id + text
-    // Note: Server responses don't include chat_id, messages have topic_id instead
-    const isMessage = chatData.type !== undefined ||
-      (chatData.id && chatData.topic_id && chatData.text !== undefined);
+    // Chat threads always carry thread metadata (recipients, last_message, updated, etc.)
+    // Note: Wakie chat objects also include `type: ""`, so check chat fields before message fields.
+    const isChat = Boolean(
+      chatData.recipients ||
+      chatData.last_message !== undefined ||
+      chatData.updated ||
+      chatData.is_pending !== undefined
+    );
 
-    // Check for chat: has recipients or updated or last_message
-    const isChat = chatData.recipients || chatData.updated || chatData.last_message;
+    const isMessage = !isChat && Boolean(
+      (chatData.id || chatData.message_id) &&
+      (chatData.chat_id || chatData.topic_id || chatData.topic || chatData.text !== undefined)
+    );
 
-    if (isMessage) {
-      handleMessage(tracker, chatData);
-    } else if (isChat) {
+    if (isChat) {
       handleChat(tracker, chatData);
+    } else if (isMessage) {
+      handleMessage(tracker, chatData);
     }
   }
 }
@@ -98,16 +103,36 @@ function handleMessage(tracker, msg) {
 
   const created = msg.created || new Date().toISOString();
   const createdTs = parseEpoch(created);
+  const text = msg.text ||
+    (Array.isArray(msg.attachments) && msg.attachments.length > 0 ? '[Attachment]' : '');
+
+  if (authorId && msg.author && typeof msg.author === 'object') {
+    let authorAvatar = msg.author.avatar || '';
+    if (typeof authorAvatar === 'object') authorAvatar = authorAvatar.url || '';
+    if (typeof authorAvatar === 'string') authorAvatar = authorAvatar.replace('{size}', '304');
+    if (authorAvatar) {
+      const age = msg.author.age || 'N/A';
+      const country = (msg.author.country && msg.author.country.title) || 'Unknown';
+      tracker.db.upsertUser(accountToken, authorId, msg.author.name || 'Unknown', age, country, authorAvatar);
+    }
+  }
 
   tracker.db.upsertMessage(
     accountToken,
     messageId,
     chatId,
     authorId,
-    msg.text || '',
+    text,
     created,
     createdTs
   );
+}
+
+function unwrapRecipientUser(recipient) {
+  if (!recipient || typeof recipient !== 'object') return null;
+  if (recipient.author && typeof recipient.author === 'object') return recipient.author;
+  if (recipient.user && typeof recipient.user === 'object') return recipient.user;
+  return recipient;
 }
 
 function handleChat(tracker, chatData) {
@@ -119,20 +144,28 @@ function handleChat(tracker, chatData) {
 
   let lastMessage = '';
   if (chatData.last_message && typeof chatData.last_message === 'object') {
-    lastMessage = chatData.last_message.text || '';
+    lastMessage = chatData.last_message.text ||
+      (Array.isArray(chatData.last_message.attachments) && chatData.last_message.attachments.length > 0
+        ? '[Attachment]'
+        : '');
   } else if (typeof chatData.last_message === 'string') {
     lastMessage = chatData.last_message;
   }
 
-  let otherUser = chatData.other_user || chatData.user || chatData.other || {};
-  if (chatData.recipients && Array.isArray(chatData.recipients) && chatData.recipients.length > 0) {
-    if (chatData.recipients[0].author) {
-      otherUser = chatData.recipients[0].author;
-    } else if (chatData.recipients[0].user) {
-      otherUser = chatData.recipients[0].user;
+  const selfId = tracker.selfUserId || (tracker.getProfile && tracker.getProfile()?.user_id) || null;
+  let otherUser = chatData.other_user || chatData.user || chatData.other || null;
+
+  if (!otherUser && Array.isArray(chatData.recipients) && chatData.recipients.length > 0) {
+    const candidates = chatData.recipients.map(unwrapRecipientUser).filter(Boolean);
+    otherUser = candidates.find(u => !selfId || (u.id && u.id !== selfId)) || candidates[0] || {};
+  }
+
+  if (!otherUser && chatData.author && typeof chatData.author === 'object') {
+    if (!selfId || chatData.author.id !== selfId) {
+      otherUser = chatData.author;
     }
   }
-  if (typeof otherUser !== 'object') otherUser = {};
+  if (!otherUser || typeof otherUser !== 'object') otherUser = {};
 
   let avatar = otherUser.avatar || '';
   if (typeof avatar === 'object') {
