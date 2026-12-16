@@ -288,7 +288,11 @@ function extractTopicAttachments(topicContent, topic) {
       rawUrl = nested.url || nested.image_url || nested.image || nested.original || nested.large || nested.src || nested.preview || nested.thumbnail || '';
     }
     if (rawUrl && typeof rawUrl === 'string' && rawUrl.startsWith('http')) {
-      const resolved = rawUrl.replace('{size}', '660');
+      const resolved = rawUrl.includes('wizdom-attachments.s3.amazonaws.com')
+        ? rawUrl.replace('{size}', 'orig')
+        : rawUrl.includes('static.wak.ie/gifts')
+          ? rawUrl.replace('{size}', '304')
+          : rawUrl.replace('{size}', '660');
       if (!seen.has(resolved)) {
         seen.add(resolved);
         urls.push(resolved);

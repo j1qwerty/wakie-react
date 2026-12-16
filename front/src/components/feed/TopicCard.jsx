@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Avatar, Badge, PageLoader, Modal, ImageModal } from '../ui';
 import { useApp } from '../../context/AppContext';
-import { topicsApi } from '../../services/api';
+import { topicsApi, resolveWakieImageUrl } from '../../services/api';
 
 export function TopicCard({ topic, onClick }) {
   const { connected } = useApp();
@@ -14,7 +14,9 @@ export function TopicCard({ topic, onClick }) {
   const [loadingLikes, setLoadingLikes] = useState(false);
   const [previewImage, setPreviewImage] = useState(null);
 
-  const attachments = Array.isArray(topic.attachments) ? topic.attachments.filter(Boolean) : [];
+  const attachments = Array.isArray(topic.attachments)
+    ? topic.attachments.map(resolveWakieImageUrl).filter(Boolean)
+    : [];
 
   const feedTypeColors = {
     live: 'bg-blue-100 text-blue-800',

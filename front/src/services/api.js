@@ -49,8 +49,23 @@ export const api = {
   },
 };
 
+export function resolveWakieImageUrl(url) {
+  if (!url || typeof url !== 'string') return '';
+  if (url.includes('wizdom-attachments.s3.amazonaws.com')) {
+    return url
+      .replace('{size}', 'orig')
+      .replace(/\/(80|160|304|600|640|660)(\.[a-z0-9]+)(\?.*)?$/i, '/orig$2$3');
+  }
+  if (url.includes('static.wak.ie/gifts')) {
+    return url
+      .replace('{size}', '304')
+      .replace(/\/(660|orig|original)(\.[a-z0-9]+)(\?.*)?$/i, '/304$2$3');
+  }
+  return url.replace('{size}', '660');
+}
+
 export function getDownloadImageUrl(url, name = 'wakie_image') {
-  const params = new URLSearchParams({ url, name });
+  const params = new URLSearchParams({ url: resolveWakieImageUrl(url), name });
   return `${API_BASE}/download_image?${params.toString()}`;
 }
 

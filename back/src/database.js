@@ -146,6 +146,7 @@ class WakieDB {
         chat_id TEXT,
         sender_id TEXT,
         text TEXT,
+        attachments TEXT,
         created_at TEXT,
         created_ts INTEGER,
         fetched_date TEXT,
@@ -234,6 +235,10 @@ class WakieDB {
     };
 
     ensureColumns('topics', [
+      ['attachments', 'TEXT']
+    ]);
+
+    ensureColumns('messages', [
       ['attachments', 'TEXT']
     ]);
 
@@ -626,27 +631,49 @@ class WakieDB {
     return result ? result.count : 0;
   }
 
-  upsertMessage(accountToken, messageId, chatId, senderId, text, createdAt, createdTs) {
+  upsertMessage(accountToken, messageId, chatId, senderId, text, createdAt, createdTs, attachments = []) {
     if (!accountToken || !messageId) return;
     const now = new Date().toISOString();
     const day = now.slice(0, 10);
+    const attachmentsJson = JSON.stringify(Array.isArray(attachments) ? attachments : []);
 
     this._run(`
-      INSERT INTO messages(message_id, account_token, chat_id, sender_id, text, created_at, created_ts, fetched_date)
-      VALUES(?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO messages(message_id, account_token, chat_id, sender_id, text, attachments, created_at, created_ts, fetched_date)
+      VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(message_id, account_token) DO UPDATE SET
-        text = excluded.text
-    `, [messageId, accountToken, chatId, senderId, text, createdAt, createdTs, day]);
+        text = excluded.text,
+        attachments = CASE
+          WHEN excluded.attachments IS NOT NULL AND excluded.attachments != '[]' THEN excluded.attachments
+          ELSE messages.attachments
+        END
+    `, [messageId, accountToken, chatId, senderId, text, attachmentsJson, createdAt, createdTs, day]);
+  }
+
+  _parseMessageRow(row) {
+    if (!row) return row;
+    let attachments = [];
+    if (Array.isArray(row.attachments)) {
+      attachments = row.attachments;
+    } else if (typeof row.attachments === 'string' && row.attachments.trim()) {
+      try {
+        const parsed = JSON.parse(row.attachments);
+        if (Array.isArray(parsed)) attachments = parsed;
+      } catch (e) {
+        attachments = [];
+      }
+    }
+    return { ...row, attachments };
   }
 
   getMessages(accountToken, chatId, limit = 50, offset = 0) {
     if (!accountToken) return [];
-    return this._queryAll(`
+    const rows = this._queryAll(`
       SELECT * FROM messages 
       WHERE account_token = ? AND chat_id = ? 
       ORDER BY created_ts DESC 
       LIMIT ? OFFSET ?
     `, [accountToken, chatId, limit, offset]);
+    return rows.map(row => this._parseMessageRow(row));
   }
 
   getMessagesCount(accountToken, chatId) {

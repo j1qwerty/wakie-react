@@ -1,20 +1,24 @@
 import React, { useEffect, useState } from 'react';
-import { getDownloadImageUrl } from '../../services/api';
+import { getDownloadImageUrl, resolveWakieImageUrl } from '../../services/api';
 
 function toHighResUrl(url) {
-  if (!url || typeof url !== 'string') return '';
-  return url
-    .replace('{size}', '660')
-    .replace(/\/(80|304)(\.[a-z0-9]+)(\?.*)?$/i, '/660$2$3');
+  const resolved = resolveWakieImageUrl(url);
+  if (!resolved) return '';
+  if (resolved.includes('wizdom-attachments.s3.amazonaws.com') || resolved.includes('static.wak.ie/gifts')) {
+    return resolved;
+  }
+  return resolved.replace(/\/(80|304)(\.[a-z0-9]+)(\?.*)?$/i, '/660$2$3');
 }
 
 export function ImageModal({ isOpen, onClose, src, title = 'Image Preview', subtitle = '' }) {
   const [activeSrc, setActiveSrc] = useState('');
   const [downloading, setDownloading] = useState(false);
+  const [zoom, setZoom] = useState(1);
 
   useEffect(() => {
     if (isOpen && src) {
       setActiveSrc(toHighResUrl(src));
+      setZoom(1);
     }
   }, [isOpen, src]);
 
@@ -69,6 +73,36 @@ export function ImageModal({ isOpen, onClose, src, title = 'Image Preview', subt
             {subtitle && <p className="text-xs text-gray-400 truncate">{subtitle}</p>}
           </div>
           <div className="flex items-center gap-2 shrink-0">
+            <div className="inline-flex items-center rounded-lg bg-gray-800 border border-gray-700 overflow-hidden text-xs">
+              <button
+                type="button"
+                onClick={() => setZoom(z => Math.max(0.5, Number((z - 0.5).toFixed(2))))}
+                disabled={zoom <= 0.5}
+                className="px-2.5 py-1.5 text-gray-200 hover:bg-gray-700 disabled:opacity-40"
+                title="Zoom out"
+                aria-label="Zoom out"
+              >
+                -
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoom(1)}
+                className="px-2 py-1.5 text-gray-300 hover:bg-gray-700 border-x border-gray-700 min-w-[3.2rem] text-center"
+                title="Reset zoom"
+              >
+                {Math.round(zoom * 100)}%
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoom(z => Math.min(4, Number((z + 0.5).toFixed(2))))}
+                disabled={zoom >= 4}
+                className="px-2.5 py-1.5 text-gray-200 hover:bg-gray-700 disabled:opacity-40"
+                title="Zoom in"
+                aria-label="Zoom in"
+              >
+                +
+              </button>
+            </div>
             <button
               type="button"
               onClick={handleDownload}
@@ -93,14 +127,19 @@ export function ImageModal({ isOpen, onClose, src, title = 'Image Preview', subt
           </div>
         </div>
 
-        <div className="flex items-center justify-center bg-black/60 p-4 min-h-[280px] max-h-[80vh]">
+        <div className="flex items-center justify-center bg-black/60 p-4 min-h-[280px] max-h-[80vh] overflow-auto">
           <img
             src={displayUrl}
             alt={title}
+            onClick={() => setZoom(z => (z > 1 ? 1 : 2))}
             onError={() => {
               if (activeSrc !== src) setActiveSrc(src);
             }}
-            className="max-w-full max-h-[74vh] object-contain rounded-lg select-none"
+            style={zoom !== 1 ? { transform: `scale(${zoom})`, transformOrigin: 'center center' } : undefined}
+            title={zoom > 1 ? 'Click to reset zoom' : 'Click to zoom 2x'}
+            className={`max-w-full max-h-[74vh] object-contain rounded-lg select-none transition-transform duration-150 ${
+              zoom > 1 ? 'cursor-zoom-out' : 'cursor-zoom-in'
+            }`}
           />
         </div>
       </div>

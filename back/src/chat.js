@@ -81,6 +81,66 @@ function handleChatResponse(tracker, data) {
   }
 }
 
+function resolveAttachmentUrl(url) {
+  if (!url || typeof url !== 'string') return '';
+  if (url.includes('wizdom-attachments.s3.amazonaws.com')) {
+    return url
+      .replace('{size}', 'orig')
+      .replace(/\/(80|160|304|600|640|660)(\.[a-z0-9]+)(\?.*)?$/i, '/orig$2$3');
+  }
+  if (url.includes('static.wak.ie/gifts')) {
+    return url
+      .replace('{size}', '304')
+      .replace(/\/(660|orig|original)(\.[a-z0-9]+)(\?.*)?$/i, '/304$2$3');
+  }
+  return url.replace('{size}', '660');
+}
+
+function extractMessageAttachments(msg) {
+  const candidates = []
+    .concat(Array.isArray(msg.attachments) ? msg.attachments : [])
+    .concat(Array.isArray(msg.images) ? msg.images : []);
+
+  const items = [];
+  const seen = new Set();
+
+  for (const raw of candidates) {
+    if (!raw) continue;
+    let url = '';
+    let type = 'image';
+    let caption = '';
+    let width = null;
+    let height = null;
+
+    if (typeof raw === 'string') {
+      url = raw;
+    } else if (typeof raw === 'object') {
+      type = raw.content_type || raw.type || 'image';
+      const nested = raw.content && typeof raw.content === 'object' ? raw.content : raw;
+      url = nested.url || nested.image_url || nested.image || nested.original || nested.large || nested.src || nested.preview || nested.thumbnail || '';
+      caption = nested.caption || nested.title || '';
+      width = nested.width || null;
+      height = nested.height || null;
+    }
+
+    if (url && typeof url === 'string' && url.startsWith('http')) {
+      const resolvedUrl = resolveAttachmentUrl(url);
+      if (!seen.has(resolvedUrl)) {
+        seen.add(resolvedUrl);
+        items.push({
+          url: resolvedUrl,
+          type,
+          ...(caption ? { caption } : {}),
+          ...(width ? { width } : {}),
+          ...(height ? { height } : {})
+        });
+      }
+    }
+  }
+
+  return items;
+}
+
 function handleMessage(tracker, msg) {
   const accountToken = tracker.getActiveAccount();
   if (!accountToken) return;
@@ -103,8 +163,9 @@ function handleMessage(tracker, msg) {
 
   const created = msg.created || new Date().toISOString();
   const createdTs = parseEpoch(created);
+  const attachments = extractMessageAttachments(msg);
   const text = msg.text ||
-    (Array.isArray(msg.attachments) && msg.attachments.length > 0 ? '[Attachment]' : '');
+    (attachments.length > 0 ? '' : (Array.isArray(msg.attachments) && msg.attachments.length > 0 ? '[Attachment]' : ''));
 
   if (authorId && msg.author && typeof msg.author === 'object') {
     let authorAvatar = msg.author.avatar || '';
@@ -124,7 +185,8 @@ function handleMessage(tracker, msg) {
     authorId,
     text,
     created,
-    createdTs
+    createdTs,
+    attachments
   );
 }
 
@@ -144,10 +206,13 @@ function handleChat(tracker, chatData) {
 
   let lastMessage = '';
   if (chatData.last_message && typeof chatData.last_message === 'object') {
+    const lastAttachments = extractMessageAttachments(chatData.last_message);
     lastMessage = chatData.last_message.text ||
-      (Array.isArray(chatData.last_message.attachments) && chatData.last_message.attachments.length > 0
-        ? '[Attachment]'
-        : '');
+      (lastAttachments.length > 0
+        ? (lastAttachments[0].type === 'gift' ? `[Gift${lastAttachments[0].caption ? `: ${lastAttachments[0].caption}` : ''}]` : '[Image]')
+        : (Array.isArray(chatData.last_message.attachments) && chatData.last_message.attachments.length > 0
+          ? '[Attachment]'
+          : ''));
   } else if (typeof chatData.last_message === 'string') {
     lastMessage = chatData.last_message;
   }

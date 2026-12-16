@@ -45,10 +45,19 @@ export function ChatDetailPage() {
 
       if (append) {
         setMessages(prev => {
-          const existingIds = new Set(prev.map(m => m.message_id));
-          const unique = msgs.filter(m => !existingIds.has(m.message_id));
-          if (unique.length === 0 && offset === 0) return prev;
-          return [...unique, ...prev].sort(
+          const merged = new Map(prev.map(m => [m.message_id, m]));
+          let changed = false;
+          for (const msg of msgs) {
+            const existing = merged.get(msg.message_id);
+            const nextAttLen = Array.isArray(msg.attachments) ? msg.attachments.length : 0;
+            const prevAttLen = Array.isArray(existing?.attachments) ? existing.attachments.length : 0;
+            if (!existing || existing.text !== msg.text || nextAttLen !== prevAttLen) {
+              merged.set(msg.message_id, existing ? { ...existing, ...msg } : msg);
+              changed = true;
+            }
+          }
+          if (!changed && offset === 0) return prev;
+          return Array.from(merged.values()).sort(
             (a, b) => (Number(a.created_ts) || 0) - (Number(b.created_ts) || 0)
           );
         });
