@@ -1,6 +1,9 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { ImageModal } from './ImageModal';
 
-export function Avatar({ src, name, size = 'md', className = '' }) {
+export function Avatar({ src, name, size = 'md', className = '', previewable = true, subtitle = '' }) {
+  const [showPreview, setShowPreview] = useState(false);
+
   const sizes = {
     sm: 'w-8 h-8 text-xs',
     md: 'w-10 h-10 text-sm',
@@ -8,9 +11,9 @@ export function Avatar({ src, name, size = 'md', className = '' }) {
     xl: 'w-16 h-16 text-lg',
   };
 
-  const getInitials = (name) => {
-    if (!name) return '?';
-    return name
+  const getInitials = (label) => {
+    if (!label) return '?';
+    return label
       .split(' ')
       .map((n) => n[0])
       .join('')
@@ -18,8 +21,8 @@ export function Avatar({ src, name, size = 'md', className = '' }) {
       .slice(0, 2);
   };
 
-  const getColorFromName = (name) => {
-    if (!name) return 'bg-gray-500';
+  const getColorFromName = (label) => {
+    if (!label) return 'bg-gray-500';
     const colors = [
       'bg-red-500',
       'bg-orange-500',
@@ -31,17 +34,33 @@ export function Avatar({ src, name, size = 'md', className = '' }) {
       'bg-purple-500',
       'bg-pink-500',
     ];
-    const index = name.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0);
+    const index = label.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0);
     return colors[index % colors.length];
   };
 
   if (src) {
     return (
-      <img
-        src={src}
-        alt={name || 'Avatar'}
-        className={`${sizes[size]} rounded-full object-cover ${className}`}
-      />
+      <>
+        <img
+          src={src}
+          alt={name || 'Avatar'}
+          onClick={previewable ? (e) => {
+            e.stopPropagation();
+            setShowPreview(true);
+          } : undefined}
+          title={previewable ? 'Click to view full image & download' : undefined}
+          className={`${sizes[size]} rounded-full object-cover ${previewable ? 'cursor-zoom-in hover:ring-2 hover:ring-blue-400 transition-all' : ''} ${className}`}
+        />
+        {previewable && (
+          <ImageModal
+            isOpen={showPreview}
+            onClose={() => setShowPreview(false)}
+            src={src}
+            title={name || 'Avatar'}
+            subtitle={subtitle}
+          />
+        )}
+      </>
     );
   }
 

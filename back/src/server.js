@@ -42,6 +42,7 @@ app.get('/status', (req, res) => {
     connected: tracker.isConnected,
     active_token: tracker.getActiveAccount(),
     chats_count: tracker.getChatsCount(),
+    visitor_count: tracker.profileVisitorCount,
     timestamp: new Date().toISOString(),
     ...stats
   });
@@ -54,7 +55,8 @@ app.get('/topics', (req, res) => {
   const offsetVal = parseInt(offset) || 0;
 
   let topics;
-  let total;
+  const total = tracker.getTopicsCount(feed_type || null, user_id || null, search || null);
+  let hasMore;
 
   if (before_id) {
     topics = tracker.getTopicsBeforeApi(
@@ -64,7 +66,7 @@ app.get('/topics', (req, res) => {
       user_id || null,
       search || null
     );
-    total = topics.length;
+    hasMore = topics.length >= limitVal;
   } else {
     topics = tracker.getTopicsForApi(
       feed_type || null,
@@ -73,7 +75,7 @@ app.get('/topics', (req, res) => {
       user_id || null,
       search || null
     );
-    total = tracker.getTopicsCount(feed_type || null, user_id || null, search || null);
+    hasMore = offsetVal + topics.length < total;
   }
 
   sendJson(res, {
@@ -81,7 +83,7 @@ app.get('/topics', (req, res) => {
     total,
     offset: offsetVal,
     limit: limitVal,
-    has_more: offsetVal + topics.length < total
+    has_more: hasMore
   });
 });
 
@@ -155,12 +157,14 @@ app.get('/profile', (req, res) => {
 
   sendJson(res, {
     basic_info: profile ? {
+      user_id: profile.user_id,
       name: profile.name,
       avatar_url: profile.avatar_url,
       about: profile.about,
       age: profile.age,
       gender: profile.gender,
-      country: profile.country
+      country: profile.country,
+      last_updated: profile.last_updated
     } : null,
     important_stats: profile ? profile.stats : {},
     visitor_count: tracker.profileVisitorCount
@@ -170,7 +174,59 @@ app.get('/profile', (req, res) => {
 app.get('/visitors', (req, res) => {
   const { limit } = req.query;
   const visitors = tracker.getVisitors(parseInt(limit) || 100);
-  sendJson(res, { visitors });
+  sendJson(res, {
+    visitors,
+    total: visitors.length,
+    visitor_count: tracker.profileVisitorCount
+  });
+});
+
+app.post('/load_visitors', (req, res) => {
+  if (!tracker.isConnected || !tracker.ws) {
+    return sendJson(res, { error: 'WebSocket not connected. Please connect first.' }, 503);
+  }
+  const { limit, is_reset } = req.body || {};
+  tracker.fetchVisitors(limit || 50, Boolean(is_reset));
+  tracker.fetchOwnProfile();
+  sendJson(res, { result: 'visitors_load_requested' });
+});
+
+app.post('/load_user_topics', (req, res) => {
+  if (!tracker.isConnected || !tracker.ws) {
+    return sendJson(res, { error: 'WebSocket not connected. Please connect first.' }, 503);
+  }
+  const { user_id, last_id, limit } = req.body || {};
+  if (!user_id) {
+    return sendJson(res, { error: 'user_id required' }, 400);
+  }
+  tracker.fetchUserTopics(user_id, last_id || null, limit || 20);
+  sendJson(res, { result: 'user_topics_requested', user_id });
+});
+
+app.get('/download_image', async (req, res) => {
+  const { url, name } = req.query;
+  if (!url || typeof url !== 'string' || (!url.startsWith('https://') && !url.startsWith('http://'))) {
+    return sendJson(res, { error: 'Valid http/https url required' }, 400);
+  }
+
+  try {
+    const response = await fetch(url);
+    if (!response.ok) {
+      return sendJson(res, { error: `Upstream returned HTTP ${response.status}` }, 502);
+    }
+    const contentType = response.headers.get('content-type') || 'image/jpeg';
+    const ext = contentType.includes('png') ? 'png' : contentType.includes('webp') ? 'webp' : contentType.includes('gif') ? 'gif' : 'jpg';
+    const safeName = (typeof name === 'string' && name.trim()
+      ? name.trim().replace(/[^a-zA-Z0-9._-]+/g, '_')
+      : `wakie_image_${Date.now()}`) + (String(name || '').match(/\.(png|jpe?g|webp|gif)$/i) ? '' : `.${ext}`);
+
+    const arrayBuffer = await response.arrayBuffer();
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
+    res.send(Buffer.from(arrayBuffer));
+  } catch (err) {
+    sendJson(res, { error: err.message }, 500);
+  }
 });
 
 app.get('/accounts', (req, res) => {

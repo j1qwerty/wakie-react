@@ -17,6 +17,10 @@ const navItems = [
     label: 'Chats',
   },
   {
+    path: '/visitors',
+    label: 'Visitors',
+  },
+  {
     path: '/accounts',
     label: 'Accounts',
   },
@@ -27,7 +31,7 @@ const navItems = [
 ];
 
 export function Header() {
-  const { connected, mode, activeAccount, accounts, connect, disconnect } = useApp();
+  const { connected, mode, activeAccount, accounts, stats, connect, disconnect } = useApp();
 
   const currentAccount = accounts.find(a => a.token === activeAccount);
   const location = useLocation();
@@ -92,6 +96,11 @@ export function Header() {
               `}
             >
               {item.label}
+              {item.path === '/visitors' && (stats.stored_visitors > 0 || stats.visitor_count > 0) && (
+                <span className="ml-1.5 text-xs bg-purple-100 text-purple-700 px-1.5 py-0.5 rounded-full">
+                  {stats.stored_visitors || stats.visitor_count}
+                </span>
+              )}
             </Link>
           );
         })}

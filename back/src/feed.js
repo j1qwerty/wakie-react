@@ -29,36 +29,44 @@ function fetchPersonalFeed(tracker, ws) {
 }
 
 function fetchHistory(tracker, feedType = "live", lastId = null) {
-  if (!tracker.ws) return;
+  if (!tracker.isConnected || !tracker.ws) return;
 
-  // If lastId is explicitly provided, use it
-  // Otherwise try to get from DB, but still allow fetch if DB is empty
+  // If lastId is explicitly provided, use it; otherwise look up oldest topic for that feed
   const oldestId = lastId || tracker.db.getOldestTopicId(tracker.getActiveAccount(), feedType);
 
-  const action = feedType === "my" ? "feed.get_user_cards" : "feed.get";
-  // Use the exact format the server expects: feed.get_xxx
-  const reqId = `feed.get_${Date.now()}`;
+  let action = "feed.get";
+  let reqId = `feed_get_${Date.now()}`;
+  const content = {
+    direction: "desc",
+    limit: 20
+  };
+
+  if (feedType === "personal") {
+    action = "feed.personal.get";
+    reqId = `feed.personal.get_${Date.now()}`;
+  } else if (feedType === "my") {
+    const userId = tracker.selfUserId || tracker.getProfile()?.user_id;
+    if (!userId) {
+      console.log('[Feed] Cannot fetch my topics: selfUserId is not resolved yet');
+      return;
+    }
+    action = "feed.get_user_cards";
+    reqId = `user_topics_${Date.now()}`;
+    content.user_id = userId;
+  } else {
+    content.is_history = true;
+  }
+
+  if (oldestId) {
+    content.last_id = oldestId;
+  }
 
   const payload = {
-    action: action,
-    content: {
-      direction: "desc",
-      limit: 20
-    },
+    action,
+    content,
     request_id: reqId,
     type: "request"
   };
-
-  // For history/pagination requests, server expects is_history: true
-  if (oldestId) {
-    payload.content.is_history = true;
-    payload.content.last_id = oldestId;
-  }
-
-  // For my topics, we need user_id
-  if (feedType === "my" && tracker.selfUserId) {
-    payload.content.user_id = tracker.selfUserId;
-  }
 
   tracker.ws.send(JSON.stringify(payload));
   tracker.logTraffic("Sent", payload);
@@ -67,13 +75,15 @@ function fetchHistory(tracker, feedType = "live", lastId = null) {
 function fetchMyTopics(tracker, ws, lastId = null, limit = 50) {
   if (!tracker.isConnected || !ws) return;
 
-  // Use the exact format the server expects: feed.get_user_cards_xxx
-  const reqId = `feed.get_user_cards_${Date.now()}`;
+  const userId = tracker.selfUserId || tracker.getProfile()?.user_id;
+  if (!userId) return;
+
+  const reqId = `user_topics_${Date.now()}`;
 
   const payload = {
     action: "feed.get_user_cards",
     content: {
-      user_id: tracker.selfUserId,
+      user_id: userId,
       direction: "desc",
       limit: limit
     },
@@ -81,7 +91,29 @@ function fetchMyTopics(tracker, ws, lastId = null, limit = 50) {
     type: "request"
   };
 
-  // For pagination, server expects last_id
+  if (lastId) {
+    payload.content.last_id = lastId;
+  }
+
+  ws.send(JSON.stringify(payload));
+  tracker.logTraffic("Sent", payload);
+}
+
+function fetchUserTopics(tracker, ws, userId, lastId = null, limit = 20) {
+  if (!tracker.isConnected || !ws || !userId) return;
+
+  const reqId = `other_user_topics_${Date.now()}`;
+  const payload = {
+    action: "feed.get_user_cards",
+    content: {
+      user_id: userId,
+      direction: "desc",
+      limit: limit
+    },
+    request_id: reqId,
+    type: "request"
+  };
+
   if (lastId) {
     payload.content.last_id = lastId;
   }
@@ -236,6 +268,37 @@ function extractItems(content) {
   return [];
 }
 
+function extractTopicAttachments(topicContent, topic) {
+  const candidates = []
+    .concat(Array.isArray(topicContent.attachments) ? topicContent.attachments : [])
+    .concat(Array.isArray(topic.attachments) ? topic.attachments : [])
+    .concat(Array.isArray(topicContent.images) ? topicContent.images : [])
+    .concat(Array.isArray(topic.images) ? topic.images : []);
+
+  const urls = [];
+  const seen = new Set();
+
+  for (const item of candidates) {
+    if (!item) continue;
+    let rawUrl = '';
+    if (typeof item === 'string') {
+      rawUrl = item;
+    } else if (typeof item === 'object') {
+      const nested = item.content && typeof item.content === 'object' ? item.content : item;
+      rawUrl = nested.url || nested.image_url || nested.image || nested.original || nested.large || nested.src || nested.preview || nested.thumbnail || '';
+    }
+    if (rawUrl && typeof rawUrl === 'string' && rawUrl.startsWith('http')) {
+      const resolved = rawUrl.replace('{size}', '660');
+      if (!seen.has(resolved)) {
+        seen.add(resolved);
+        urls.push(resolved);
+      }
+    }
+  }
+
+  return urls;
+}
+
 function parseSingleTopic(tracker, topic, feedType = "live") {
   if (!topic || typeof topic !== 'object') return null;
 
@@ -272,6 +335,7 @@ function parseSingleTopic(tracker, topic, feedType = "live") {
 
   const comments = topicContent.comments_count || topicContent.comments || topic.comments || 0;
   const created = topic.created || topicContent.created || new Date().toISOString();
+  const attachments = extractTopicAttachments(topicContent, topic);
 
   const accountToken = tracker.getActiveAccount();
   let topicsCount = 1;
@@ -297,7 +361,8 @@ function parseSingleTopic(tracker, topic, feedType = "live") {
     likes,
     comments,
     feedType,
-    created
+    created,
+    attachments
   );
 
   return {
@@ -310,6 +375,7 @@ function parseSingleTopic(tracker, topic, feedType = "live") {
     likes: likes,
     comments: comments,
     feed_type: feedType,
+    attachments: attachments,
     created_at: created
   };
 }
@@ -319,6 +385,7 @@ module.exports = {
   fetchPersonalFeed,
   fetchHistory,
   fetchMyTopics,
+  fetchUserTopics,
   fetchLikesList,
   handleFeedResponse,
   handleMyTopicsResponse,

@@ -83,6 +83,7 @@ class WakieDB {
         likes INTEGER DEFAULT 0,
         comments INTEGER DEFAULT 0,
         feed_type TEXT DEFAULT 'live',
+        attachments TEXT,
         created_at TEXT,
         fetched_at TEXT,
         fetched_date TEXT,
@@ -110,10 +111,15 @@ class WakieDB {
       CREATE TABLE IF NOT EXISTS visitors (
         user_id TEXT,
         account_token TEXT NOT NULL,
+        matched_user_id TEXT,
         name TEXT,
         avatar_url TEXT,
         country TEXT,
         last_seen TEXT,
+        visit_count INTEGER DEFAULT 1,
+        is_new INTEGER DEFAULT 0,
+        is_locked INTEGER DEFAULT 1,
+        raw_user TEXT,
         PRIMARY KEY (user_id, account_token)
       )
     `);
@@ -211,8 +217,33 @@ class WakieDB {
       )
     `);
 
+    this._ensureMigrations();
     this._createIndices();
     this._save();
+  }
+
+  _ensureMigrations() {
+    const ensureColumns = (table, cols) => {
+      const info = this._queryAll(`PRAGMA table_info(${table})`);
+      const existing = new Set(info.map(c => c.name));
+      for (const [colName, colDef] of cols) {
+        if (!existing.has(colName)) {
+          this.db.run(`ALTER TABLE ${table} ADD COLUMN ${colName} ${colDef}`);
+        }
+      }
+    };
+
+    ensureColumns('topics', [
+      ['attachments', 'TEXT']
+    ]);
+
+    ensureColumns('visitors', [
+      ['matched_user_id', 'TEXT'],
+      ['visit_count', 'INTEGER DEFAULT 1'],
+      ['is_new', 'INTEGER DEFAULT 0'],
+      ['is_locked', 'INTEGER DEFAULT 1'],
+      ['raw_user', 'TEXT']
+    ]);
   }
 
   _createIndices() {
@@ -366,28 +397,49 @@ class WakieDB {
     return result ? result.count : 0;
   }
 
-  upsertTopic(accountToken, topicId, authorId, authorName, avatarUrl, title, likes, comments, feedType, createdAt) {
+  upsertTopic(accountToken, topicId, authorId, authorName, avatarUrl, title, likes, comments, feedType, createdAt, attachments = []) {
     const now = new Date().toISOString();
     if (!accountToken || !topicId) return;
 
     const day = createdAt ? createdAt.slice(0, 10) : now.slice(0, 10);
+    const attachmentsJson = JSON.stringify(Array.isArray(attachments) ? attachments : []);
 
     this._run(`
-      INSERT INTO topics(topic_id, account_token, author_id, author_name, avatar_url, title, likes, comments, feed_type, created_at, fetched_at, fetched_date)
-      VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO topics(topic_id, account_token, author_id, author_name, avatar_url, title, likes, comments, feed_type, attachments, created_at, fetched_at, fetched_date)
+      VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(topic_id, account_token) DO UPDATE SET
         author_name = excluded.author_name,
         avatar_url = excluded.avatar_url,
         title = excluded.title,
         likes = excluded.likes,
         comments = excluded.comments,
+        attachments = CASE
+          WHEN excluded.attachments IS NOT NULL AND excluded.attachments != '[]' THEN excluded.attachments
+          ELSE topics.attachments
+        END,
         fetched_at = excluded.fetched_at,
         feed_type = CASE 
           WHEN (SELECT feed_type FROM topics WHERE topic_id = excluded.topic_id AND account_token = excluded.account_token) = 'my' THEN 'my'
           WHEN (SELECT feed_type FROM topics WHERE topic_id = excluded.topic_id AND account_token = excluded.account_token) = 'personal' AND excluded.feed_type != 'my' THEN 'personal'
           ELSE excluded.feed_type 
         END
-    `, [topicId, accountToken, authorId, authorName, avatarUrl, title, likes, comments, feedType, createdAt, now, day]);
+    `, [topicId, accountToken, authorId, authorName, avatarUrl, title, likes, comments, feedType, attachmentsJson, createdAt, now, day]);
+  }
+
+  _parseTopicRow(row) {
+    if (!row) return row;
+    let attachments = [];
+    if (Array.isArray(row.attachments)) {
+      attachments = row.attachments;
+    } else if (typeof row.attachments === 'string' && row.attachments.trim()) {
+      try {
+        const parsed = JSON.parse(row.attachments);
+        if (Array.isArray(parsed)) attachments = parsed;
+      } catch (e) {
+        attachments = [];
+      }
+    }
+    return { ...row, attachments };
   }
 
   upsertComment(accountToken, commentId, topicId, authorId, authorName, avatarUrl, text, likes, reactions, createdAt) {
@@ -445,23 +497,26 @@ class WakieDB {
       FROM topics
       LEFT JOIN users ON topics.author_id = users.user_id AND topics.account_token = users.account_token
       ${where}
-      ORDER BY COALESCE(created_at, fetched_at) DESC
+      ORDER BY COALESCE(created_at, fetched_at) DESC, topic_id DESC
       LIMIT ? OFFSET ?
-    `, params);
+    `, params).map(row => this._parseTopicRow(row));
   }
 
   getTopicsBefore(accountToken, beforeId, feedType = null, limit = 100, userId = null, search = null) {
     if (!accountToken || !beforeId) return [];
 
     const beforeTopic = this._queryOne(
-      'SELECT COALESCE(created_at, fetched_at) as created_at FROM topics WHERE topic_id = ? AND account_token = ?',
+      'SELECT COALESCE(created_at, fetched_at) as created_at, topic_id FROM topics WHERE topic_id = ? AND account_token = ?',
       [beforeId, accountToken]
     );
 
     if (!beforeTopic) return [];
 
-    let conditions = ['topics.account_token = ?', 'COALESCE(topics.created_at, topics.fetched_at) < ?'];
-    let params = [accountToken, beforeTopic.created_at];
+    let conditions = [
+      'topics.account_token = ?',
+      '(COALESCE(topics.created_at, topics.fetched_at) < ? OR (COALESCE(topics.created_at, topics.fetched_at) = ? AND topics.topic_id < ?))'
+    ];
+    let params = [accountToken, beforeTopic.created_at, beforeTopic.created_at, beforeTopic.topic_id];
 
     if (feedType && feedType !== 'all') {
       conditions.push('feed_type = ?');
@@ -486,9 +541,9 @@ class WakieDB {
       FROM topics
       LEFT JOIN users ON topics.author_id = users.user_id AND topics.account_token = users.account_token
       ${where}
-      ORDER BY COALESCE(created_at, fetched_at) DESC
+      ORDER BY COALESCE(created_at, fetched_at) DESC, topic_id DESC
       LIMIT ?
-    `, params);
+    `, params).map(row => this._parseTopicRow(row));
   }
 
   getTopicsCount(accountToken, feedType = null, userId = null, search = null) {
@@ -520,7 +575,7 @@ class WakieDB {
   getOldestTopicId(accountToken, feedType = 'live') {
     if (!accountToken) return null;
     const result = this._queryOne(
-      'SELECT topic_id FROM topics WHERE account_token = ? AND feed_type = ? ORDER BY created_at ASC LIMIT 1',
+      'SELECT topic_id FROM topics WHERE account_token = ? AND feed_type = ? ORDER BY COALESCE(created_at, fetched_at) ASC, topic_id ASC LIMIT 1',
       [accountToken, feedType]
     );
     return result ? result.topic_id : null;
@@ -638,26 +693,117 @@ class WakieDB {
     return row;
   }
 
-  upsertVisitor(accountToken, userId, name, avatarUrl, country, lastSeen) {
-    if (!accountToken || !userId) return;
-
-    this._run(`
-      INSERT INTO visitors(user_id, account_token, name, avatar_url, country, last_seen)
-      VALUES(?, ?, ?, ?, ?, ?)
-      ON CONFLICT(user_id, account_token) DO UPDATE SET
-        name = excluded.name,
-        avatar_url = excluded.avatar_url,
-        country = excluded.country,
-        last_seen = excluded.last_seen
-    `, [userId, accountToken, name, avatarUrl, country, lastSeen]);
+  _extractAvatarHash(url) {
+    if (!url || typeof url !== 'string') return '';
+    const match = url.match(/avatars\.wak\.ie\/([^/]+)\//i);
+    return match ? match[1] : '';
   }
 
-  getVisitors(accountToken, limit = 50) {
+  _findUserByAvatar(accountToken, avatarUrl) {
+    const hash = this._extractAvatarHash(avatarUrl);
+    if (!hash || !accountToken) return null;
+    return this._queryOne(
+      'SELECT * FROM users WHERE account_token = ? AND avatar_url LIKE ? ORDER BY last_seen DESC LIMIT 1',
+      [accountToken, `%${hash}%`]
+    );
+  }
+
+  upsertVisitor(accountToken, userId, name, avatarUrl, country, lastSeen, extra = {}) {
+    if (!accountToken || !userId) return;
+
+    const matchedUser = extra.matchedUserId
+      ? this.getUserById(accountToken, extra.matchedUserId)
+      : this._findUserByAvatar(accountToken, avatarUrl);
+
+    const matchedUserId = extra.matchedUserId || (matchedUser ? matchedUser.user_id : null);
+    const resolvedName = (name && name !== 'Unknown' && name !== 'Locked Visitor')
+      ? name
+      : (matchedUser?.name || name || 'Locked Visitor');
+    const resolvedCountry = (country && country !== 'Unknown')
+      ? country
+      : (matchedUser?.country || country || 'Unknown');
+    const visitCount = Number.isFinite(Number(extra.visitCount)) ? Number(extra.visitCount) : 1;
+    const isNew = extra.isNew ? 1 : 0;
+    const isLocked = extra.isLocked === false ? 0 : 1;
+    const rawUserJson = extra.rawUser ? JSON.stringify(extra.rawUser) : null;
+
+    this._run(`
+      INSERT INTO visitors(user_id, account_token, matched_user_id, name, avatar_url, country, last_seen, visit_count, is_new, is_locked, raw_user)
+      VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(user_id, account_token) DO UPDATE SET
+        matched_user_id = COALESCE(excluded.matched_user_id, visitors.matched_user_id),
+        name = CASE
+          WHEN excluded.name IS NOT NULL AND excluded.name != '' AND excluded.name != 'Locked Visitor' AND excluded.name != 'Unknown' THEN excluded.name
+          ELSE visitors.name
+        END,
+        avatar_url = COALESCE(NULLIF(excluded.avatar_url, ''), visitors.avatar_url),
+        country = CASE
+          WHEN excluded.country IS NOT NULL AND excluded.country != '' AND excluded.country != 'Unknown' THEN excluded.country
+          ELSE visitors.country
+        END,
+        last_seen = excluded.last_seen,
+        visit_count = CASE
+          WHEN excluded.visit_count > visitors.visit_count THEN excluded.visit_count
+          ELSE visitors.visit_count
+        END,
+        is_new = excluded.is_new,
+        is_locked = CASE
+          WHEN excluded.is_locked = 0 THEN 0
+          ELSE visitors.is_locked
+        END,
+        raw_user = COALESCE(excluded.raw_user, visitors.raw_user)
+    `, [
+      userId,
+      accountToken,
+      matchedUserId,
+      resolvedName,
+      avatarUrl || '',
+      resolvedCountry,
+      lastSeen || new Date().toISOString(),
+      visitCount,
+      isNew,
+      isLocked,
+      rawUserJson
+    ]);
+  }
+
+  getVisitors(accountToken, limit = 100) {
     if (!accountToken) return [];
-    return this._queryAll(
+    const visitors = this._queryAll(
       'SELECT * FROM visitors WHERE account_token = ? ORDER BY last_seen DESC LIMIT ?',
       [accountToken, limit]
     );
+    const users = this.getAllUsers(accountToken);
+    const usersById = new Map();
+    const usersByHash = new Map();
+
+    for (const u of users) {
+      usersById.set(u.user_id, u);
+      const hash = this._extractAvatarHash(u.avatar_url);
+      if (hash && !usersByHash.has(hash)) {
+        usersByHash.set(hash, u);
+      }
+    }
+
+    return visitors.map((v) => {
+      const hash = this._extractAvatarHash(v.avatar_url);
+      const matched = (v.matched_user_id && usersById.get(v.matched_user_id)) || (hash && usersByHash.get(hash)) || null;
+      let rawUser = null;
+      if (v.raw_user) {
+        try { rawUser = JSON.parse(v.raw_user); } catch (e) { rawUser = null; }
+      }
+      return {
+        ...v,
+        matched_user_id: matched ? matched.user_id : (v.matched_user_id || null),
+        name: (v.name && v.name !== 'Locked Visitor' && v.name !== 'Unknown') ? v.name : (matched?.name || v.name || 'Locked Visitor'),
+        country: (v.country && v.country !== 'Unknown') ? v.country : (matched?.country || v.country || 'Unknown'),
+        age: matched?.age || rawUser?.age || null,
+        gender: rawUser?.gender || null,
+        topics_found: matched?.topics_found || 0,
+        matched_user: matched,
+        raw_user: rawUser
+      };
+    });
   }
 
   getStats(accountToken) {

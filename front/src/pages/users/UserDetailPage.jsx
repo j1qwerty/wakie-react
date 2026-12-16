@@ -8,8 +8,9 @@ import { TopicCard } from '../../components/feed';
 export function UserDetailPage() {
   const { userId } = useParams();
   const navigate = useNavigate();
-  const { refreshKey } = useApp();
+  const { refreshKey, connected } = useApp();
   const [loading, setLoading] = useState(true);
+  const [fetchingTopics, setFetchingTopics] = useState(false);
   const [user, setUser] = useState(null);
   const [topics, setTopics] = useState([]);
 
@@ -35,6 +36,21 @@ export function UserDetailPage() {
   useEffect(() => {
     fetchUserData();
   }, [fetchUserData, refreshKey]);
+
+  const handleFetchUserTopics = async () => {
+    if (!connected || !userId) return;
+    setFetchingTopics(true);
+    try {
+      const lastId = topics[topics.length - 1]?.topic_id || null;
+      await usersApi.loadTopics(userId, lastId, 20);
+      await new Promise((r) => setTimeout(r, 1800));
+      await fetchUserData();
+    } catch (err) {
+      console.error('Failed to fetch user topics:', err);
+    } finally {
+      setFetchingTopics(false);
+    }
+  };
 
   if (loading) {
     return <PageLoader />;
@@ -85,9 +101,16 @@ export function UserDetailPage() {
       </Card>
 
       <div>
-        <h3 className="text-lg font-semibold text-gray-800 mb-3">
-          Topics by {user.name}
-        </h3>
+        <div className="flex items-center justify-between mb-3 gap-2 flex-wrap">
+          <h3 className="text-lg font-semibold text-gray-800">
+            Topics by {user.name}
+          </h3>
+          {connected && (
+            <Button size="sm" variant="primary" onClick={handleFetchUserTopics} loading={fetchingTopics}>
+              Fetch Topics from Server
+            </Button>
+          )}
+        </div>
         
         {topics.length === 0 ? (
           <Card>

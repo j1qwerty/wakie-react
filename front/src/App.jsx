@@ -7,6 +7,7 @@ import { UsersPage, UserDetailPage } from './pages/users';
 import { ChatsPage, ChatDetailPage } from './pages/chats';
 import { AccountsPage } from './pages/accounts';
 import { ExportPage } from './pages/export';
+import { VisitorsPage } from './pages/visitors';
 import { PageLoader } from './components/ui';
 
 function App() {
@@ -20,6 +21,7 @@ function App() {
             <Route path="/users/:userId" element={<UserDetailPage />} />
             <Route path="/chats" element={<ChatsPage />} />
             <Route path="/chats/:chatId" element={<ChatDetailPage />} />
+            <Route path="/visitors" element={<VisitorsPage />} />
             <Route path="/accounts" element={<AccountsPage />} />
             <Route path="/export" element={<ExportPage />} />
           </Routes>

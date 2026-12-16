@@ -3,6 +3,7 @@ export { Input, Select, TextArea } from './Input';
 export { Card, CardSmall } from './Card';
 export { Avatar } from './Avatar';
 export { Modal } from './Modal';
+export { ImageModal } from './ImageModal';
 export { Badge } from './Badge';
 export { Loader, PageLoader } from './Loader';
 export { Tabs } from './Tabs';

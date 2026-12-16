@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Avatar, Badge, PageLoader, Modal } from '../ui';
+import { Link } from 'react-router-dom';
+import { Avatar, Badge, PageLoader, Modal, ImageModal } from '../ui';
 import { useApp } from '../../context/AppContext';
 import { topicsApi } from '../../services/api';
 
@@ -11,6 +12,9 @@ export function TopicCard({ topic, onClick }) {
   const [likesData, setLikesData] = useState({ count: 0, users: [], counters: {} });
   const [participantsData, setParticipantsData] = useState({ count: 0, participants: [] });
   const [loadingLikes, setLoadingLikes] = useState(false);
+  const [previewImage, setPreviewImage] = useState(null);
+
+  const attachments = Array.isArray(topic.attachments) ? topic.attachments.filter(Boolean) : [];
 
   const feedTypeColors = {
     live: 'bg-blue-100 text-blue-800',
@@ -106,9 +110,19 @@ export function TopicCard({ topic, onClick }) {
 
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 mb-1">
-              <span className="font-medium text-gray-900 truncate">
-                {topic.author_name}
-              </span>
+              {topic.author_id ? (
+                <Link
+                  to={`/users/${topic.author_id}`}
+                  onClick={(e) => e.stopPropagation()}
+                  className="font-medium text-gray-900 hover:text-blue-600 truncate"
+                >
+                  {topic.author_name}
+                </Link>
+              ) : (
+                <span className="font-medium text-gray-900 truncate">
+                  {topic.author_name}
+                </span>
+              )}
               <Badge className={feedTypeColors[topic.feed_type] || ''}>
                 {topic.feed_type}
               </Badge>
@@ -122,6 +136,36 @@ export function TopicCard({ topic, onClick }) {
             <p className="text-gray-700 text-sm line-clamp-3 mb-3">
               {topic.title}
             </p>
+
+            {attachments.length > 0 && (
+              <div className={`grid gap-2 mb-3 ${attachments.length === 1 ? 'grid-cols-1' : 'grid-cols-2 sm:grid-cols-3'}`}>
+                {attachments.map((imgUrl, idx) => (
+                  <button
+                    key={`${imgUrl}-${idx}`}
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setPreviewImage({
+                        src: imgUrl,
+                        title: `${topic.author_name || 'Topic'} — Image ${idx + 1}`,
+                        subtitle: topic.title?.slice(0, 80) || ''
+                      });
+                    }}
+                    className="group relative overflow-hidden rounded-lg border border-gray-200 bg-gray-100 text-left focus:outline-none focus:ring-2 focus:ring-blue-400"
+                  >
+                    <img
+                      src={imgUrl}
+                      alt={`Topic attachment ${idx + 1}`}
+                      loading="lazy"
+                      className="w-full h-44 object-cover group-hover:scale-[1.02] transition-transform"
+                    />
+                    <span className="absolute bottom-1.5 right-1.5 bg-black/60 text-white text-[11px] px-2 py-0.5 rounded opacity-0 group-hover:opacity-100 transition-opacity">
+                      View / Download
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
 
             <div className="flex items-center justify-between text-xs text-gray-500 mt-2">
               <span>{formatDate(topic.created_at)}</span>
@@ -154,9 +198,27 @@ export function TopicCard({ topic, onClick }) {
       <Modal isOpen={showComments} onClose={() => setShowComments(false)} title="Topic Comments" size="lg">
         <div className="flex items-start gap-3 pb-4 mb-4 border-b border-gray-100">
           <Avatar src={topic.avatar_url} name={topic.author_name} size="md" />
-          <div>
+          <div className="flex-1 min-w-0">
             <span className="font-semibold text-gray-900 block">{topic.author_name}</span>
             <p className="text-gray-700 text-sm mt-1 mb-2">{topic.title}</p>
+            {attachments.length > 0 && (
+              <div className="flex flex-wrap gap-2 mb-3">
+                {attachments.map((imgUrl, idx) => (
+                  <button
+                    key={`${imgUrl}-modal-${idx}`}
+                    type="button"
+                    onClick={() => setPreviewImage({
+                      src: imgUrl,
+                      title: `${topic.author_name || 'Topic'} — Image ${idx + 1}`,
+                      subtitle: topic.title?.slice(0, 80) || ''
+                    })}
+                    className="rounded-lg overflow-hidden border border-gray-200 hover:ring-2 hover:ring-blue-400"
+                  >
+                    <img src={imgUrl} alt={`Attachment ${idx + 1}`} className="w-28 h-28 object-cover" />
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="flex gap-4 text-xs text-gray-400 flex-wrap">
               <span className="flex items-center gap-1">
                 likes: {likesData.count > 0 ? likesData.count : (topic.likes || 0)}
@@ -224,9 +286,18 @@ export function TopicCard({ topic, onClick }) {
                                   <img
                                     key={i}
                                     src={u.url ? u.url.replace('{size}', '80') : 'https://ui-avatars.com/api/?name=User'}
-                                    className="w-4 h-4 rounded-full ring-1 ring-white object-cover shadow-sm"
+                                    onClick={(e) => {
+                                      if (!u.url) return;
+                                      e.stopPropagation();
+                                      setPreviewImage({
+                                        src: u.url.replace('{size}', '660'),
+                                        title: `${rType} reaction`,
+                                        subtitle: ''
+                                      });
+                                    }}
+                                    className="w-4 h-4 rounded-full ring-1 ring-white object-cover shadow-sm cursor-zoom-in"
                                     alt="User"
-                                    title="Reacted user"
+                                    title="Click to view & download"
                                   />
                                 ))}
                                 {users.length > 5 && (
@@ -247,6 +318,14 @@ export function TopicCard({ topic, onClick }) {
           </div>
         )}
       </Modal>
+
+      <ImageModal
+        isOpen={Boolean(previewImage)}
+        onClose={() => setPreviewImage(null)}
+        src={previewImage?.src}
+        title={previewImage?.title}
+        subtitle={previewImage?.subtitle}
+      />
     </>
   );
 }

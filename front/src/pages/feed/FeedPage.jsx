@@ -5,11 +5,12 @@ import { TopicCard } from '../../components/feed';
 import { Button, Input, Tabs, PageLoader, EmptyState } from '../../components/ui';
 
 export function FeedPage() {
-  const { refreshKey, stats, connected } = useApp();
+  const { refreshKey, stats, connected, fetchStatus } = useApp();
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadingAll, setLoadingAll] = useState(false);
   const [loadAllProgress, setLoadAllProgress] = useState('');
+  const [fetchStatusMsg, setFetchStatusMsg] = useState('');
   const [topics, setTopics] = useState([]);
   const [total, setTotal] = useState(0);
   const [feedType, setFeedType] = useState('all');
@@ -18,25 +19,27 @@ export function FeedPage() {
   const pageSize = 20;
   const lastRefreshKeyRef = useRef(refreshKey);
   const loadAllCancelledRef = useRef(false);
+  const topicsRef = useRef(topics);
+  topicsRef.current = topics;
 
   // Initial fetch or when feedType/search changes — full reset
-  const fetchTopics = useCallback(async (append = false, offset = 0) => {
+  const fetchTopics = useCallback(async (append = false, beforeId = null) => {
     if (append) {
       setLoadingMore(true);
     } else {
       setLoading(true);
     }
     try {
-      const params = { limit: pageSize, offset };
+      const params = { limit: pageSize, offset: 0 };
       if (feedType && feedType !== 'all') params.feed_type = feedType;
       if (search) params.search = search;
+      if (append && beforeId) params.before_id = beforeId;
 
       const data = await topicsApi.get(params);
       const newTopics = data.topics || [];
 
       if (append) {
         setTopics(prev => {
-          // Deduplicate by topic_id
           const existingIds = new Set(prev.map(t => t.topic_id));
           const unique = newTopics.filter(t => !existingIds.has(t.topic_id));
           return [...prev, ...unique];
@@ -56,14 +59,14 @@ export function FeedPage() {
 
   // Initial load + when feedType/search changes
   useEffect(() => {
-    fetchTopics(false, 0);
-  }, [feedType, search]);
+    setFetchStatusMsg('');
+    fetchTopics(false, null);
+  }, [feedType, search, fetchTopics]);
 
-  // On refreshKey (polling), silently refresh top topics without replacing
+  // On refreshKey (live updates), merge fresh top topics and update counts in-place
   useEffect(() => {
     if (refreshKey !== lastRefreshKeyRef.current) {
       lastRefreshKeyRef.current = refreshKey;
-      // Silently refresh the first page to get new topics at the top
       const doRefresh = async () => {
         try {
           const params = { limit: pageSize, offset: 0 };
@@ -72,14 +75,18 @@ export function FeedPage() {
 
           const data = await topicsApi.get(params);
           const freshTopics = data.topics || [];
+          const freshMap = new Map(freshTopics.map(t => [t.topic_id, t]));
 
           setTopics(prev => {
-            // Merge: new topics at top, keep existing ones that aren't in the fresh batch
-            const freshIds = new Set(freshTopics.map(t => t.topic_id));
-            const kept = prev.filter(t => !freshIds.has(t.topic_id));
-            return [...freshTopics, ...kept];
+            const updatedExisting = prev
+              .filter(t => !freshMap.has(t.topic_id))
+              .map(t => t);
+            return [...freshTopics, ...updatedExisting];
           });
           setTotal(data.total || 0);
+          if (topicsRef.current.length <= pageSize) {
+            setHasMore(data.has_more || false);
+          }
         } catch (err) {
           // Ignore refresh errors
         }
@@ -93,28 +100,44 @@ export function FeedPage() {
   };
 
   const handleLoadMore = () => {
-    fetchTopics(true, topics.length);
+    const lastId = topics[topics.length - 1]?.topic_id || null;
+    fetchTopics(true, lastId);
   };
 
   const handleSearch = (e) => {
     e.preventDefault();
-    fetchTopics(false, 0);
+    fetchTopics(false, null);
   };
 
   const handleLoadOlder = async () => {
     if (!connected) return;
     setLoadingMore(true);
+    setFetchStatusMsg('');
     try {
       const ft = feedType === 'all' ? 'live' : feedType;
-      // Find the last topic in the list that matches this feed type so we paginate the correct stream
       const matchingTopics = topics.filter(t => t.feed_type === ft);
-      const lastTopic = matchingTopics.length > 0 ? matchingTopics[matchingTopics.length - 1] : topics[topics.length - 1];
+      const lastTopic = matchingTopics.length > 0
+        ? matchingTopics[matchingTopics.length - 1]
+        : topics[topics.length - 1];
+      const beforeId = lastTopic?.topic_id || null;
 
-      await connectionApi.loadOlder(ft, lastTopic?.topic_id);
-      // Wait a moment for backend to fetch, then refresh - append to existing topics
-      setTimeout(() => fetchTopics(true, topics.length), 2000);
+      await connectionApi.loadOlder(ft, beforeId);
+      await new Promise(resolve => setTimeout(resolve, 2200));
+
+      const beforeCount = topicsRef.current.length;
+      if (beforeId) {
+        await fetchTopics(true, beforeId);
+      } else {
+        await fetchTopics(false, null);
+      }
+      await fetchStatus();
+
+      const added = Math.max(0, topicsRef.current.length - beforeCount);
+      setFetchStatusMsg(added > 0 ? `Loaded ${added} older ${ft} topics` : `No older ${ft} topics returned`);
+      setTimeout(() => setFetchStatusMsg(''), 3000);
     } catch (err) {
       console.error('Failed to load older:', err);
+      setFetchStatusMsg('Failed to fetch older topics');
     } finally {
       setLoadingMore(false);
     }
@@ -124,7 +147,7 @@ export function FeedPage() {
   const handleLoadAll = async () => {
     if (!connected) return;
 
-    const feedTypeForLoad = feedType === 'my' ? 'my_topics' : feedType === 'personal' ? 'personal' : null;
+    const feedTypeForLoad = feedType === 'my' ? 'my' : feedType === 'personal' ? 'personal' : null;
     if (!feedTypeForLoad) {
       alert('Load All is only available for Personal and My Topics feeds');
       return;
@@ -135,66 +158,49 @@ export function FeedPage() {
     setLoadAllProgress('Starting...');
 
     try {
-      let lastTopicId = null;
-      let totalLoaded = 0;
-      const maxIterations = 100; // Safety limit
+      const seenIds = new Set(topicsRef.current.map(t => t.topic_id));
+      let lastTopicId = topicsRef.current[topicsRef.current.length - 1]?.topic_id || null;
+      let totalLoaded = seenIds.size;
+      const maxIterations = 100;
       let iteration = 0;
 
       while (iteration < maxIterations && !loadAllCancelledRef.current) {
         iteration++;
         setLoadAllProgress(`Loading batch ${iteration}... (${totalLoaded} topics so far)`);
 
-        // Send request to load older topics
         await connectionApi.loadOlder(feedTypeForLoad, lastTopicId);
-
-        // Wait for the backend to process the response and store in DB
         await new Promise(resolve => setTimeout(resolve, 2500));
 
-        // Fetch from local DB to get the new topics
-        const data = await topicsApi.get({
-          limit: pageSize * iteration,
-          offset: 0,
-          feed_type: feedTypeForLoad
-        });
+        const params = { limit: pageSize, offset: 0, feed_type: feedTypeForLoad };
+        if (lastTopicId) params.before_id = lastTopicId;
 
-        const newTopics = data.topics || [];
-
-        if (newTopics.length === 0 || newTopics.length === totalLoaded) {
-          // No new topics, we're done
-          break;
-        }
-
-        // Find the newest topics that we haven't seen
-        const currentIds = new Set(topics.map(t => t.topic_id));
-        const reallyNew = newTopics.filter(t => !currentIds.has(t.topic_id));
+        const data = await topicsApi.get(params);
+        const batch = data.topics || [];
+        const reallyNew = batch.filter(t => !seenIds.has(t.topic_id));
 
         if (reallyNew.length === 0) {
-          // No more new topics
           break;
         }
 
-        // Add to our list
+        for (const t of reallyNew) {
+          seenIds.add(t.topic_id);
+        }
+
         setTopics(prev => {
           const existingIds = new Set(prev.map(t => t.topic_id));
           const unique = reallyNew.filter(t => !existingIds.has(t.topic_id));
           return [...prev, ...unique];
         });
 
-        totalLoaded = topics.length + unique.length;
-
-        // Get the last topic ID for next iteration
-        lastTopicId = newTopics[newTopics.length - 1]?.topic_id;
-
+        totalLoaded = seenIds.size;
+        lastTopicId = reallyNew[reallyNew.length - 1]?.topic_id || null;
         if (!lastTopicId) break;
       }
 
+      await fetchStatus();
       setLoadAllProgress(loadAllCancelledRef.current
         ? `Stopped at ${totalLoaded} topics`
-        : `Done! Loaded ${totalLoaded} topics`);
-
-      // Final refresh from DB
-      setTimeout(() => fetchTopics(false, 0), 1000);
-
+        : `Done! ${totalLoaded} topics loaded`);
     } catch (err) {
       console.error('Failed to load all:', err);
       setLoadAllProgress('Error loading topics');
@@ -295,9 +301,9 @@ export function FeedPage() {
           </div>
 
           {/* Load All Progress */}
-          {loadAllProgress && (
+          {(loadAllProgress || fetchStatusMsg) && (
             <div className="text-center text-sm text-blue-600 mt-2 font-medium">
-              {loadAllProgress}
+              {loadAllProgress || fetchStatusMsg}
             </div>
           )}
         </>

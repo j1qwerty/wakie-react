@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { statusApi, accountsApi, connectionApi, settingsApi } from '../services/api';
 
 const AppContext = createContext(null);
@@ -13,12 +13,15 @@ export function AppProvider({ children }) {
     my_topics: 0,
     users_count: 0,
     stored_visitors: 0,
+    visitor_count: 0,
+    chats_count: 0,
   });
   const [activeAccount, setActiveAccountState] = useState(null);
   const [accounts, setAccounts] = useState([]);
   const [config, setConfig] = useState(null);
   const [mode, setMode] = useState('offline');
   const [refreshKey, setRefreshKey] = useState(0);
+  const lastStatsSigRef = useRef('');
 
   const refresh = useCallback(() => {
     setRefreshKey(k => k + 1);
@@ -30,6 +33,23 @@ export function AppProvider({ children }) {
       setConnected(data.connected);
       setStats(data);
       setMode(data.connected ? 'online' : 'offline');
+
+      const sig = [
+        data.total_topics,
+        data.live_topics,
+        data.personal_topics,
+        data.my_topics,
+        data.users_count,
+        data.stored_visitors,
+        data.visitor_count,
+        data.chats_count,
+        data.active_token
+      ].join('|');
+
+      if (lastStatsSigRef.current && lastStatsSigRef.current !== sig) {
+        setRefreshKey(k => k + 1);
+      }
+      lastStatsSigRef.current = sig;
     } catch (err) {
       console.error('Failed to fetch status:', err);
     }
@@ -62,9 +82,12 @@ export function AppProvider({ children }) {
 
   useEffect(() => {
     initialize();
-    const interval = setInterval(fetchStatus, 5000);
+  }, [initialize]);
+
+  useEffect(() => {
+    const interval = setInterval(fetchStatus, connected ? 3000 : 5000);
     return () => clearInterval(interval);
-  }, [initialize, fetchStatus]);
+  }, [connected, fetchStatus]);
 
   const setActiveAccount = useCallback(async (token) => {
     try {

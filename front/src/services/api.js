@@ -49,6 +49,11 @@ export const api = {
   },
 };
 
+export function getDownloadImageUrl(url, name = 'wakie_image') {
+  const params = new URLSearchParams({ url, name });
+  return `${API_BASE}/download_image?${params.toString()}`;
+}
+
 export const statusApi = {
   get: () => api.get('/status'),
   getConfig: () => api.get('/config'),
@@ -70,6 +75,8 @@ export const topicsApi = {
 export const usersApi = {
   get: (search = null) => api.get('/users', search ? { search } : {}),
   getById: (userId) => api.get('/user_detail', { user_id: userId }),
+  loadTopics: (userId, lastId = null, limit = 20) =>
+    api.post('/load_user_topics', { user_id: userId, last_id: lastId, limit }),
   getByDate: (fromDate, toDate) =>
     api.post('/export', { type: 'users', from_date: fromDate, to_date: toDate }),
 };
@@ -93,6 +100,8 @@ export const messagesApi = {
 export const profileApi = {
   get: () => api.get('/profile'),
   getVisitors: (limit = 100) => api.get('/visitors', { limit }),
+  loadVisitors: (limit = 50, isReset = false) =>
+    api.post('/load_visitors', { limit, is_reset: isReset }),
 };
 
 export const accountsApi = {

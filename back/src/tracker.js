@@ -140,42 +140,37 @@ class WakieTracker {
 
       if (reqId.startsWith('auth.login')) {
         this._handleLoginResponse(data);
-      } else if (reqId.startsWith('feed.get_user_cards') || reqId.startsWith('user_topics_')) {
+      } else if (reqId.startsWith('other_user_topics_')) {
+        console.log('[Tracker] Matching other user topics:', reqId);
+        feedModule.handleFeedResponse(this, data, 'live');
+      } else if (reqId.startsWith('feed.get_user_cards') || reqId.startsWith('user_topics')) {
         // Must check BEFORE feed.get_ to avoid incorrect matching
         console.log('[Tracker] Matching my topics:', reqId);
         feedModule.handleMyTopicsResponse(this, data);
+      } else if (reqId.startsWith('feed.personal.')) {
+        console.log('[Tracker] Matching personal feed:', reqId);
+        feedModule.handleFeedResponse(this, data, 'personal');
       } else if (reqId.startsWith('feed.next')) {
         feedModule.handleFeedResponse(this, data, 'live');
-      } else if (reqId.startsWith('feed.personal.next')) {
-        feedModule.handleFeedResponse(this, data, 'personal');
-      } else if (reqId.startsWith('feed.get_')) {
-        // Match feed.get_xxx patterns for feed pagination (e.g., feed.get_1234567890)
-        // This includes history requests with is_history: true
-        console.log('[Tracker] Matching feed get/history:', reqId);
-        // Determine feed type based on content
+      } else if (reqId.startsWith('feed_get_') || reqId.startsWith('feed.get')) {
+        // Match feed_get_xxx patterns for feed pagination (e.g., feed_get_1234567890)
+        console.log('[Tracker] Matching feed get:', reqId);
         const content = data.content;
         const hasUserId = content && content.user_id;
         const feedType = hasUserId ? 'my' : 'live';
         feedModule.handleFeedResponse(this, data, feedType);
-      } else if (reqId.startsWith('feed_get_') || reqId.startsWith('feed_get_initial')) {
-        // Match feed_get_xxx patterns (legacy format)
-        console.log('[Tracker] Matching feed get (legacy):', reqId);
-        const content = data.content;
-        const hasUserId = content && content.user_id;
-        const feedType = hasUserId ? 'my' : 'live';
-        feedModule.handleFeedResponse(this, data, feedType);
-      } else if (reqId === 'feed.personal.get_personal' || reqId.startsWith('feed.personal.get_history') || reqId.startsWith('feed.personal.get_personal')) {
-        // Original patterns for personal feed
-        feedModule.handleFeedResponse(this, data, 'personal');
-      } else if (reqId.startsWith('feed.personal.get_')) {
-        // Match feed.personal.get_xxx patterns for history fetch
-        feedModule.handleFeedResponse(this, data, 'personal');
-      } else if (reqId.startsWith('chat.get_list') && !reqId.startsWith('chat.message.get_list')) {
-        // Match only chat.get_list_xxx (NOT chat.message.get_list_xxx) for chat list
+      } else if (reqId.startsWith('visitor.get_list')) {
+        console.log('[Tracker] Matching visitor list:', reqId);
+        this._handleVisitorListResponse(data);
+      } else if (reqId.startsWith('user.get_own_profile')) {
+        console.log('[Tracker] Matching own profile:', reqId);
+        this._handleOwnProfileResponse(data);
+      } else if (reqId.startsWith('chat_list_') || reqId.startsWith('chat.get_list')) {
+        // Match chat_list_xxx or chat.get_list_xxx patterns for chat list
         console.log('[Tracker] Matching chat list:', reqId);
         chatModule.handleChatResponse(this, data);
-      } else if (reqId.startsWith('chat.message.get_list')) {
-        // Match chat.message.get_list_xxx for chat messages
+      } else if (reqId.startsWith('chat_msg_') || reqId.startsWith('chat.message.get_list')) {
+        // Match chat_msg_xxx or chat.message.get_list_xxx patterns for chat messages
         console.log('[Tracker] Matching chat messages:', reqId);
         chatModule.handleChatResponse(this, data);
       } else if (reqId.startsWith('comment.get_list') || reqId.startsWith('topic.comment.get_list') || data.action === 'comment.get_list' || data.action === 'topic.comment.get_list_v2') {
@@ -197,8 +192,8 @@ class WakieTracker {
         likesModule.handleTopicParticipantsUpdated(this, data);
       }
 
-      if (msgType === 'visitor.counter.updated') {
-        // Handle visitor updates
+      if (action === 'visitor.counter.updated' || msgType === 'visitor.counter.updated') {
+        this._handleVisitorCounterUpdate(data);
       }
 
     } catch (e) {
@@ -212,12 +207,15 @@ class WakieTracker {
     for (const item of bulkItems) {
       const itAction = item.action;
 
-      if (itAction === 'topic.created') {
-        const content = item.content || {};
+      if (itAction === 'topic.created' || itAction === 'feed.card.created') {
+        const raw = item.content || {};
+        const content = raw.content && typeof raw.content === 'object' ? raw.content : raw;
         const parsed = feedModule.parseSingleTopic(this, content, 'live');
         if (parsed) {
           this.liveFeed[parsed.topic_id] = parsed;
         }
+      } else if (itAction === 'visitor.counter.updated') {
+        this._handleVisitorCounterUpdate(item);
       }
     }
 
@@ -251,50 +249,164 @@ class WakieTracker {
     this.ws.send(JSON.stringify(response));
   }
 
+  _saveProfileFromRaw(userId, profile, extraStats = {}) {
+    if (!userId || !profile || typeof profile !== 'object') return;
+    const avatarUrl = typeof profile.avatar === 'string'
+      ? profile.avatar.replace('{size}', '304')
+      : (profile.avatar?.url ? profile.avatar.url.replace('{size}', '304') : '');
+    const countryTitle = (profile.country && typeof profile.country === 'object')
+      ? (profile.country.title || profile.country.a2 || '')
+      : (profile.country || '');
+
+    this.userBasicInfo = {
+      user_id: userId,
+      name: profile.name || 'Unknown',
+      avatar: avatarUrl,
+      about: profile.about || '',
+      age: profile.age ?? '',
+      gender: profile.gender || '',
+      country: countryTitle
+    };
+
+    const mergedStats = {
+      ...(profile.stats || {}),
+      custom_info: profile.custom_info || [],
+      ...extraStats
+    };
+    this.userStats = mergedStats;
+
+    this.db.upsertSelfProfile(
+      this.activeAccountToken,
+      userId,
+      this.userBasicInfo.name,
+      String(this.userBasicInfo.age || ''),
+      this.userBasicInfo.gender,
+      countryTitle,
+      this.userBasicInfo.about,
+      avatarUrl,
+      mergedStats
+    );
+
+    if (this.currentToken) {
+      this.db.upsertAppAccount(
+        this.currentToken,
+        this.currentUdid || '',
+        userId,
+        this.userBasicInfo.name,
+        avatarUrl
+      );
+    }
+  }
+
+  _handleOwnProfileResponse(data) {
+    const profile = data.content?.profile || data.content || {};
+    const userId = profile.id || this.selfUserId;
+    if (userId) {
+      this.selfUserId = userId;
+      this._saveProfileFromRaw(userId, profile);
+    }
+  }
+
+  _handleVisitorListResponse(data) {
+    const accountToken = this.getActiveAccount();
+    if (!accountToken) return;
+
+    const content = data.content;
+    const items = Array.isArray(content)
+      ? content
+      : (Array.isArray(content?.content) ? content.content : (Array.isArray(content?.visitors) ? content.visitors : []));
+
+    console.log(`[Visitors] Received ${items.length} visitors`);
+
+    for (const v of items) {
+      if (!v || typeof v !== 'object') continue;
+      const userObj = v.user && typeof v.user === 'object' ? v.user : null;
+      const visitorId = v.id || userObj?.id;
+      if (!visitorId) continue;
+
+      let avatarUrl = '';
+      if (userObj?.avatar) {
+        avatarUrl = typeof userObj.avatar === 'string' ? userObj.avatar : (userObj.avatar.url || '');
+      } else if (typeof v.preview === 'string') {
+        avatarUrl = v.preview;
+      } else if (typeof v.avatar === 'string') {
+        avatarUrl = v.avatar;
+      }
+      avatarUrl = avatarUrl.replace('{size}', '304');
+
+      const name = userObj?.name || v.name || 'Locked Visitor';
+      const countryObj = userObj?.country || v.country;
+      const country = (countryObj && typeof countryObj === 'object') ? (countryObj.title || countryObj.a2 || 'Unknown') : (countryObj || 'Unknown');
+      const lastSeen = v.last_visit || v.last_seen || new Date().toISOString();
+      const visitCount = v.visits?.count ?? v.visits_count ?? 1;
+
+      if (userObj?.id) {
+        this.db.upsertUser(
+          accountToken,
+          userObj.id,
+          userObj.name || name,
+          userObj.age || 'N/A',
+          country,
+          avatarUrl
+        );
+      }
+
+      this.db.upsertVisitor(accountToken, visitorId, name, avatarUrl, country, lastSeen, {
+        matchedUserId: userObj?.id || null,
+        visitCount,
+        isNew: Boolean(v.is_new),
+        isLocked: !userObj,
+        rawUser: userObj
+      });
+    }
+  }
+
+  _handleVisitorCounterUpdate(data) {
+    const content = data.content || {};
+    if (typeof content.total === 'number') {
+      this.profileVisitorCount = content.total;
+    }
+    if (this.isConnected && this.ws) {
+      this.fetchVisitors(50, false);
+    }
+  }
+
   _handleLoginResponse(data) {
     const content = data.content || {};
+    const profile = content.profile && typeof content.profile === 'object' ? content.profile : {};
+    const userId = content.user_id || profile.id;
 
-    if (content.user_id) {
-      this.selfUserId = content.user_id;
+    if (userId) {
+      this.selfUserId = userId;
       this.isConnected = true;
+
+      if (typeof content.visitors_count === 'number') {
+        this.profileVisitorCount = content.visitors_count;
+      } else if (typeof content.visitor_counter === 'number') {
+        this.profileVisitorCount = content.visitor_counter;
+      }
 
       if (this.loginEvent) {
         this.loginEvent(true);
         this.loginEvent = null;
       }
 
-      this.db.upsertAppAccount(
-        this.currentToken,
-        this.currentUdid,
-        content.user_id,
-        content.name || 'Unknown',
-        content.avatar || ''
-      );
-
-      if (content.name) {
-        this.userBasicInfo = {
-          name: content.name,
-          avatar: content.avatar || '',
-          about: content.about || '',
-          age: content.age || '',
-          gender: content.gender || '',
-          country: content.country || ''
-        };
-
-        this.userStats = content.stats || {};
-
-        this.db.upsertSelfProfile(
-          this.activeAccountToken,
-          content.user_id,
-          content.name,
-          content.age || '',
-          content.gender || '',
-          content.country || '',
-          content.about || '',
-          content.avatar || '',
-          content.stats || {}
+      if (profile.name || content.name) {
+        this._saveProfileFromRaw(userId, profile.name ? profile : content);
+      } else {
+        this.db.upsertAppAccount(
+          this.currentToken,
+          this.currentUdid || '',
+          userId,
+          'Unknown',
+          ''
         );
       }
+
+      // Fetch own profile, visitors, and initial my topics right after login
+      this.fetchOwnProfile();
+      this.fetchVisitors(50, false);
+      feedModule.fetchMyTopics(this, this.ws, null, 50);
     } else if (content.error) {
       this.lastLoginError = content.error;
       this.isConnected = false;
@@ -431,6 +543,38 @@ class WakieTracker {
 
   fetchMyTopics(lastId, limit) {
     feedModule.fetchMyTopics(this, this.ws, lastId, limit);
+  }
+
+  fetchUserTopics(userId, lastId = null, limit = 20) {
+    feedModule.fetchUserTopics(this, this.ws, userId, lastId, limit);
+  }
+
+  fetchOwnProfile() {
+    if (!this.isConnected || !this.ws) return;
+    const payload = {
+      action: "user.get_own_profile",
+      content: {},
+      request_id: `user.get_own_profile_${Date.now()}`,
+      type: "request"
+    };
+    this.ws.send(JSON.stringify(payload));
+    this.logTraffic("Sent", payload);
+  }
+
+  fetchVisitors(limit = 50, isResetNewCounter = false) {
+    if (!this.isConnected || !this.ws) return;
+    const payload = {
+      action: "visitor.get_list_v2",
+      content: {
+        direction: "desc",
+        is_reset_new_counter: Boolean(isResetNewCounter),
+        limit: limit || 50
+      },
+      request_id: `visitor.get_list_v2_${Date.now()}`,
+      type: "request"
+    };
+    this.ws.send(JSON.stringify(payload));
+    this.logTraffic("Sent", payload);
   }
 
   fetchComments(topicId, lastId) {
