@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Avatar, Badge, PageLoader, Modal, ImageModal } from '../ui';
+import { Avatar, Badge, PageLoader, Modal, ImageModal, FavoriteStarButton } from '../ui';
 import { useApp } from '../../context/AppContext';
 import { topicsApi, resolveWakieImageUrl } from '../../services/api';
 
-export function TopicCard({ topic, onClick }) {
+export function TopicCard({ topic, onClick, onFavoriteChange }) {
   const { connected } = useApp();
   const [showComments, setShowComments] = useState(false);
   const [loadingComments, setLoadingComments] = useState(false);
@@ -104,11 +104,22 @@ export function TopicCard({ topic, onClick }) {
         className="bg-white rounded-lg shadow-sm border border-gray-200 p-4 hover:shadow-md transition-shadow cursor-pointer"
       >
         <div className="flex items-start gap-3">
-          <Avatar
-            src={topic.avatar_url}
-            name={topic.author_name}
-            size="lg"
-          />
+          <div className="flex flex-col items-center gap-1 shrink-0">
+            <Avatar
+              src={topic.avatar_url}
+              name={topic.author_name}
+              size="lg"
+            />
+            {topic.author_id && (
+              <FavoriteStarButton
+                userId={topic.author_id}
+                isFavorite={Boolean(topic.is_favorite)}
+                userName={topic.author_name}
+                avatarUrl={topic.avatar_url}
+                onChange={onFavoriteChange}
+              />
+            )}
+          </div>
 
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 mb-1">

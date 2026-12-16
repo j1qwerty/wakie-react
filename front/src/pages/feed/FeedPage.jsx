@@ -220,10 +220,23 @@ export function FeedPage() {
     setLoadAllProgress('Stopping...');
   };
 
+  const handleFavoriteChange = useCallback((userId, nextFavorite) => {
+    setTopics(prev => {
+      const updated = prev.map(t =>
+        t.author_id === userId ? { ...t, is_favorite: nextFavorite ? 1 : 0 } : t
+      );
+      if (feedType === 'personal' && !nextFavorite) {
+        return updated.filter(t => t.feed_type === 'personal' || Boolean(t.is_favorite));
+      }
+      return updated;
+    });
+    fetchStatus();
+  }, [feedType, fetchStatus]);
+
   const feedTabs = [
     { id: 'all', label: 'All', count: stats.total_topics },
     { id: 'live', label: 'Live', count: stats.live_topics },
-    { id: 'personal', label: 'Personal', count: stats.personal_topics },
+    { id: 'personal', label: 'Personal & Favs', count: stats.personal_topics },
     { id: 'my', label: 'My Topics', count: stats.my_topics },
   ];
 
@@ -319,7 +332,11 @@ export function FeedPage() {
           ) : (
             <div className="space-y-3">
               {topics.map((topic) => (
-                <TopicCard key={topic.topic_id} topic={topic} />
+                <TopicCard
+                  key={topic.topic_id}
+                  topic={topic}
+                  onFavoriteChange={handleFavoriteChange}
+                />
               ))}
             </div>
           )}

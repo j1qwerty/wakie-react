@@ -92,6 +92,8 @@ export const usersApi = {
   getById: (userId) => api.get('/user_detail', { user_id: userId }),
   loadTopics: (userId, lastId = null, limit = 20) =>
     api.post('/load_user_topics', { user_id: userId, last_id: lastId, limit }),
+  setFavorite: (userId, isFavorite, meta = {}) =>
+    api.post('/users/favorite', { user_id: userId, is_favorite: isFavorite, ...meta }),
   getByDate: (fromDate, toDate) =>
     api.post('/export', { type: 'users', from_date: fromDate, to_date: toDate }),
 };
@@ -99,6 +101,7 @@ export const usersApi = {
 export const chatsApi = {
   get: (params = {}) => api.get('/chats', params),
   getMessages: (chatId, params = {}) => api.get('/chat_messages', { chat_id: chatId, ...params }),
+  getImages: (params = {}) => api.get('/chat_images', params),
   loadMessages: (chatId, lastId = null, limit = 50) =>
     api.post('/load_messages', { chat_id: chatId, last_id: lastId, limit }),
   getByDate: (fromDate, toDate) =>

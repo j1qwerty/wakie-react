@@ -152,6 +152,15 @@ app.get('/user_detail', (req, res) => {
   sendJson(res, { user });
 });
 
+app.post('/users/favorite', (req, res) => {
+  const { user_id, is_favorite, name, avatar_url } = req.body;
+  if (!user_id) {
+    return sendJson(res, { error: 'user_id required' }, 400);
+  }
+  const ok = tracker.setUserFavorite(user_id, Boolean(is_favorite), { name, avatar_url });
+  sendJson(res, { ok, user_id, is_favorite: Boolean(is_favorite) });
+});
+
 app.get('/profile', (req, res) => {
   const profile = tracker.getProfile();
 
@@ -252,18 +261,18 @@ app.get('/active_account', (req, res) => {
 });
 
 app.get('/chats', (req, res) => {
-  const { limit, offset } = req.query;
+  const { limit, offset, search } = req.query;
   const limitVal = parseInt(limit) || 100;
   const offsetVal = parseInt(offset) || 0;
 
-  const chats = tracker.getChatsForApi(limitVal, offsetVal);
-  const total = tracker.getChatsCount();
+  const chats = tracker.getChatsForApi(limitVal, offsetVal, search || null);
+  const total = tracker.getChatsCount(search || null);
 
   sendJson(res, { chats, total, has_more: offsetVal + chats.length < total });
 });
 
 app.get('/chat_messages', (req, res) => {
-  const { chat_id, limit, offset } = req.query;
+  const { chat_id, limit, offset, search, images_only } = req.query;
 
   if (!chat_id) {
     return sendJson(res, { error: 'chat_id required' }, 400);
@@ -271,16 +280,34 @@ app.get('/chat_messages', (req, res) => {
 
   const limitVal = parseInt(limit) || 50;
   const offsetVal = parseInt(offset) || 0;
+  const imagesOnly = images_only === 'true' || images_only === '1';
 
   const messages = tracker.getMessagesForApi(
     chat_id,
     limitVal,
-    offsetVal
+    offsetVal,
+    search || null,
+    imagesOnly
   );
 
-  const total = tracker.getMessagesCount(chat_id);
+  const total = tracker.getMessagesCount(chat_id, search || null, imagesOnly);
 
   sendJson(res, { messages, total, has_more: offsetVal + messages.length < total });
+});
+
+app.get('/chat_images', (req, res) => {
+  const { limit, offset, search, chat_id } = req.query;
+  const limitVal = parseInt(limit) || 100;
+  const offsetVal = parseInt(offset) || 0;
+
+  const images = tracker.getChatImagesForApi(limitVal, offsetVal, search || null, chat_id || null);
+  const totalMessages = tracker.getChatImagesCount(search || null, chat_id || null);
+
+  sendJson(res, {
+    images,
+    total: totalMessages,
+    has_more: offsetVal + limitVal < totalMessages
+  });
 });
 
 app.get('/settings', (req, res) => {

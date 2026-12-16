@@ -66,6 +66,8 @@ class WakieDB {
         avatar_url TEXT,
         avatar_path TEXT,
         topics_found INTEGER DEFAULT 0,
+        is_favorite INTEGER DEFAULT 0,
+        favorite_manual INTEGER DEFAULT 0,
         first_seen TEXT,
         last_seen TEXT,
         PRIMARY KEY (user_id, account_token)
@@ -234,6 +236,11 @@ class WakieDB {
       }
     };
 
+    ensureColumns('users', [
+      ['is_favorite', 'INTEGER DEFAULT 0'],
+      ['favorite_manual', 'INTEGER DEFAULT 0']
+    ]);
+
     ensureColumns('topics', [
       ['attachments', 'TEXT']
     ]);
@@ -354,12 +361,12 @@ class WakieDB {
     return this._queryAll('SELECT * FROM app_accounts ORDER BY last_used DESC');
   }
 
-  upsertUser(accountToken, userId, name, age, country, avatarUrl) {
+  upsertUser(accountToken, userId, name, age, country, avatarUrl, options = {}) {
     const now = new Date().toISOString();
     if (!accountToken || !userId) return 0;
 
     const existing = this._queryOne(
-      'SELECT avatar_url, avatar_path FROM users WHERE user_id = ? AND account_token = ?',
+      'SELECT avatar_url, avatar_path, is_favorite, favorite_manual FROM users WHERE user_id = ? AND account_token = ?',
       [userId, accountToken]
     );
 
@@ -369,20 +376,47 @@ class WakieDB {
       [userId, accountToken]
     );
     const actualTopicCount = topicCountRow ? topicCountRow.cnt : 0;
+    const inFavesFlag = (options.inFaves === true || options.inFaves === 'yes') ? 1 : 0;
 
     if (existing) {
+      const nextFav = (options.syncFave && !existing.favorite_manual && inFavesFlag)
+        ? 1
+        : (existing.is_favorite ? 1 : 0);
       this._run(`
-        UPDATE users SET name = ?, age = ?, country = ?, avatar_url = ?, last_seen = ?, topics_found = ?
+        UPDATE users SET name = ?, age = ?, country = ?, avatar_url = ?, last_seen = ?, topics_found = ?, is_favorite = ?
         WHERE user_id = ? AND account_token = ?
-      `, [name, age, country, avatarUrl || existing.avatar_url, now, actualTopicCount, userId, accountToken]);
+      `, [name, age, country, avatarUrl || existing.avatar_url, now, actualTopicCount, nextFav, userId, accountToken]);
       return actualTopicCount;
     } else {
       this._run(`
-        INSERT INTO users(user_id, account_token, name, age, country, avatar_url, topics_found, first_seen, last_seen)
-        VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `, [userId, accountToken, name, age, country, avatarUrl, actualTopicCount, now, now]);
+        INSERT INTO users(user_id, account_token, name, age, country, avatar_url, topics_found, is_favorite, favorite_manual, first_seen, last_seen)
+        VALUES(?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+      `, [userId, accountToken, name, age, country, avatarUrl, actualTopicCount, inFavesFlag, now, now]);
       return actualTopicCount;
     }
+  }
+
+  setUserFavorite(accountToken, userId, isFavorite, fallbackUser = null) {
+    if (!accountToken || !userId) return false;
+    const now = new Date().toISOString();
+    const favInt = isFavorite ? 1 : 0;
+    const existing = this._queryOne(
+      'SELECT user_id FROM users WHERE user_id = ? AND account_token = ?',
+      [userId, accountToken]
+    );
+
+    if (existing) {
+      this._run(
+        'UPDATE users SET is_favorite = ?, favorite_manual = 1 WHERE user_id = ? AND account_token = ?',
+        [favInt, userId, accountToken]
+      );
+    } else {
+      this._run(`
+        INSERT INTO users(user_id, account_token, name, age, country, avatar_url, topics_found, is_favorite, favorite_manual, first_seen, last_seen)
+        VALUES(?, ?, ?, 'N/A', 'Unknown', ?, 0, ?, 1, ?, ?)
+      `, [userId, accountToken, fallbackUser?.name || 'Unknown', fallbackUser?.avatar_url || '', favInt, now, now]);
+    }
+    return true;
   }
 
   getUserById(accountToken, userId) {
@@ -479,18 +513,20 @@ class WakieDB {
     let conditions = ['topics.account_token = ?'];
     let params = [accountToken];
 
-    if (feedType && feedType !== 'all') {
-      conditions.push('feed_type = ?');
+    if (feedType === 'personal') {
+      conditions.push("(topics.feed_type = 'personal' OR COALESCE(users.is_favorite, 0) = 1)");
+    } else if (feedType && feedType !== 'all') {
+      conditions.push('topics.feed_type = ?');
       params.push(feedType);
     }
 
     if (userId) {
-      conditions.push('author_id = ?');
+      conditions.push('topics.author_id = ?');
       params.push(userId);
     }
 
     if (search) {
-      conditions.push('(author_name LIKE ? OR title LIKE ?)');
+      conditions.push('(topics.author_name LIKE ? OR topics.title LIKE ?)');
       params.push(`%${search}%`, `%${search}%`);
     }
 
@@ -498,11 +534,11 @@ class WakieDB {
     params.push(limit, offset);
 
     return this._queryAll(`
-      SELECT topics.*, users.topics_found as author_topics
+      SELECT topics.*, users.topics_found as author_topics, COALESCE(users.is_favorite, 0) as is_favorite
       FROM topics
       LEFT JOIN users ON topics.author_id = users.user_id AND topics.account_token = users.account_token
       ${where}
-      ORDER BY COALESCE(created_at, fetched_at) DESC, topic_id DESC
+      ORDER BY COALESCE(topics.created_at, topics.fetched_at) DESC, topics.topic_id DESC
       LIMIT ? OFFSET ?
     `, params).map(row => this._parseTopicRow(row));
   }
@@ -523,18 +559,20 @@ class WakieDB {
     ];
     let params = [accountToken, beforeTopic.created_at, beforeTopic.created_at, beforeTopic.topic_id];
 
-    if (feedType && feedType !== 'all') {
-      conditions.push('feed_type = ?');
+    if (feedType === 'personal') {
+      conditions.push("(topics.feed_type = 'personal' OR COALESCE(users.is_favorite, 0) = 1)");
+    } else if (feedType && feedType !== 'all') {
+      conditions.push('topics.feed_type = ?');
       params.push(feedType);
     }
 
     if (userId) {
-      conditions.push('author_id = ?');
+      conditions.push('topics.author_id = ?');
       params.push(userId);
     }
 
     if (search) {
-      conditions.push('(author_name LIKE ? OR title LIKE ?)');
+      conditions.push('(topics.author_name LIKE ? OR topics.title LIKE ?)');
       params.push(`%${search}%`, `%${search}%`);
     }
 
@@ -542,11 +580,11 @@ class WakieDB {
     params.push(limit);
 
     return this._queryAll(`
-      SELECT topics.*, users.topics_found as author_topics
+      SELECT topics.*, users.topics_found as author_topics, COALESCE(users.is_favorite, 0) as is_favorite
       FROM topics
       LEFT JOIN users ON topics.author_id = users.user_id AND topics.account_token = users.account_token
       ${where}
-      ORDER BY COALESCE(created_at, fetched_at) DESC, topic_id DESC
+      ORDER BY COALESCE(topics.created_at, topics.fetched_at) DESC, topics.topic_id DESC
       LIMIT ?
     `, params).map(row => this._parseTopicRow(row));
   }
@@ -554,26 +592,33 @@ class WakieDB {
   getTopicsCount(accountToken, feedType = null, userId = null, search = null) {
     if (!accountToken) return 0;
 
-    let conditions = ['account_token = ?'];
+    let conditions = ['topics.account_token = ?'];
     let params = [accountToken];
 
-    if (feedType && feedType !== 'all') {
-      conditions.push('feed_type = ?');
+    if (feedType === 'personal') {
+      conditions.push("(topics.feed_type = 'personal' OR COALESCE(users.is_favorite, 0) = 1)");
+    } else if (feedType && feedType !== 'all') {
+      conditions.push('topics.feed_type = ?');
       params.push(feedType);
     }
 
     if (userId) {
-      conditions.push('author_id = ?');
+      conditions.push('topics.author_id = ?');
       params.push(userId);
     }
 
     if (search) {
-      conditions.push('(author_name LIKE ? OR title LIKE ?)');
+      conditions.push('(topics.author_name LIKE ? OR topics.title LIKE ?)');
       params.push(`%${search}%`, `%${search}%`);
     }
 
     const where = 'WHERE ' + conditions.join(' AND ');
-    const result = this._queryOne(`SELECT COUNT(*) as count FROM topics ${where}`, params);
+    const result = this._queryOne(`
+      SELECT COUNT(*) as count
+      FROM topics
+      LEFT JOIN users ON topics.author_id = users.user_id AND topics.account_token = users.account_token
+      ${where}
+    `, params);
     return result ? result.count : 0;
   }
 
@@ -613,21 +658,47 @@ class WakieDB {
     `, [chatId, accountToken, otherUserId, otherName, avatarUrl, lastMessage, unreadCount, updatedAt, day]);
   }
 
-  getChats(accountToken, limit = 100, offset = 0) {
+  _buildChatsSearchClause(search) {
+    const term = typeof search === 'string' ? search.trim() : '';
+    if (!term) return { clause: '', params: [] };
+    const like = `%${term}%`;
+    return {
+      clause: ` AND (
+        COALESCE(chats.other_name, users.name, '') LIKE ?
+        OR COALESCE(chats.last_message, '') LIKE ?
+        OR EXISTS (
+          SELECT 1 FROM messages m
+          WHERE m.chat_id = chats.chat_id
+            AND m.account_token = chats.account_token
+            AND m.text LIKE ?
+        )
+      )`,
+      params: [like, like, like]
+    };
+  }
+
+  getChats(accountToken, limit = 100, offset = 0, search = null) {
     if (!accountToken) return [];
+    const { clause, params } = this._buildChatsSearchClause(search);
     return this._queryAll(`
       SELECT chats.*, COALESCE(chats.other_name, users.name) as other_name, COALESCE(chats.avatar_url, users.avatar_url) as avatar_url
       FROM chats
       LEFT JOIN users ON chats.other_user_id = users.user_id AND chats.account_token = users.account_token
-      WHERE chats.account_token = ?
+      WHERE chats.account_token = ?${clause}
       ORDER BY updated_at DESC
       LIMIT ? OFFSET ?
-    `, [accountToken, limit, offset]);
+    `, [accountToken, ...params, limit, offset]);
   }
 
-  getChatsCount(accountToken) {
+  getChatsCount(accountToken, search = null) {
     if (!accountToken) return 0;
-    const result = this._queryOne('SELECT COUNT(*) as count FROM chats WHERE account_token = ?', [accountToken]);
+    const { clause, params } = this._buildChatsSearchClause(search);
+    const result = this._queryOne(`
+      SELECT COUNT(*) as count
+      FROM chats
+      LEFT JOIN users ON chats.other_user_id = users.user_id AND chats.account_token = users.account_token
+      WHERE chats.account_token = ?${clause}
+    `, [accountToken, ...params]);
     return result ? result.count : 0;
   }
 
@@ -665,20 +736,125 @@ class WakieDB {
     return { ...row, attachments };
   }
 
-  getMessages(accountToken, chatId, limit = 50, offset = 0) {
+  getMessages(accountToken, chatId, limit = 50, offset = 0, search = null, imagesOnly = false) {
     if (!accountToken) return [];
+    const conditions = ['account_token = ?', 'chat_id = ?'];
+    const params = [accountToken, chatId];
+
+    const term = typeof search === 'string' ? search.trim() : '';
+    if (term) {
+      conditions.push('text LIKE ?');
+      params.push(`%${term}%`);
+    }
+    if (imagesOnly) {
+      conditions.push("attachments IS NOT NULL AND attachments != '' AND attachments != '[]'");
+    }
+
     const rows = this._queryAll(`
       SELECT * FROM messages 
-      WHERE account_token = ? AND chat_id = ? 
+      WHERE ${conditions.join(' AND ')} 
       ORDER BY created_ts DESC 
       LIMIT ? OFFSET ?
-    `, [accountToken, chatId, limit, offset]);
+    `, [...params, limit, offset]);
     return rows.map(row => this._parseMessageRow(row));
   }
 
-  getMessagesCount(accountToken, chatId) {
+  getMessagesCount(accountToken, chatId, search = null, imagesOnly = false) {
     if (!accountToken) return 0;
-    const result = this._queryOne('SELECT COUNT(*) as count FROM messages WHERE account_token = ? AND chat_id = ?', [accountToken, chatId]);
+    const conditions = ['account_token = ?', 'chat_id = ?'];
+    const params = [accountToken, chatId];
+
+    const term = typeof search === 'string' ? search.trim() : '';
+    if (term) {
+      conditions.push('text LIKE ?');
+      params.push(`%${term}%`);
+    }
+    if (imagesOnly) {
+      conditions.push("attachments IS NOT NULL AND attachments != '' AND attachments != '[]'");
+    }
+
+    const result = this._queryOne(`SELECT COUNT(*) as count FROM messages WHERE ${conditions.join(' AND ')}`, params);
+    return result ? result.count : 0;
+  }
+
+  _buildChatImagesClause(accountToken, search = null, chatId = null) {
+    const conditions = [
+      'm.account_token = ?',
+      "m.attachments IS NOT NULL AND m.attachments != '' AND m.attachments != '[]'"
+    ];
+    const params = [accountToken];
+
+    if (chatId) {
+      conditions.push('m.chat_id = ?');
+      params.push(chatId);
+    }
+
+    const term = typeof search === 'string' ? search.trim() : '';
+    if (term) {
+      const like = `%${term}%`;
+      conditions.push("(COALESCE(c.other_name, u.name, '') LIKE ? OR COALESCE(m.text, '') LIKE ? OR m.attachments LIKE ?)");
+      params.push(like, like, like);
+    }
+
+    return { where: conditions.join(' AND '), params };
+  }
+
+  getChatImages(accountToken, limit = 100, offset = 0, search = null, chatId = null) {
+    if (!accountToken) return [];
+    const { where, params } = this._buildChatImagesClause(accountToken, search, chatId);
+    const rows = this._queryAll(`
+      SELECT
+        m.*,
+        COALESCE(c.other_name, u.name, 'Unknown') as other_name,
+        c.other_user_id as other_user_id,
+        COALESCE(c.avatar_url, u.avatar_url, '') as avatar_url
+      FROM messages m
+      LEFT JOIN chats c ON m.chat_id = c.chat_id AND m.account_token = c.account_token
+      LEFT JOIN users u ON c.other_user_id = u.user_id AND c.account_token = u.account_token
+      WHERE ${where}
+      ORDER BY m.created_ts DESC
+      LIMIT ? OFFSET ?
+    `, [...params, limit, offset]);
+
+    const gallery = [];
+    for (const row of rows) {
+      const parsed = this._parseMessageRow(row);
+      for (let i = 0; i < parsed.attachments.length; i++) {
+        const raw = parsed.attachments[i];
+        const att = typeof raw === 'string' ? { url: raw, type: 'image' } : raw;
+        if (!att || !att.url) continue;
+        gallery.push({
+          id: `${parsed.message_id}_${i}`,
+          message_id: parsed.message_id,
+          chat_id: parsed.chat_id,
+          sender_id: parsed.sender_id,
+          other_name: parsed.other_name,
+          other_user_id: parsed.other_user_id,
+          avatar_url: parsed.avatar_url,
+          created_at: parsed.created_at,
+          created_ts: parsed.created_ts,
+          text: parsed.text,
+          url: att.url,
+          type: att.type || 'image',
+          caption: att.caption || '',
+          width: att.width || null,
+          height: att.height || null,
+        });
+      }
+    }
+    return gallery;
+  }
+
+  getChatImagesCount(accountToken, search = null, chatId = null) {
+    if (!accountToken) return 0;
+    const { where, params } = this._buildChatImagesClause(accountToken, search, chatId);
+    const result = this._queryOne(`
+      SELECT COUNT(*) as count
+      FROM messages m
+      LEFT JOIN chats c ON m.chat_id = c.chat_id AND m.account_token = c.account_token
+      LEFT JOIN users u ON c.other_user_id = u.user_id AND c.account_token = u.account_token
+      WHERE ${where}
+    `, params);
     return result ? result.count : 0;
   }
 
@@ -847,7 +1023,12 @@ class WakieDB {
 
     const totalTopics = this._queryOne('SELECT COUNT(*) as count FROM topics WHERE account_token = ?', [accountToken]);
     const liveCount = this._queryOne("SELECT COUNT(*) as count FROM topics WHERE account_token = ? AND feed_type = 'live'", [accountToken]);
-    const persCount = this._queryOne("SELECT COUNT(*) as count FROM topics WHERE account_token = ? AND feed_type = 'personal'", [accountToken]);
+    const persCount = this._queryOne(`
+      SELECT COUNT(*) as count
+      FROM topics
+      LEFT JOIN users ON topics.author_id = users.user_id AND topics.account_token = users.account_token
+      WHERE topics.account_token = ? AND (topics.feed_type = 'personal' OR COALESCE(users.is_favorite, 0) = 1)
+    `, [accountToken]);
     const myCount = this._queryOne("SELECT COUNT(*) as count FROM topics WHERE account_token = ? AND feed_type = 'my'", [accountToken]);
     const usersCount = this._queryOne('SELECT COUNT(*) as count FROM users WHERE account_token = ?', [accountToken]);
     const visitorCount = this._queryOne('SELECT COUNT(*) as count FROM visitors WHERE account_token = ?', [accountToken]);

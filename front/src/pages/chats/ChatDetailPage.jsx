@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
-import { chatsApi, profileApi } from '../../services/api';
-import { Avatar, Button, Card, PageLoader, EmptyState } from '../../components/ui';
+import { chatsApi, profileApi, resolveWakieImageUrl } from '../../services/api';
+import { Avatar, Button, Card, Input, PageLoader, EmptyState, ImageModal } from '../../components/ui';
 import { MessageBubble } from '../../components/chats';
 
 export function ChatDetailPage() {
@@ -13,9 +13,28 @@ export function ChatDetailPage() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [chat, setChat] = useState(null);
   const [messages, setMessages] = useState([]);
+  const [chatImages, setChatImages] = useState([]);
+  const [chatImagesTotal, setChatImagesTotal] = useState(0);
+  const [viewMode, setViewMode] = useState('messages'); // 'messages' | 'images'
+  const [searchInput, setSearchInput] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [previewImage, setPreviewImage] = useState(null);
   const [selfUserId, setSelfUserId] = useState(null);
   const [hasMore, setHasMore] = useState(false);
   const pageSize = 50;
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSearchQuery(searchInput.trim());
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
+
+  useEffect(() => {
+    setSearchInput('');
+    setSearchQuery('');
+    setViewMode('messages');
+  }, [chatId]);
 
   const messagesEndRef = useRef(null);
   const scrollContainerRef = useRef(null);
@@ -35,11 +54,23 @@ export function ChatDetailPage() {
         scrollFromBottom = container.scrollHeight - container.scrollTop;
       }
 
-      const [msgData, chatsData, profileData] = await Promise.all([
-        chatsApi.getMessages(chatId, { limit: pageSize, offset }),
+      const [msgData, imgData, chatsData, profileData] = await Promise.all([
+        chatsApi.getMessages(chatId, {
+          limit: pageSize,
+          offset,
+          ...(searchQuery ? { search: searchQuery } : {}),
+        }),
+        chatsApi.getImages({
+          chat_id: chatId,
+          limit: 200,
+          ...(searchQuery ? { search: searchQuery } : {}),
+        }),
         chatsApi.get({ limit: 200 }),
         profileApi.get().catch(() => null),
       ]);
+
+      setChatImages(imgData?.images || []);
+      setChatImagesTotal(imgData?.total || 0);
 
       const msgs = msgData.messages || [];
 
@@ -101,7 +132,7 @@ export function ChatDetailPage() {
       setLoading(false);
       setLoadingMore(false);
     }
-  }, [chatId]);
+  }, [chatId, searchQuery]);
 
   // Initial load + one-time WS message sync per chatId (or upon reconnect)
   useEffect(() => {
@@ -150,11 +181,25 @@ export function ChatDetailPage() {
     }
   };
 
-  if (loading && messages.length === 0) {
+  const formatImageDateTime = (dateStr, createdTs) => {
+    const raw = dateStr || (createdTs ? Number(createdTs) * 1000 : null);
+    if (!raw) return '';
+    const d = new Date(raw);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toLocaleString([], {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  };
+
+  if (loading && messages.length === 0 && !searchQuery) {
     return <PageLoader />;
   }
 
-  if (!chat && messages.length === 0) {
+  if (!chat && messages.length === 0 && !searchQuery) {
     return (
       <EmptyState
         title="Chat not found"
@@ -166,67 +211,176 @@ export function ChatDetailPage() {
 
   return (
     <div className="space-y-4">
-      <Button variant="ghost" onClick={() => navigate('/chats')}>
-        ← Back to Chats
-      </Button>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Button variant="ghost" onClick={() => navigate('/chats')}>
+          ← Back to Chats
+        </Button>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setViewMode('messages')}
+            className={`px-3 py-1.5 text-sm font-medium rounded-lg transition-colors ${
+              viewMode === 'messages'
+                ? 'bg-blue-600 text-white'
+                : 'bg-white text-gray-700 border border-gray-300 hover:bg-gray-50'
+            }`}
+          >
+            Messages
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('images')}
+            className={`px-3 py-1.5 text-sm font-medium rounded-lg transition-colors ${
+              viewMode === 'images'
+                ? 'bg-blue-600 text-white'
+                : 'bg-white text-gray-700 border border-gray-300 hover:bg-gray-50'
+            }`}
+          >
+            Images ({chatImagesTotal})
+          </button>
+        </div>
+      </div>
 
       <Card>
-        <div className="flex items-center gap-3">
-          <Avatar src={chat?.avatar_url} name={chat?.other_name} size="lg" />
-          <div>
-            <h2 className="text-lg font-semibold text-gray-800">
-              {chat?.other_name || 'Unknown'}
-            </h2>
-            {chat?.updated_at && (
-              <p className="text-xs text-gray-500">
-                Last activity: {new Date(chat.updated_at).toLocaleString()}
-              </p>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <Avatar src={chat?.avatar_url} name={chat?.other_name} size="lg" />
+            <div>
+              <h2 className="text-lg font-semibold text-gray-800">
+                {chat?.other_name || 'Unknown'}
+              </h2>
+              {chat?.updated_at && (
+                <p className="text-xs text-gray-500">
+                  Last activity: {new Date(chat.updated_at).toLocaleString()}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 sm:w-80">
+            <Input
+              placeholder={viewMode === 'images' ? 'Search images in chat...' : 'Search messages in chat...'}
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              className="flex-1"
+            />
+            {searchInput && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setSearchInput('');
+                  setSearchQuery('');
+                }}
+              >
+                Clear
+              </Button>
             )}
           </div>
         </div>
       </Card>
 
-      <div 
-        ref={scrollContainerRef} 
-        className="h-[500px] overflow-y-auto flex flex-col p-4 bg-gray-50 rounded-lg shadow"
-      >
-        <div className="sticky top-0 z-10 flex justify-center gap-2 mb-4 py-1 bg-gray-50/95 backdrop-blur-sm">
-          {hasMore && (
-            <Button variant="outline" size="sm" onClick={handleLoadMoreDB} loading={loadingMore}>
-              Load Older from DB
-            </Button>
-          )}
-          {connected && (
-            <Button variant="primary" size="sm" onClick={handleFetchOlderServer} loading={loadingMore}>
-              {messages.length > 0 ? 'Fetch Older from Server' : 'Fetch Messages from Server'}
-            </Button>
+      {viewMode === 'images' ? (
+        <div className="p-4 bg-white rounded-lg shadow border border-gray-200">
+          {chatImages.length === 0 ? (
+            <EmptyState
+              title={searchQuery ? 'No matching images' : 'No images in this chat'}
+              description={
+                searchQuery
+                  ? `No images matched "${searchQuery}".`
+                  : 'Fetch older messages from server to check earlier history for shared images.'
+              }
+            />
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+              {chatImages.map((img) => {
+                const resolvedSrc = resolveWakieImageUrl(img.url);
+                const timestampLabel = formatImageDateTime(img.created_at, img.created_ts);
+                return (
+                  <button
+                    key={img.id}
+                    type="button"
+                    onClick={() =>
+                      setPreviewImage({
+                        src: resolvedSrc,
+                        title: img.caption || `${chat?.other_name || 'Chat'} — Image`,
+                        subtitle: timestampLabel,
+                      })
+                    }
+                    className="group relative aspect-square rounded-lg border border-gray-200 bg-gray-100 overflow-hidden text-left focus:outline-none focus:ring-2 focus:ring-blue-400"
+                    title="Click to zoom & download"
+                  >
+                    <img
+                      src={resolvedSrc}
+                      alt={img.caption || 'Chat image'}
+                      loading="lazy"
+                      className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform"
+                    />
+                    <span className="absolute bottom-1.5 left-1.5 right-1.5 bg-black/65 text-white text-[11px] px-2 py-0.5 rounded truncate">
+                      {timestampLabel}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           )}
         </div>
-
-        {messages.length === 0 && !loading ? (
-          <EmptyState title="No messages" description="No messages found in this chat." />
-        ) : (
-          <div className="flex flex-col space-y-4">
-            {messages.map((msg, index) => {
-              const prevMsg = messages[index - 1];
-              const showAvatar = !prevMsg || prevMsg.sender_id !== msg.sender_id;
-              const isOwn = selfUserId ? msg.sender_id === selfUserId : msg.sender_id !== chat?.other_user_id;
-              
-              return (
-                <MessageBubble
-                  key={msg.message_id}
-                  message={msg}
-                  isOwn={isOwn}
-                  showAvatar={showAvatar}
-                  avatarUrl={chat?.avatar_url}
-                  otherName={chat?.other_name}
-                />
-              );
-            })}
-            <div ref={messagesEndRef} />
+      ) : (
+        <div
+          ref={scrollContainerRef}
+          className="h-[500px] overflow-y-auto flex flex-col px-4 pb-4 bg-gray-50 rounded-lg shadow"
+        >
+          <div className="sticky top-0 z-10 flex justify-center gap-2 -mx-4 px-4 pt-3 pb-2.5 mb-4 bg-gray-50 border-b border-gray-200">
+            {hasMore && (
+              <Button variant="outline" size="sm" onClick={handleLoadMoreDB} loading={loadingMore}>
+                Load Older from DB
+              </Button>
+            )}
+            {connected && !searchQuery && (
+              <Button variant="primary" size="sm" onClick={handleFetchOlderServer} loading={loadingMore}>
+                {messages.length > 0 ? 'Fetch Older from Server' : 'Fetch Messages from Server'}
+              </Button>
+            )}
           </div>
-        )}
-      </div>
+
+          {messages.length === 0 && !loading ? (
+            <EmptyState
+              title={searchQuery ? 'No matching messages' : 'No messages'}
+              description={searchQuery ? `No messages matched "${searchQuery}".` : 'No messages found in this chat.'}
+            />
+          ) : (
+            <div className="flex flex-col space-y-4">
+              {messages.map((msg, index) => {
+                const prevMsg = messages[index - 1];
+                const showAvatar = !prevMsg || prevMsg.sender_id !== msg.sender_id;
+                const isOwn = selfUserId ? msg.sender_id === selfUserId : msg.sender_id !== chat?.other_user_id;
+
+                return (
+                  <MessageBubble
+                    key={msg.message_id}
+                    message={msg}
+                    isOwn={isOwn}
+                    showAvatar={showAvatar}
+                    avatarUrl={chat?.avatar_url}
+                    otherName={chat?.other_name}
+                  />
+                );
+              })}
+              <div ref={messagesEndRef} />
+            </div>
+          )}
+        </div>
+      )}
+
+      <ImageModal
+        isOpen={Boolean(previewImage)}
+        onClose={() => setPreviewImage(null)}
+        src={previewImage?.src}
+        title={previewImage?.title}
+        subtitle={previewImage?.subtitle}
+      />
     </div>
   );
 }

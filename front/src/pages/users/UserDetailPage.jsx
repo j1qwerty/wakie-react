@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { usersApi, topicsApi } from '../../services/api';
-import { Avatar, Button, Card, PageLoader, EmptyState } from '../../components/ui';
+import { Avatar, Button, Card, PageLoader, EmptyState, FavoriteStarButton } from '../../components/ui';
 import { TopicCard } from '../../components/feed';
 
 export function UserDetailPage() {
@@ -76,7 +76,19 @@ export function UserDetailPage() {
 
       <Card>
         <div className="flex items-start gap-4">
-          <Avatar src={user.avatar_url} name={user.name} size="xl" />
+          <div className="flex flex-col items-center gap-1 shrink-0">
+            <Avatar src={user.avatar_url} name={user.name} size="xl" />
+            <FavoriteStarButton
+              userId={user.user_id}
+              isFavorite={Boolean(user.is_favorite)}
+              userName={user.name}
+              avatarUrl={user.avatar_url}
+              onChange={(uid, nextFav) => {
+                setUser(prev => (prev ? { ...prev, is_favorite: nextFav ? 1 : 0 } : prev));
+                setTopics(prev => prev.map(t => (t.author_id === uid ? { ...t, is_favorite: nextFav ? 1 : 0 } : t)));
+              }}
+            />
+          </div>
           
           <div className="flex-1">
             <h2 className="text-xl font-bold text-gray-800">{user.name}</h2>

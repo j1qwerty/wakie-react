@@ -165,6 +165,9 @@ class WakieTracker {
       } else if (reqId.startsWith('user.get_own_profile')) {
         console.log('[Tracker] Matching own profile:', reqId);
         this._handleOwnProfileResponse(data);
+      } else if (reqId.startsWith('faves.get_faves_list')) {
+        console.log('[Tracker] Matching faves list:', reqId);
+        this._handleFavesListResponse(data);
       } else if (reqId.startsWith('chat_list_') || reqId.startsWith('chat.get_list')) {
         // Match chat_list_xxx or chat.get_list_xxx patterns for chat list
         console.log('[Tracker] Matching chat list:', reqId);
@@ -403,9 +406,10 @@ class WakieTracker {
         );
       }
 
-      // Fetch own profile, visitors, and initial my topics right after login
+      // Fetch own profile, visitors, favorites, and initial my topics right after login
       this.fetchOwnProfile();
       this.fetchVisitors(50, false);
+      this.fetchFavorites();
       feedModule.fetchMyTopics(this, this.ws, null, 50);
     } else if (content.error) {
       this.lastLoginError = content.error;
@@ -549,6 +553,53 @@ class WakieTracker {
     feedModule.fetchUserTopics(this, this.ws, userId, lastId, limit);
   }
 
+  fetchFavorites(lastId = null, limit = 50) {
+    if (!this.isConnected || !this.ws || !this.selfUserId) return;
+    const payload = {
+      action: "faves.get_faves_list",
+      content: {
+        user_id: this.selfUserId,
+        direction: "desc",
+        limit: limit,
+        ...(lastId ? { last_id: lastId } : {})
+      },
+      request_id: `faves.get_faves_list_${Date.now()}`,
+      type: "request"
+    };
+    this.ws.send(JSON.stringify(payload));
+    this.logTraffic("Sent", payload);
+  }
+
+  _handleFavesListResponse(data) {
+    const accountToken = this.getActiveAccount();
+    if (!accountToken) return;
+    const items = Array.isArray(data.content)
+      ? data.content
+      : (Array.isArray(data.content?.items) ? data.content.items : []);
+
+    for (const item of items) {
+      const userObj = (item && typeof item.user === 'object') ? item.user : item;
+      if (!userObj || !userObj.id) continue;
+      let avatarUrl = '';
+      if (typeof userObj.avatar === 'string') avatarUrl = userObj.avatar.replace('{size}', '304');
+      else if (userObj.avatar && typeof userObj.avatar === 'object') avatarUrl = (userObj.avatar.url || '').replace('{size}', '304');
+      const country = (userObj.country && userObj.country.title) || 'Unknown';
+      this.db.upsertUser(
+        accountToken,
+        userObj.id,
+        userObj.name || 'Unknown',
+        userObj.age || 'N/A',
+        country,
+        avatarUrl,
+        { inFaves: true, syncFave: true }
+      );
+    }
+  }
+
+  setUserFavorite(userId, isFavorite, fallbackUser = null) {
+    return this.db.setUserFavorite(this.getActiveAccount(), userId, isFavorite, fallbackUser);
+  }
+
   fetchOwnProfile() {
     if (!this.isConnected || !this.ws) return;
     const payload = {
@@ -635,20 +686,28 @@ class WakieTracker {
     return this.db.getStats(this.activeAccountToken);
   }
 
-  getChatsForApi(limit = 100, offset = 0) {
-    return this.db.getChats(this.activeAccountToken, limit, offset);
+  getChatsForApi(limit = 100, offset = 0, search = null) {
+    return this.db.getChats(this.activeAccountToken, limit, offset, search);
   }
 
-  getChatsCount() {
-    return this.db.getChatsCount(this.activeAccountToken);
+  getChatsCount(search = null) {
+    return this.db.getChatsCount(this.activeAccountToken, search);
   }
 
-  getMessagesForApi(chatId, limit = 50, offset = 0) {
-    return this.db.getMessages(this.activeAccountToken, chatId, limit, offset);
+  getMessagesForApi(chatId, limit = 50, offset = 0, search = null, imagesOnly = false) {
+    return this.db.getMessages(this.activeAccountToken, chatId, limit, offset, search, imagesOnly);
   }
 
-  getMessagesCount(chatId) {
-    return this.db.getMessagesCount(this.activeAccountToken, chatId);
+  getMessagesCount(chatId, search = null, imagesOnly = false) {
+    return this.db.getMessagesCount(this.activeAccountToken, chatId, search, imagesOnly);
+  }
+
+  getChatImagesForApi(limit = 100, offset = 0, search = null, chatId = null) {
+    return this.db.getChatImages(this.activeAccountToken, limit, offset, search, chatId);
+  }
+
+  getChatImagesCount(search = null, chatId = null) {
+    return this.db.getChatImagesCount(this.activeAccountToken, search, chatId);
   }
 
   getComments(topicId) {

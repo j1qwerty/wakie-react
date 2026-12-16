@@ -8,3 +8,4 @@ export { Badge } from './Badge';
 export { Loader, PageLoader } from './Loader';
 export { Tabs } from './Tabs';
 export { EmptyState } from './EmptyState';
+export { FavoriteStarButton } from './FavoriteStarButton';

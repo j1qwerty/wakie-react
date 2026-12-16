@@ -343,6 +343,7 @@ function parseSingleTopic(tracker, topic, feedType = "live") {
 
   const accountToken = tracker.getActiveAccount();
   let topicsCount = 1;
+  const inFaves = author.in_faves === 'yes' || wrapperAuthor.in_faves === 'yes';
 
   if (aid && accountToken) {
     if (aid === tracker.selfUserId) {
@@ -352,7 +353,7 @@ function parseSingleTopic(tracker, topic, feedType = "live") {
     const age = author.age || wrapperAuthor.age || "N/A";
     const country = (author.country && author.country.title) || (wrapperAuthor.country && wrapperAuthor.country.title) || "Unknown";
 
-    topicsCount = tracker.db.upsertUser(accountToken, aid, aname, age, country, aurl);
+    topicsCount = tracker.db.upsertUser(accountToken, aid, aname, age, country, aurl, { inFaves });
   }
 
   tracker.db.upsertTopic(

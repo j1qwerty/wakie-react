@@ -1,7 +1,7 @@
 import React from 'react';
-import { Avatar, Badge } from '../ui';
+import { Avatar, FavoriteStarButton } from '../ui';
 
-export function UserCard({ user, onClick }) {
+export function UserCard({ user, onClick, onFavoriteChange }) {
   const formatDate = (dateStr) => {
     if (!dateStr) return '';
     return new Date(dateStr).toLocaleDateString();
@@ -13,11 +13,20 @@ export function UserCard({ user, onClick }) {
       className="bg-white rounded-lg shadow-sm border border-gray-200 p-4 hover:shadow-md transition-shadow cursor-pointer"
     >
       <div className="flex items-center gap-3">
-        <Avatar 
-          src={user.avatar_url} 
-          name={user.name} 
-          size="lg" 
-        />
+        <div className="flex flex-col items-center gap-1 shrink-0">
+          <Avatar 
+            src={user.avatar_url} 
+            name={user.name} 
+            size="lg" 
+          />
+          <FavoriteStarButton
+            userId={user.user_id}
+            isFavorite={Boolean(user.is_favorite)}
+            userName={user.name}
+            avatarUrl={user.avatar_url}
+            onChange={onFavoriteChange}
+          />
+        </div>
         
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2">
