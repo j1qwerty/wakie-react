@@ -190,6 +190,31 @@ app.get('/visitors', (req, res) => {
   });
 });
 
+app.get('/faves', (req, res) => {
+  const { direction, search } = req.query;
+  const dir = direction === 'sent' || direction === 'received' ? direction : null;
+  const faves = tracker.getFavesForApi(dir, search || null);
+  const accountToken = tracker.getActiveAccount();
+  const counts = {
+    my_faves: tracker.db.getFavesCount(accountToken, 'sent'),
+    faved_me: tracker.db.getFavesCount(accountToken, 'received'),
+  };
+  sendJson(res, {
+    faves,
+    total: faves.length,
+    counts,
+    direction: dir,
+  });
+});
+
+app.post('/load_faves', (req, res) => {
+  if (!tracker.isConnected || !tracker.ws) {
+    return sendJson(res, { error: 'WebSocket not connected. Please connect first.' }, 503);
+  }
+  tracker.fetchFaves();
+  sendJson(res, { result: 'faves_load_requested' });
+});
+
 app.post('/load_visitors', (req, res) => {
   if (!tracker.isConnected || !tracker.ws) {
     return sendJson(res, { error: 'WebSocket not connected. Please connect first.' }, 503);

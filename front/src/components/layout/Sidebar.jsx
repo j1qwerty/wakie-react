@@ -31,6 +31,15 @@ const navItems = [
     ),
   },
   {
+    path: '/faves',
+    label: 'Faves',
+    icon: (
+      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" />
+      </svg>
+    ),
+  },
+  {
     path: '/visitors',
     label: 'Visitors',
     icon: (
@@ -93,6 +102,11 @@ export function Sidebar() {
                   {stats.users_count}
                 </span>
               )}
+              {item.path === '/faves' && stats.faved_me_count > 0 && (
+                <span className="ml-auto text-xs text-gray-500">
+                  {stats.faved_me_count}
+                </span>
+              )}
               {item.path === '/visitors' && (stats.stored_visitors > 0 || stats.visitor_count > 0) && (
                 <span className="ml-auto text-xs text-gray-500">
                   {stats.stored_visitors || stats.visitor_count}
@@ -108,6 +122,8 @@ export function Sidebar() {
           <p>Live: {stats.live_topics}</p>
           <p>Personal: {stats.personal_topics}</p>
           <p>My Topics: {stats.my_topics}</p>
+          <p>Faved Me: {stats.faved_me_count || 0}</p>
+          <p>My Faves: {stats.my_faves_count || 0}</p>
           <p>Visitors: {stats.stored_visitors || 0}</p>
         </div>
       </div>

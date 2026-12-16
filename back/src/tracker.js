@@ -24,6 +24,7 @@ class WakieTracker {
     this.userBasicInfo = {};
     this.userStats = {};
     this.profileVisitorCount = 0;
+    this.favesSync = {};
 
     this.db = new WakieDB();
     this.activeAccountToken = null;
@@ -93,6 +94,7 @@ class WakieTracker {
     this.userBasicInfo = {};
     this.userStats = {};
     this.profileVisitorCount = 0;
+    this.favesSync = {};
 
     this._loadDbIntoMemory();
   }
@@ -165,8 +167,8 @@ class WakieTracker {
       } else if (reqId.startsWith('user.get_own_profile')) {
         console.log('[Tracker] Matching own profile:', reqId);
         this._handleOwnProfileResponse(data);
-      } else if (reqId.startsWith('faves.get_faves_list')) {
-        console.log('[Tracker] Matching faves list:', reqId);
+      } else if (reqId.startsWith('faves.get_faves_list') || reqId.startsWith('faves.get_faved_list')) {
+        console.log('[Tracker] Matching faves list:', reqId.split('_')[0]);
         this._handleFavesListResponse(data);
       } else if (reqId.startsWith('chat_list_') || reqId.startsWith('chat.get_list')) {
         // Match chat_list_xxx or chat.get_list_xxx patterns for chat list
@@ -406,10 +408,10 @@ class WakieTracker {
         );
       }
 
-      // Fetch own profile, visitors, favorites, and initial my topics right after login
+      // Fetch own profile, visitors, faves (both directions), and initial my topics right after login
       this.fetchOwnProfile();
       this.fetchVisitors(50, false);
-      this.fetchFavorites();
+      this.fetchFaves();
       feedModule.fetchMyTopics(this, this.ws, null, 50);
     } else if (content.error) {
       this.lastLoginError = content.error;
@@ -553,47 +555,78 @@ class WakieTracker {
     feedModule.fetchUserTopics(this, this.ws, userId, lastId, limit);
   }
 
-  fetchFavorites(lastId = null, limit = 50) {
+  // Fetches BOTH fave directions:
+  //  - faves.get_faves_list -> 'sent'     (people I faved / my faves)
+  //  - faves.get_faved_list -> 'received' (people who faved me)
+  // Pagination cursor is the fave-relationship `id` (NOT user.id).
+  fetchFaves() {
     if (!this.isConnected || !this.ws || !this.selfUserId) return;
+    this.favesSync = {
+      sent: { action: 'faves.get_faves_list', items: [], nextLastId: null, done: false, pages: 0 },
+      received: { action: 'faves.get_faved_list', items: [], nextLastId: null, done: false, pages: 0 },
+    };
+    this._requestFavePage('sent');
+    this._requestFavePage('received');
+  }
+
+  fetchFavorites() {
+    return this.fetchFaves();
+  }
+
+  _requestFavePage(direction) {
+    const st = this.favesSync && this.favesSync[direction];
+    if (!st || st.done || !this.isConnected || !this.ws || !this.selfUserId) return;
     const payload = {
-      action: "faves.get_faves_list",
+      action: st.action,
       content: {
         user_id: this.selfUserId,
-        direction: "desc",
-        limit: limit,
-        ...(lastId ? { last_id: lastId } : {})
+        direction: 'desc',
+        limit: 50,
+        ...(st.nextLastId ? { last_id: st.nextLastId } : {}),
       },
-      request_id: `faves.get_faves_list_${Date.now()}`,
-      type: "request"
+      request_id: `${st.action}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      type: 'request',
     };
     this.ws.send(JSON.stringify(payload));
-    this.logTraffic("Sent", payload);
+    this.logTraffic('Sent', payload);
   }
 
   _handleFavesListResponse(data) {
     const accountToken = this.getActiveAccount();
     if (!accountToken) return;
+    const rid = data.request_id || '';
+    const direction = rid.startsWith('faves.get_faved_list') ? 'received' : 'sent';
+    const st = this.favesSync && this.favesSync[direction];
+    if (!st) return;
+
     const items = Array.isArray(data.content)
       ? data.content
       : (Array.isArray(data.content?.items) ? data.content.items : []);
 
-    for (const item of items) {
-      const userObj = (item && typeof item.user === 'object') ? item.user : item;
-      if (!userObj || !userObj.id) continue;
-      let avatarUrl = '';
-      if (typeof userObj.avatar === 'string') avatarUrl = userObj.avatar.replace('{size}', '304');
-      else if (userObj.avatar && typeof userObj.avatar === 'object') avatarUrl = (userObj.avatar.url || '').replace('{size}', '304');
-      const country = (userObj.country && userObj.country.title) || 'Unknown';
-      this.db.upsertUser(
-        accountToken,
-        userObj.id,
-        userObj.name || 'Unknown',
-        userObj.age || 'N/A',
-        country,
-        avatarUrl,
-        { inFaves: true, syncFave: true }
-      );
+    st.pages++;
+    if (items.length) {
+      st.items.push(...items);
+      const last = items[items.length - 1];
+      const nextId = last?.id || null;
+      if (items.length < 50 || !nextId || nextId === st.nextLastId) {
+        st.done = true;
+      } else {
+        st.nextLastId = nextId;
+      }
+    } else {
+      st.done = true;
     }
+
+    if (st.done) {
+      const count = this.db.syncFaves(accountToken, direction, st.items);
+      console.log(`[Faves] Synced ${direction}: ${count} users (${st.pages} pages)`);
+    } else {
+      this._requestFavePage(direction);
+    }
+  }
+
+  getFavesForApi(direction = null, search = null) {
+    return this.db.getFaves(this.activeAccountToken, direction, search);
   }
 
   setUserFavorite(userId, isFavorite, fallbackUser = null) {

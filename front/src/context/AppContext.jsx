@@ -15,6 +15,8 @@ export function AppProvider({ children }) {
     stored_visitors: 0,
     visitor_count: 0,
     chats_count: 0,
+    my_faves_count: 0,
+    faved_me_count: 0,
   });
   const [activeAccount, setActiveAccountState] = useState(null);
   const [accounts, setAccounts] = useState([]);
@@ -43,6 +45,8 @@ export function AppProvider({ children }) {
         data.stored_visitors,
         data.visitor_count,
         data.chats_count,
+        data.my_faves_count,
+        data.faved_me_count,
         data.active_token
       ].join('|');
 

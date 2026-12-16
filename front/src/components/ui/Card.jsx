@@ -1,8 +1,8 @@
 import React from 'react';
 
-export function Card({ children, className = '', title, actions }) {
+export function Card({ children, className = '', title, actions, ...rest }) {
   return (
-    <div className={`bg-white rounded-lg shadow ${className}`}>
+    <div className={`bg-white rounded-lg shadow ${className}`} {...rest}>
       {(title || actions) && (
         <div className="px-4 py-3 border-b border-gray-200 flex items-center justify-between">
           {title && <h3 className="text-lg font-semibold text-gray-800">{title}</h3>}

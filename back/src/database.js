@@ -210,6 +210,32 @@ class WakieDB {
     `);
 
     this.db.run(`
+      CREATE TABLE IF NOT EXISTS faves (
+        account_token TEXT NOT NULL,
+        direction TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        fave_id TEXT,
+        name TEXT,
+        avatar_url TEXT,
+        gender TEXT,
+        age TEXT,
+        country TEXT,
+        status TEXT,
+        timezone TEXT,
+        languages TEXT,
+        rating_value REAL DEFAULT 0,
+        rating_count INTEGER DEFAULT 0,
+        in_faves TEXT DEFAULT 'no',
+        fave_created_at TEXT,
+        confirmed_at TEXT,
+        raw TEXT,
+        fetched_at TEXT,
+        fetched_date TEXT,
+        PRIMARY KEY (account_token, direction, user_id)
+      )
+    `);
+
+    this.db.run(`
       CREATE TABLE IF NOT EXISTS sync_state (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         type TEXT,
@@ -266,6 +292,8 @@ class WakieDB {
     this.db.run('CREATE INDEX IF NOT EXISTS idx_users_seen ON users(account_token, last_seen DESC)');
     this.db.run('CREATE INDEX IF NOT EXISTS idx_chats_updated ON chats(account_token, updated_at DESC)');
     this.db.run('CREATE INDEX IF NOT EXISTS idx_messages_chat ON messages(account_token, chat_id, created_ts DESC)');
+    this.db.run('CREATE INDEX IF NOT EXISTS idx_faves_direction ON faves(account_token, direction, fave_created_at DESC)');
+    this.db.run('CREATE INDEX IF NOT EXISTS idx_faves_name ON faves(account_token, name)');
   }
 
   _save() {
@@ -1009,6 +1037,129 @@ class WakieDB {
     });
   }
 
+  // ==================== FAVES (CORE) ====================
+  // direction 'sent'     = faves.get_faves_list  = people I faved (my faves)
+  // direction 'received' = faves.get_faved_list  = people who faved me (faved me)
+  // NOTE: Faves are a Wakie-native concept and are kept completely separate from
+  // the local "favorites" addon stored on users.is_favorite.
+
+  _normalizeFaveItem(item) {
+    const user = (item && typeof item.user === 'object' && item.user) ? item.user : (item || {});
+    let avatarUrl = '';
+    if (typeof user.avatar === 'string') avatarUrl = user.avatar.replace('{size}', '304');
+    else if (user.avatar && typeof user.avatar === 'object') avatarUrl = String(user.avatar.url || '').replace('{size}', '304');
+    const country = (user.country && typeof user.country === 'object')
+      ? (user.country.title || user.country.a2 || '')
+      : (user.country || '');
+    return {
+      user_id: user.id,
+      fave_id: item?.id || null,
+      name: user.name || 'Unknown',
+      avatar_url: avatarUrl,
+      gender: user.gender || '',
+      age: user.age === null || user.age === undefined ? '' : String(user.age),
+      country,
+      status: user.status || '',
+      timezone: user.timezone || '',
+      languages: JSON.stringify(Array.isArray(user.user_languages) ? user.user_languages : []),
+      rating_value: Number(user.rating?.value || 0),
+      rating_count: Number(user.rating?.count || 0),
+      in_faves: user.in_faves === 'yes' ? 'yes' : 'no',
+      fave_created_at: item?.created || null,
+      confirmed_at: item?.confirmed || null,
+      raw: JSON.stringify(item || {}),
+    };
+  }
+
+  syncFaves(accountToken, direction, items) {
+    if (!accountToken || !direction) return 0;
+    const now = new Date().toISOString();
+    const day = now.slice(0, 10);
+
+    // Full replace for this direction (list endpoint is authoritative).
+    this.db.run('DELETE FROM faves WHERE account_token = ? AND direction = ?', [accountToken, direction]);
+
+    let count = 0;
+    for (const item of (items || [])) {
+      const f = this._normalizeFaveItem(item);
+      if (!f.user_id) continue;
+      this.db.run(`
+        INSERT INTO faves (
+          account_token, direction, user_id, fave_id, name, avatar_url, gender, age,
+          country, status, timezone, languages, rating_value, rating_count, in_faves,
+          fave_created_at, confirmed_at, raw, fetched_at, fetched_date
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `, [
+        accountToken, direction, f.user_id, f.fave_id, f.name, f.avatar_url, f.gender, f.age,
+        f.country, f.status, f.timezone, f.languages, f.rating_value, f.rating_count, f.in_faves,
+        f.fave_created_at, f.confirmed_at, f.raw, now, day
+      ]);
+
+      // Keep the global users table populated for profile pages, but NEVER touch
+      // is_favorite/favorite_manual here (that is the separate favorites addon).
+      this.db.run(`
+        INSERT INTO users(user_id, account_token, name, age, country, avatar_url, topics_found, is_favorite, favorite_manual, first_seen, last_seen)
+        VALUES(?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?)
+        ON CONFLICT(user_id, account_token) DO UPDATE SET
+          name = COALESCE(NULLIF(excluded.name, ''), users.name),
+          age = COALESCE(NULLIF(excluded.age, ''), users.age),
+          country = COALESCE(NULLIF(excluded.country, ''), users.country),
+          avatar_url = COALESCE(NULLIF(excluded.avatar_url, ''), users.avatar_url),
+          last_seen = excluded.last_seen
+      `, [f.user_id, accountToken, f.name, f.age || 'N/A', f.country || 'Unknown', f.avatar_url, now, now]);
+      count++;
+    }
+
+    this._save();
+    return count;
+  }
+
+  _parseFaveRow(row) {
+    if (!row) return row;
+    let languages = [];
+    if (row.languages) {
+      try { languages = JSON.parse(row.languages); } catch (e) { languages = []; }
+    }
+    let raw = null;
+    if (row.raw) {
+      try { raw = JSON.parse(row.raw); } catch (e) { raw = null; }
+    }
+    return { ...row, languages, raw };
+  }
+
+  getFaves(accountToken, direction = null, search = null) {
+    if (!accountToken) return [];
+    const conditions = ['account_token = ?'];
+    const params = [accountToken];
+    if (direction) {
+      conditions.push('direction = ?');
+      params.push(direction);
+    }
+    const term = typeof search === 'string' ? search.trim() : '';
+    if (term) {
+      const like = `%${term}%`;
+      conditions.push('(name LIKE ? OR user_id LIKE ? OR country LIKE ?)');
+      params.push(like, like, like);
+    }
+    const rows = this._queryAll(`
+      SELECT * FROM faves
+      WHERE ${conditions.join(' AND ')}
+      ORDER BY (fave_created_at IS NULL), fave_created_at DESC, name ASC
+    `, params);
+    return rows.map(r => this._parseFaveRow(r));
+  }
+
+  getFavesCount(accountToken, direction = null) {
+    if (!accountToken) return 0;
+    let row;
+    if (direction) {
+      row = this._queryOne('SELECT COUNT(*) as count FROM faves WHERE account_token = ? AND direction = ?', [accountToken, direction]);
+    } else {
+      row = this._queryOne('SELECT COUNT(*) as count FROM faves WHERE account_token = ?', [accountToken]);
+    }
+    return row ? row.count : 0;
+  }
+
   getStats(accountToken) {
     if (!accountToken) {
       return {
@@ -1017,7 +1168,9 @@ class WakieDB {
         personal_topics: 0,
         my_topics: 0,
         users_count: 0,
-        stored_visitors: 0
+        stored_visitors: 0,
+        my_faves_count: 0,
+        faved_me_count: 0
       };
     }
 
@@ -1032,6 +1185,8 @@ class WakieDB {
     const myCount = this._queryOne("SELECT COUNT(*) as count FROM topics WHERE account_token = ? AND feed_type = 'my'", [accountToken]);
     const usersCount = this._queryOne('SELECT COUNT(*) as count FROM users WHERE account_token = ?', [accountToken]);
     const visitorCount = this._queryOne('SELECT COUNT(*) as count FROM visitors WHERE account_token = ?', [accountToken]);
+    const myFavesCount = this._queryOne("SELECT COUNT(*) as count FROM faves WHERE account_token = ? AND direction = 'sent'", [accountToken]);
+    const favedMeCount = this._queryOne("SELECT COUNT(*) as count FROM faves WHERE account_token = ? AND direction = 'received'", [accountToken]);
 
     return {
       total_topics: totalTopics ? totalTopics.count : 0,
@@ -1039,7 +1194,9 @@ class WakieDB {
       personal_topics: persCount ? persCount.count : 0,
       my_topics: myCount ? myCount.count : 0,
       users_count: usersCount ? usersCount.count : 0,
-      stored_visitors: visitorCount ? visitorCount.count : 0
+      stored_visitors: visitorCount ? visitorCount.count : 0,
+      my_faves_count: myFavesCount ? myFavesCount.count : 0,
+      faved_me_count: favedMeCount ? favedMeCount.count : 0
     };
   }
 
@@ -1062,6 +1219,7 @@ class WakieDB {
     this._run('DELETE FROM visitors WHERE account_token = ?', [accountToken]);
     this._run('DELETE FROM chats WHERE account_token = ?', [accountToken]);
     this._run('DELETE FROM messages WHERE account_token = ?', [accountToken]);
+    this._run('DELETE FROM faves WHERE account_token = ?', [accountToken]);
     this._run('DELETE FROM app_accounts WHERE token = ?', [accountToken]);
   }
 

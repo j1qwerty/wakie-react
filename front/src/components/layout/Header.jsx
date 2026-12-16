@@ -17,6 +17,10 @@ const navItems = [
     label: 'Chats',
   },
   {
+    path: '/faves',
+    label: 'Faves',
+  },
+  {
     path: '/visitors',
     label: 'Visitors',
   },
@@ -96,6 +100,11 @@ export function Header() {
               `}
             >
               {item.label}
+              {item.path === '/faves' && stats.faved_me_count > 0 && (
+                <span className="ml-1.5 text-xs bg-pink-100 text-pink-700 px-1.5 py-0.5 rounded-full">
+                  {stats.faved_me_count}
+                </span>
+              )}
               {item.path === '/visitors' && (stats.stored_visitors > 0 || stats.visitor_count > 0) && (
                 <span className="ml-1.5 text-xs bg-purple-100 text-purple-700 px-1.5 py-0.5 rounded-full">
                   {stats.stored_visitors || stats.visitor_count}

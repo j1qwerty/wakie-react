@@ -122,6 +122,12 @@ export const profileApi = {
     api.post('/load_visitors', { limit, is_reset: isReset }),
 };
 
+export const favesApi = {
+  // direction: 'received' (people who faved me) | 'sent' (people I faved)
+  get: (params = {}) => api.get('/faves', params),
+  load: () => api.post('/load_faves', {}),
+};
+
 export const accountsApi = {
   get: () => api.get('/accounts'),
   getActive: () => api.get('/active_account'),
