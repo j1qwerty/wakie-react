@@ -7,7 +7,7 @@ export function Layout({ children, showTraffic = true }) {
     <div className="min-h-screen bg-gray-100">
       <Header />
       <div className="flex">
-        <main className="flex-1 p-4 overflow-auto max-w-4xl mx-auto w-full">
+        <main className="flex-1 p-4 min-w-0 max-w-4xl mx-auto w-full">
           {children}
         </main>
         {showTraffic && (

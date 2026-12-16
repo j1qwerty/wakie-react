@@ -169,7 +169,12 @@ export function FeedPage() {
         setLoadAllProgress(`Loading batch ${iteration}... (${totalLoaded} topics so far)`);
 
         await connectionApi.loadOlder(feedTypeForLoad, lastTopicId);
-        await new Promise(resolve => setTimeout(resolve, 2500));
+        for (let step = 0; step < 10 && !loadAllCancelledRef.current; step++) {
+          await new Promise(resolve => setTimeout(resolve, 250));
+        }
+        if (loadAllCancelledRef.current) {
+          break;
+        }
 
         const params = { limit: pageSize, offset: 0, feed_type: feedTypeForLoad };
         if (lastTopicId) params.before_id = lastTopicId;
@@ -212,6 +217,7 @@ export function FeedPage() {
 
   const cancelLoadAll = () => {
     loadAllCancelledRef.current = true;
+    setLoadAllProgress('Stopping...');
   };
 
   const feedTabs = [
@@ -228,13 +234,62 @@ export function FeedPage() {
         <span className="text-sm text-gray-500">{total} topics</span>
       </div>
 
-      {/* Sticky Tabs */}
-      <div className="sticky top-0 z-10 bg-gray-100 py-2 -mx-4 px-4 -mt-4">
+      {/* Sticky Tabs & Feed Actions */}
+      <div className="sticky top-[98px] z-20 bg-gray-100 border-b border-gray-200 py-2.5 -mx-4 px-4 space-y-2">
         <Tabs
           tabs={feedTabs}
           activeTab={feedType}
           onChange={handleFeedTypeChange}
         />
+
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2 flex-wrap">
+            {hasMore && topics.length > 0 && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={handleLoadMore}
+                loading={loadingMore}
+                disabled={loadingAll}
+              >
+                Load More from DB
+              </Button>
+            )}
+            {connected && (
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={handleLoadOlder}
+                loading={loadingMore}
+                disabled={loadingAll}
+              >
+                Fetch Older from Server
+              </Button>
+            )}
+            {(feedType === 'personal' || feedType === 'my') && connected && (
+              <Button
+                size="sm"
+                variant={loadingAll ? 'danger' : 'secondary'}
+                onClick={loadingAll ? cancelLoadAll : handleLoadAll}
+              >
+                {loadingAll ? (
+                  <>
+                    <span className="inline-block w-3.5 h-3.5 mr-1.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                    Stop
+                  </>
+                ) : (
+                  '⚡ Load All'
+                )}
+              </Button>
+            )}
+          </div>
+
+          {(loadAllProgress || fetchStatusMsg) && (
+            <span className="text-xs sm:text-sm text-blue-700 font-medium">
+              {loadAllProgress || fetchStatusMsg}
+            </span>
+          )}
+        </div>
       </div>
 
       <form onSubmit={handleSearch} className="flex gap-2">
@@ -266,44 +321,6 @@ export function FeedPage() {
               {topics.map((topic) => (
                 <TopicCard key={topic.topic_id} topic={topic} />
               ))}
-            </div>
-          )}
-
-          <div className="flex justify-center gap-2 mt-4 flex-wrap">
-            {hasMore && topics.length > 0 && (
-              <Button
-                variant="outline"
-                onClick={handleLoadMore}
-                loading={loadingMore}
-              >
-                Load More from DB
-              </Button>
-            )}
-            {connected && (
-              <Button
-                variant="primary"
-                onClick={handleLoadOlder}
-                loading={loadingMore}
-              >
-                Fetch Older from Server
-              </Button>
-            )}
-            {/* Load All button for Personal and My Topics */}
-            {(feedType === 'personal' || feedType === 'my') && connected && (
-              <Button
-                variant={loadingAll ? "outline" : "secondary"}
-                onClick={loadingAll ? cancelLoadAll : handleLoadAll}
-                loading={loadingAll}
-              >
-                {loadingAll ? '⏹ Stop' : '⚡ Load All'}
-              </Button>
-            )}
-          </div>
-
-          {/* Load All Progress */}
-          {(loadAllProgress || fetchStatusMsg) && (
-            <div className="text-center text-sm text-blue-600 mt-2 font-medium">
-              {loadAllProgress || fetchStatusMsg}
             </div>
           )}
         </>
