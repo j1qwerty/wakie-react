@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { statusApi, accountsApi, connectionApi, settingsApi } from '../services/api';
 
 const AppContext = createContext(null);
@@ -23,7 +23,6 @@ export function AppProvider({ children }) {
   const [config, setConfig] = useState(null);
   const [mode, setMode] = useState('offline');
   const [refreshKey, setRefreshKey] = useState(0);
-  const lastStatsSigRef = useRef('');
 
   const refresh = useCallback(() => {
     setRefreshKey(k => k + 1);
@@ -35,25 +34,9 @@ export function AppProvider({ children }) {
       setConnected(data.connected);
       setStats(data);
       setMode(data.connected ? 'online' : 'offline');
-
-      const sig = [
-        data.total_topics,
-        data.live_topics,
-        data.personal_topics,
-        data.my_topics,
-        data.users_count,
-        data.stored_visitors,
-        data.visitor_count,
-        data.chats_count,
-        data.my_faves_count,
-        data.faved_me_count,
-        data.active_token
-      ].join('|');
-
-      if (lastStatsSigRef.current && lastStatsSigRef.current !== sig) {
-        setRefreshKey(k => k + 1);
-      }
-      lastStatsSigRef.current = sig;
+      // Stats are updated live for counters/sidebar only. Do NOT bump refreshKey here:
+      // new live topics must never force every page (Faves, Users, Chats, Visitors, etc.)
+      // to re-fetch and reload. Feed updates are handled inside FeedPage by prepending.
     } catch (err) {
       console.error('Failed to fetch status:', err);
     }

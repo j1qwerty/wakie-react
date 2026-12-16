@@ -19,8 +19,11 @@ export function FeedPage() {
   const pageSize = 20;
   const lastRefreshKeyRef = useRef(refreshKey);
   const loadAllCancelledRef = useRef(false);
+  const pollBusyRef = useRef(false);
   const topicsRef = useRef(topics);
   topicsRef.current = topics;
+  const fetchStateRef = useRef({ loading, loadingMore, loadingAll });
+  fetchStateRef.current = { loading, loadingMore, loadingAll };
 
   // Initial fetch or when feedType/search changes — full reset
   const fetchTopics = useCallback(async (append = false, beforeId = null) => {
@@ -63,37 +66,53 @@ export function FeedPage() {
     fetchTopics(false, null);
   }, [feedType, search, fetchTopics]);
 
-  // On refreshKey (live updates), merge fresh top topics and update counts in-place
+  // Explicit global refresh events only (connect/disconnect/account switch/clear).
+  // Reset the current feed instead of merging stale topics from another account.
   useEffect(() => {
     if (refreshKey !== lastRefreshKeyRef.current) {
       lastRefreshKeyRef.current = refreshKey;
-      const doRefresh = async () => {
-        try {
-          const params = { limit: pageSize, offset: 0 };
-          if (feedType && feedType !== 'all') params.feed_type = feedType;
-          if (search) params.search = search;
-
-          const data = await topicsApi.get(params);
-          const freshTopics = data.topics || [];
-          const freshMap = new Map(freshTopics.map(t => [t.topic_id, t]));
-
-          setTopics(prev => {
-            const updatedExisting = prev
-              .filter(t => !freshMap.has(t.topic_id))
-              .map(t => t);
-            return [...freshTopics, ...updatedExisting];
-          });
-          setTotal(data.total || 0);
-          if (topicsRef.current.length <= pageSize) {
-            setHasMore(data.has_more || false);
-          }
-        } catch (err) {
-          // Ignore refresh errors
-        }
-      };
-      doRefresh();
+      fetchTopics(false, null);
     }
-  }, [refreshKey, feedType, search, pageSize]);
+  }, [refreshKey, fetchTopics]);
+
+  // Feed-local live update: poll the top of the current feed and PREPEND only newly
+  // discovered topics. Never reloads the page, never reorders/removes existing topics,
+  // and never affects other pages.
+  const pollNewTopics = useCallback(async () => {
+    if (pollBusyRef.current) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    const st = fetchStateRef.current;
+    if (st.loading || st.loadingMore || st.loadingAll) return;
+
+    pollBusyRef.current = true;
+    try {
+      const params = { limit: pageSize, offset: 0 };
+      if (feedType && feedType !== 'all') params.feed_type = feedType;
+      if (search) params.search = search;
+
+      const data = await topicsApi.get(params);
+      const freshTopics = data.topics || [];
+
+      setTopics(prev => {
+        const existingIds = new Set(prev.map(t => t.topic_id));
+        const unseen = freshTopics.filter(t => !existingIds.has(t.topic_id));
+        if (unseen.length === 0) return prev;
+        return [...unseen, ...prev];
+      });
+      setTotal(data.total || 0);
+      if (data.has_more) setHasMore(true);
+    } catch (err) {
+      // Transient poll failure — keep the current list intact and retry on next tick.
+    } finally {
+      pollBusyRef.current = false;
+    }
+  }, [feedType, search, pageSize]);
+
+  useEffect(() => {
+    if (!connected) return undefined;
+    const interval = setInterval(pollNewTopics, 3000);
+    return () => clearInterval(interval);
+  }, [connected, pollNewTopics]);
 
   const handleFeedTypeChange = (type) => {
     setFeedType(type);
