@@ -2,6 +2,20 @@
 
 > **Key rule:** **Faves** are a Wakie-native **CORE** feature. **Favorites (★)** are a local **ADDON** feature. They are stored separately and must never be mixed.
 
+## Requested Feature Checklist
+
+| # | Requested feature | Type | Status | Notes |
+| --- | --- | --- | --- | --- |
+| 1 | Post topics and delete own topics; deleted topics stay in DB with a red delete icon | Core | **Done** | `topic.create` + `topic.remove`; tested live (`hi....test` posted then deleted, kept locally as `deleted = 1`) |
+| 2 | Notifications, covering all kinds | Core | **Done** | `activity.get`; handles mentions, comments, quotes, comment likes, topic likes, and unknown future types |
+| 3 | Scheduled posts with JSON timestamp import | Addon | **Done** | Local queue/scheduler that calls Wakie `topic.create` when due; not a Wakie-native feature |
+| 4 | Track user pictures/history; keep-list editing; clear image data in Settings | Addon | **Done** | Avatar history, saved editable keep-list, and image-data clearing |
+| 5 | Separate offline/online modes with background sync; show existing local data while syncing and a blinking dot in the top-right corner | Addon | **In progress** | Uses local DB for offline browsing; background sync indicator |
+| 6 | User profile last seen: Wakie profile value if available, otherwise app DB last seen in a different color | Addon | **Pending** | Source-aware last-seen display |
+| 7 | Watch feed: mark users to watch and show their activity history on a feed | Addon | **Pending** | Watched-user activity feed |
+| 8 | "Load All + Stop" for chats list and full chat messages, matching My Topics | Addon | **Pending** | Same pattern as existing My Topics full load/stop |
+| 9 | Keep full visitor history beyond the latest 50 | Addon | **Done** | Paginated `visitor.get_list_v2` archive with `last_id`; stores and displays all old/new visitors |
+
 ## Core Features (Wakie data & tracking)
 
 | # | Feature | What it does | Where it lives | Data source / storage |
@@ -25,8 +39,7 @@
 | 17 | **Post topic** | Compose and publish a new topic from the Feed page (Wakie requires a title of at least 10 characters and a language code) | `Feed` page composer; `POST /topics/create` | WS `topic.create` |
 | 18 | **Delete own topic** | Deletes your own topic on Wakie and keeps a local tombstone (`deleted = 1`, red delete icon) so it remains visible in local history | Own topic cards; `POST /topics/delete` | WS `topic.remove` + `topics.deleted`, `topics.deleted_at` |
 | 19 | **Notifications inbox** | Shows Wakie notifications (likes, comments, comment likes/quotes, topic go-to links, and future unknown types), with unread badges, filters, search, and refresh | `/notifications`; `GET /notifications`; `POST /load_notifications`; unread badges in Header/Sidebar | WS `activity.get` + `activity.counter.updated` -> `notifications` (raw JSON preserved) |
-| 20 | **Visitor history archive** | Keeps all historical profile visitors beyond the latest 50: automatically paginates Wakie's visitor list with `last_id`, stores every page, shows archived visitors with search/filter and incremental "Load more" rendering, and reports background archive progress | `Visitors` page; `GET /visitors` (full history); `POST /load_visitors` | WS `visitor.get_list_v2` (paginated) + `visitor.counter.updated` -> `visitors`; sync cursor/completion in `settings` |
-| 21 | **Avatar / picture history** | Tracks discovered profile pictures over time (current/previous history) and can preserve chosen pictures locally | User detail page, Settings; `GET /avatar_history`, `/avatar_users`, `/avatar_image` | `avatar_history`, `avatar_keep_users`, `avatars/` cache |
+
 
 ## Addon Features (local / convenience)
 
@@ -41,7 +54,8 @@
 | 7 | **Background sync / stats refresh** | Periodic status polling and auto refresh of UI counts | `AppContext` polling + tracker polling | `GET /status` |
 | 8 | **Offline mode** | Browse stored data when disconnected; online features disabled until connected | Header Online/Offline + Local/Live badges | SQLite only |
 | 9 | **Scheduled posts (own ADDON, not a Wakie feature)** | Local queue where you schedule a post for a future time; a local backend scheduler waits until it is due and then publishes it using Wakie's normal `topic.create` action. Wakie has no native scheduling protocol here; scheduling, queue state, JSON import, and timestamps are entirely our local implementation | `/scheduled` page; `GET/POST /scheduled_posts`, `/scheduled_posts/update`, `/scheduled_posts/cancel`, `/scheduled_posts/delete`, `/scheduled_posts/import`; backend scheduler worker | `scheduled_posts` table; at due time calls WS `topic.create`; accepts flexible JSON `title`/`message`/`text` etc. and ISO or epoch timestamps |
-| 10 | **Avatar keep-list & image data controls** | Choose which tracked profile pictures to keep locally, and clear cached image data from Settings without changing Wakie data | User detail picture history; Settings clear image data; `POST /avatar_keep`, `POST /settings/clear_image_data` | `avatar_keep_users`, `avatars/` cache |
+| 10 | **Avatar / picture history & keep-list** | Tracks profile pictures over time for all users (new picture detection + old picture history), lets you mark users to keep their pictures as a saved editable keep-list, and clear cached image data from Settings without changing Wakie data | User detail picture history; Settings image data controls; `GET /avatar_history`, `/avatar_keep_list`; `POST /avatar_keep_list`, `/avatar_keep_list/update`, `/clear_image_data` | `avatar_history`, `avatar_keep_users`, `avatars/` cache |
+| 11 | **Visitor history archive** | Keeps all historical profile visitors beyond the latest 50: automatically paginates Wakie's visitor list with `last_id`, stores every page, shows archived visitors with search/filter and incremental "Load more" rendering, and reports background archive progress | `Visitors` page; `GET /visitors` (full history); `POST /load_visitors` | WS `visitor.get_list_v2` (paginated) + `visitor.counter.updated` -> `visitors`; sync cursor/completion in `settings` |
 
 ## Separation matrix — Faves vs Favorites
 
