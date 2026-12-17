@@ -6,6 +6,7 @@ import { Link } from 'react-router-dom';
 import { Button, Input, Tabs, PageLoader, EmptyState, ScrollTopButton, FilterPresetChips} from '../../components/ui';
 import { useDraft } from '../../hooks/useDraft';
 import { useFilterPresets } from '../../hooks/useFilterPresets';
+import { ScheduledPage } from '../scheduled';
 
 const todayLocalYmd = () => {
   const now = new Date();
@@ -33,7 +34,7 @@ export function FeedPage() {
   const [fetchStatusMsg, setFetchStatusMsg] = useState('');
   const [topics, setTopics] = useState([]);
   const [total, setTotal] = useState(0);
-  const [feedType, setFeedType] = useState('all');
+  const [feedType, setFeedType] = useState('live');
   const [search, setSearch] = useState('');
   const [showFilters, setShowFilters] = useState(false);
   const [sortBy, setSortBy] = useState('date_desc');
@@ -80,6 +81,11 @@ export function FeedPage() {
 
   // Initial fetch or when feedType/search/filters change — full reset
   const fetchTopics = useCallback(async (append = false, beforeId = null, offsetVal = 0) => {
+    if (feedType === 'scheduled') {
+      setLoading(false);
+      setLoadingMore(false);
+      return;
+    }
     if (append) {
       setLoadingMore(true);
     } else {
@@ -139,7 +145,7 @@ export function FeedPage() {
   const pollNewTopics = useCallback(async () => {
     if (pollBusyRef.current) return;
     if (typeof document !== 'undefined' && document.hidden) return;
-    if (sortBy !== 'date_desc' || fromDate || deletedOnly || feedType === 'saved') return;
+    if (sortBy !== 'date_desc' || fromDate || deletedOnly || feedType === 'saved' || feedType === 'scheduled') return;
     const st = fetchStateRef.current;
     if (st.loading || st.loadingMore || st.loadingAll) return;
 
@@ -457,10 +463,10 @@ export function FeedPage() {
   }, [feedType, fetchStatus]);
 
   const newTopicsCounts = stats?.new_topics_counts || { all: 0, live: 0, personal: 0, my: 0 };
-  const activeNewCount = feedType === 'saved' ? 0 : (newTopicsCounts[feedType] || 0);
+  const activeNewCount = (feedType === 'saved' || feedType === 'scheduled') ? 0 : (newTopicsCounts[feedType] || 0);
 
   useEffect(() => {
-    if (feedType === 'saved' || loading || activeNewCount <= 0) return undefined;
+    if (feedType === 'saved' || feedType === 'scheduled' || loading || activeNewCount <= 0) return undefined;
     const t = setTimeout(() => {
       topicsApi.markSeen(feedType).then(() => fetchStatus()).catch(() => {});
     }, 2500);
@@ -468,29 +474,54 @@ export function FeedPage() {
   }, [feedType, loading, activeNewCount, fetchStatus]);
 
   const feedTabs = [
-    { id: 'all', label: 'All', count: newTopicsCounts.all > 0 ? newTopicsCounts.all : undefined },
     { id: 'live', label: 'Live', count: newTopicsCounts.live > 0 ? newTopicsCounts.live : undefined },
-    { id: 'personal', label: 'Personal & Favs', count: newTopicsCounts.personal > 0 ? newTopicsCounts.personal : undefined },
-    { id: 'my', label: 'My Topics', count: newTopicsCounts.my > 0 ? newTopicsCounts.my : undefined },
-    { id: 'saved', label: '🔖 Saved' },
+    {
+      id: 'personal',
+      title: 'Personal & Faves',
+      ariaLabel: 'Faves',
+      label: (
+        <svg className="w-4 h-4 text-amber-500" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true">
+          <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.286 3.967a1 1 0 00.95.69h4.173c.969 0 1.371 1.24.588 1.81l-3.376 2.454a1 1 0 00-.364 1.118l1.287 3.966c.3.922-.755 1.688-1.54 1.118l-3.376-2.453a1 1 0 00-1.175 0l-3.376 2.453c-.784.57-1.838-.196-1.539-1.118l1.287-3.966a1 1 0 00-.364-1.118L2.05 9.394c-.783-.57-.38-1.81.588-1.81h4.173a1 1 0 00.95-.69l1.286-3.967z" />
+        </svg>
+      ),
+      count: newTopicsCounts.personal > 0 ? newTopicsCounts.personal : undefined,
+    },
+    { id: 'my', label: 'My', count: newTopicsCounts.my > 0 ? newTopicsCounts.my : undefined },
+    {
+      id: 'saved',
+      title: 'Saved topics',
+      ariaLabel: 'Saved',
+      label: <span aria-hidden="true" className="text-base leading-none">🔖</span>,
+    },
+    {
+      id: 'scheduled',
+      title: 'Scheduled posts',
+      ariaLabel: 'Scheduled',
+      label: (
+        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+        </svg>
+      ),
+    },
   ];
 
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h2 className="text-xl font-bold text-gray-800">Feed</h2>
-        <span className="text-sm text-gray-500">{total} topics</span>
+        {feedType !== 'scheduled' && <span className="text-sm text-gray-500">{total} topics</span>}
       </div>
 
       {/* Sticky Tabs & Feed Actions */}
-      <div className="sticky top-[98px] z-20 bg-gray-100 border-b border-gray-200 py-2.5 -mx-4 px-4 space-y-2">
+      <div className="sticky top-[98px] lg:top-[53px] z-20 bg-gray-100 border-b border-gray-200 py-2.5 -mx-4 px-4 space-y-2">
         <Tabs
           tabs={feedTabs}
           activeTab={feedType}
           onChange={handleFeedTypeChange}
         />
 
-        <div className="flex items-center justify-between gap-2 flex-wrap">
+        {feedType !== 'scheduled' && (
+          <div className="flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-2 flex-wrap">
             {hasMore && topics.length > 0 && (
               <Button
@@ -554,8 +585,14 @@ export function FeedPage() {
               {loadAllProgress || fetchStatusMsg}
             </span>
           )}
-        </div>
+          </div>
+        )}
       </div>
+
+      {feedType === 'scheduled' ? (
+        <ScheduledPage embedded />
+      ) : (
+        <>
 
       {showAlertsPanel && (
         <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-4 space-y-3">
@@ -641,17 +678,6 @@ export function FeedPage() {
                     </Link>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
-                    {hit.topic_url && (
-                      <a
-                        href={hit.topic_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-[11px] text-gray-500 hover:text-blue-700 underline"
-                        title={hit.topic_url}
-                      >
-                        Wakie ↗
-                      </a>
-                    )}
                     {!hit.is_read && <span className="px-1.5 py-0.5 rounded bg-red-100 text-red-700 text-[10px] font-semibold">NEW</span>}
                   </div>
                 </div>
@@ -883,6 +909,8 @@ export function FeedPage() {
         badge={activeNewCount > 0 ? activeNewCount : undefined}
         label={activeNewCount > 0 ? 'New topics' : undefined}
       />
+        </>
+      )}
     </div>
   );
 }

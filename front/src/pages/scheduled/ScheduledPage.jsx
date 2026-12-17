@@ -32,7 +32,7 @@ const toLocalInputValue = (date) => {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 };
 
-export function ScheduledPage() {
+export function ScheduledPage({ embedded = false } = {}) {
   const { refreshKey, fetchStatus } = useApp();
   const fileRef = useRef(null);
 
@@ -157,12 +157,14 @@ export function ScheduledPage() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h2 className="text-xl font-bold text-gray-800">Scheduled posts</h2>
-        <p className="text-sm text-gray-500">
-          Queued posts are sent automatically while connected. Due posts stay pending while offline.
-        </p>
-      </div>
+      {!embedded && (
+        <div>
+          <h2 className="text-xl font-bold text-gray-800">Scheduled posts</h2>
+          <p className="text-sm text-gray-500">
+            Queued posts are sent automatically while connected. Due posts stay pending while offline.
+          </p>
+        </div>
+      )}
 
       <Card>
         <form onSubmit={handleCreate} className="space-y-3">

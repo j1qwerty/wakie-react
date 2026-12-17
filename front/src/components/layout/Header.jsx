@@ -9,56 +9,12 @@ const navItems = [
     label: 'Feed',
   },
   {
-    path: '/users',
-    label: 'Users',
-  },
-  {
-    path: '/chats',
-    label: 'Chats',
-  },
-  {
-    path: '/faves',
-    label: 'Faves',
-  },
-  {
     path: '/visitors',
     label: 'Visitors',
   },
   {
     path: '/notifications',
     label: 'Notifications',
-  },
-  {
-    path: '/scheduled',
-    label: 'Scheduled',
-  },
-  {
-    path: '/watch',
-    label: 'Watch',
-  },
-  {
-    path: '/clubs',
-    label: 'Clubs',
-  },
-  {
-    path: '/discover',
-    label: 'Discover',
-  },
-  {
-    path: '/search',
-    label: 'Search',
-  },
-  {
-    path: '/accounts',
-    label: 'Accounts',
-  },
-  {
-    path: '/settings',
-    label: 'Settings',
-  },
-  {
-    path: '/export',
-    label: 'Export',
   },
 ];
 
@@ -214,7 +170,22 @@ export function Header() {
             />
           </form>
 
-          {/* After search bar: Visitors (eye) + count, Notifications + count, Chats + count */}
+          {/* After search bar: Users icon, Visitors (eye) + count, Notifications + count, Chats + count */}
+          <Link
+            to="/users"
+            title="Users, Faves & Watch"
+            aria-label="Users, Faves & Watch"
+            className={`inline-flex items-center justify-center w-8 h-8 rounded-full border transition-colors shrink-0 ${
+              ['/users', '/faves', '/watch'].some((p) => location.pathname.startsWith(p))
+                ? 'border-blue-300 bg-blue-50 text-blue-700'
+                : 'border-gray-200 bg-gray-50 text-gray-700 hover:bg-gray-100'
+            }`}
+          >
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
+            </svg>
+          </Link>
+
           <Link
             to="/visitors"
             title={`Visitors (${newVisitorsCount} new)`}
@@ -319,6 +290,38 @@ export function Header() {
                   <span className={`h-2 w-2 rounded-full ${connected ? 'bg-emerald-500' : 'bg-amber-400'}`} />
                 </button>
 
+                <Link
+                  to="/users"
+                  role="menuitem"
+                  onClick={() => setUserMenuOpen(false)}
+                  className="block px-3.5 py-2 text-sm text-gray-700 hover:bg-gray-100"
+                >
+                  Users
+                </Link>
+                <Link
+                  to="/scheduled"
+                  role="menuitem"
+                  onClick={() => setUserMenuOpen(false)}
+                  className="block px-3.5 py-2 text-sm text-gray-700 hover:bg-gray-100"
+                >
+                  Scheduled
+                </Link>
+                <Link
+                  to="/clubs"
+                  role="menuitem"
+                  onClick={() => setUserMenuOpen(false)}
+                  className="block px-3.5 py-2 text-sm text-gray-700 hover:bg-gray-100"
+                >
+                  Clubs
+                </Link>
+                <Link
+                  to="/search"
+                  role="menuitem"
+                  onClick={() => setUserMenuOpen(false)}
+                  className="block px-3.5 py-2 text-sm text-gray-700 hover:bg-gray-100"
+                >
+                  Search
+                </Link>
                 <Link
                   to="/accounts"
                   role="menuitem"

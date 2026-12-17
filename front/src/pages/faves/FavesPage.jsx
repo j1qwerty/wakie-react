@@ -19,7 +19,7 @@ const languageLabel = (langs) => {
     .join(', ');
 };
 
-export function FavesPage() {
+export function FavesPage({ embedded = false } = {}) {
   const { connected, refreshKey, fetchStatus } = useApp();
   const navigate = useNavigate();
 
@@ -129,14 +129,20 @@ export function FavesPage() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-bold text-gray-800">Faves</h2>
-          <p className="text-sm text-gray-500">
-            Wakie-native faves: people who faved you and people you faved. This is separate from local Favorites (★).
+        {!embedded ? (
+          <div>
+            <h2 className="text-xl font-bold text-gray-800">Faves</h2>
+            <p className="text-sm text-gray-500">
+              Wakie-native faves: people who faved you and people you faved. This is separate from local Favorites (★).
+            </p>
+          </div>
+        ) : (
+          <p className="text-xs text-gray-500">
+            Wakie-native faves: people who faved you and people you faved. Separate from local Favorites (★).
           </p>
-        </div>
+        )}
         {connected && (
-          <Button variant="primary" onClick={handleSyncFaves} loading={syncing}>
+          <Button size={embedded ? 'sm' : 'md'} variant="primary" onClick={handleSyncFaves} loading={syncing}>
             Refresh Faves
           </Button>
         )}

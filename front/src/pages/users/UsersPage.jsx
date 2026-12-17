@@ -5,6 +5,8 @@ import { usersApi } from '../../services/api';
 import { UserCard, UserHistoryCard } from '../../components/users';
 import { Button, Input, PageLoader, EmptyState, Tabs, ImageModal, ScrollTopButton, FilterPresetChips} from '../../components/ui';
 import { useFilterPresets } from '../../hooks/useFilterPresets';
+import { FavesPage } from '../faves';
+import { WatchPage } from '../watch';
 
 const HISTORY_PAGE_SIZE = 50;
 
@@ -30,10 +32,15 @@ const tsMs = (s) => {
   return Number.isNaN(t) ? 0 : t;
 };
 
-export function UsersPage() {
-  const { refreshKey, fetchStatus, connected } = useApp();
+export function UsersPage({ initialSection = 'users' } = {}) {
+  const { refreshKey, fetchStatus, connected, stats } = useApp();
   const navigate = useNavigate();
+  const [section, setSection] = useState(initialSection); // 'users' | 'faves' | 'watch'
   const [activeTab, setActiveTab] = useState('directory'); // 'directory' | 'history'
+
+  useEffect(() => {
+    setSection(initialSection || 'users');
+  }, [initialSection]);
 
   // Directory state
   const [loading, setLoading] = useState(true);
@@ -239,24 +246,44 @@ export function UsersPage() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-xl font-bold text-gray-800">Users</h2>
-        <span className="text-sm text-gray-500">
-          {activeTab === 'directory'
-            ? `${visibleUsers.length} shown`
-            : `${visibleHistory.length} of ${filteredAndSortedHistory.length} shown`}
-        </span>
+        <h2 className="text-xl font-bold text-gray-800">
+          {section === 'faves' ? 'Faves' : section === 'watch' ? 'Watch' : 'Users'}
+        </h2>
+        {section === 'users' && (
+          <span className="text-sm text-gray-500">
+            {activeTab === 'directory'
+              ? `${visibleUsers.length} shown`
+              : `${visibleHistory.length} of ${filteredAndSortedHistory.length} shown`}
+          </span>
+        )}
       </div>
 
       <Tabs
-        activeTab={activeTab}
-        onChange={setActiveTab}
+        activeTab={section}
+        onChange={setSection}
         tabs={[
-          { id: 'directory', label: 'Directory', count: users.length },
-          { id: 'history', label: 'History (Stored Data)', count: historyUsers.length || users.length },
+          { id: 'users', label: 'Users', count: users.length },
+          { id: 'faves', label: 'Faves' },
+          { id: 'watch', label: 'Watch', count: stats?.watch_users_count > 0 ? stats.watch_users_count : undefined },
         ]}
       />
 
-      {activeTab === 'directory' ? (
+      {section === 'faves' ? (
+        <FavesPage embedded />
+      ) : section === 'watch' ? (
+        <WatchPage embedded />
+      ) : (
+        <>
+          <Tabs
+            activeTab={activeTab}
+            onChange={setActiveTab}
+            tabs={[
+              { id: 'directory', label: 'Directory', count: users.length },
+              { id: 'history', label: 'History (Stored Data)', count: historyUsers.length || users.length },
+            ]}
+          />
+
+          {activeTab === 'directory' ? (
         <>
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -441,6 +468,8 @@ export function UsersPage() {
               )}
             </div>
           )}
+        </>
+      )}
         </>
       )}
 

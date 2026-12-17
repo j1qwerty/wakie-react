@@ -113,7 +113,7 @@ function ActivityItem({ activity }) {
   );
 }
 
-export function WatchPage() {
+export function WatchPage({ embedded = false } = {}) {
   const { connected, refreshKey, stats: appStats, fetchStatus } = useApp();
   const [loading, setLoading] = useState(true);
   const [users, setUsers] = useState([]);
@@ -279,12 +279,21 @@ export function WatchPage() {
     <div className="space-y-4">
       <Card>
         <div className="flex items-start justify-between gap-3 flex-wrap">
-          <div>
-            <h2 className="text-xl font-bold text-gray-800">Watch Feed</h2>
-            <p className="text-sm text-gray-500 mt-1">
-              Tracks watched users passively from feeds, comments, reactions, chats, and local DB — never visits their Wakie profile.
-            </p>
-          </div>
+          {!embedded ? (
+            <div>
+              <h2 className="text-xl font-bold text-gray-800">Watch Feed</h2>
+              <p className="text-sm text-gray-500 mt-1">
+                Tracks watched users passively from feeds, comments, reactions, chats, and local DB — never visits their Wakie profile.
+              </p>
+            </div>
+          ) : (
+            <div>
+              <h3 className="text-base font-bold text-gray-800">Watch Feed</h3>
+              <p className="text-xs text-gray-500 mt-0.5">
+                Tracks watched users passively from feeds, comments, reactions, chats, and local DB — never visits their Wakie profile.
+              </p>
+            </div>
+          )}
           <div className="flex items-center gap-2 flex-wrap">
             <Button size="sm" variant="outline" onClick={handleRefresh} loading={loadingFeed}>
               Refresh

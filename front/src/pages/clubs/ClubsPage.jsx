@@ -1,14 +1,74 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
-import { clubsApi } from '../../services/api';
-import { Badge, Button, Card, EmptyState, Loader, Modal, PageLoader, ScrollTopButton, CopyButton } from '../../components/ui';
+import { clubsApi, carouselApi, resolveWakieImageUrl } from '../../services/api';
+import { Avatar, Badge, Button, EmptyState, Loader, Modal, PageLoader, RichText, ScrollTopButton, CopyButton } from '../../components/ui';
 
 const fmtDateTime = (s) => {
   if (!s) return '—';
   const d = new Date(s);
   return Number.isNaN(d.getTime()) ? String(s) : d.toLocaleString();
 };
+
+function DiscoverMiniCard({ card, onSkip, skipping }) {
+  const c = card?.content || {};
+  const author = c.author || {};
+  const likes = c.likes || {};
+  const attachments = (Array.isArray(c.attachments) ? c.attachments : []).map(resolveWakieImageUrl).filter(Boolean);
+  const avatarSrc = resolveWakieImageUrl(typeof author.avatar === 'object' ? (author.avatar?.url || '') : author.avatar);
+
+  return (
+    <div className="flex-shrink-0 snap-start w-[82%] sm:w-[48%] lg:w-[calc(25%-9px)] bg-white rounded-xl border border-gray-200 shadow-sm flex flex-col justify-between overflow-hidden">
+      <div className="p-3 flex items-start gap-2.5 border-b border-gray-100">
+        <Avatar src={avatarSrc} name={author.name || 'User'} size="md" />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {author.id ? (
+              <Link to={`/users/${author.id}`} className="font-semibold text-xs text-gray-900 hover:text-blue-700 truncate">
+                {author.name || 'Unknown user'}
+              </Link>
+            ) : (
+              <span className="font-semibold text-xs text-gray-900 truncate">{author.name || 'Unknown user'}</span>
+            )}
+            {author.status === 'online' && <Badge variant="success" size="sm">online</Badge>}
+          </div>
+          <div className="flex items-center gap-1.5 text-[10px] text-gray-400 mt-0.5">
+            {author.rating && typeof author.rating.value === 'number' && (
+              <span>★ {author.rating.value.toFixed(1)}</span>
+            )}
+            <span className="truncate">{fmtDateTime(card.created)}</span>
+          </div>
+        </div>
+      </div>
+
+      <div className="p-3 flex-1 flex flex-col justify-between gap-2">
+        <div className="text-xs text-gray-800 whitespace-pre-wrap line-clamp-4">
+          <RichText text={c.text || ''} />
+        </div>
+        {attachments.length > 0 && (
+          <img src={attachments[0]} alt="attachment" className="rounded-lg max-h-28 w-full object-cover" loading="lazy" />
+        )}
+        <div className="flex items-center gap-2 text-[11px] text-gray-500">
+          <span>❤️ {likes.count || 0}</span>
+          <span>💬 {c.comments_count ?? 0}</span>
+          {c.is_boosted && <Badge variant="info" size="sm">Boosted</Badge>}
+        </div>
+      </div>
+
+      <div className="flex items-center justify-between gap-1.5 px-3 py-2 bg-gray-50 border-t border-gray-100">
+        <Link
+          to={`/topic/${c.id}`}
+          className="px-2 py-1 rounded border border-gray-300 bg-white text-[11px] font-medium text-gray-700 hover:bg-gray-100"
+        >
+          Open
+        </Link>
+        <Button size="sm" variant="danger" loading={skipping} onClick={onSkip} title="Skip & remove card">
+          ✕ Skip
+        </Button>
+      </div>
+    </div>
+  );
+}
 
 export function ClubsPage() {
   const { connected, refreshKey } = useApp();
@@ -17,6 +77,26 @@ export function ClubsPage() {
   const [error, setError] = useState('');
   const [detail, setDetail] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
+
+  // Discover carousel row state (4 cards per row, horizontal scroll)
+  const [discoverCards, setDiscoverCards] = useState([]);
+  const [discoverLoading, setDiscoverLoading] = useState(true);
+  const [discoverError, setDiscoverError] = useState('');
+  const [skippingCardId, setSkippingCardId] = useState(null);
+  const discoverRowRef = useRef(null);
+
+  const loadDiscover = useCallback(async () => {
+    setDiscoverLoading(true);
+    setDiscoverError('');
+    try {
+      const res = await carouselApi.load();
+      setDiscoverCards(res.cards || []);
+    } catch (e) {
+      setDiscoverError(e.message || 'Failed to load discover cards');
+    } finally {
+      setDiscoverLoading(false);
+    }
+  }, []);
 
   const loadClubs = useCallback(async () => {
     setLoading(true);
@@ -33,7 +113,26 @@ export function ClubsPage() {
 
   useEffect(() => {
     loadClubs();
-  }, [loadClubs, refreshKey]);
+    loadDiscover();
+  }, [loadClubs, loadDiscover, refreshKey]);
+
+  const handleSkipDiscover = async (card) => {
+    const cid = card?.content?.id;
+    if (!cid) return;
+    setSkippingCardId(cid);
+    try {
+      await carouselApi.next(cid, 'topic', 'card_removed');
+    } catch {}
+    setDiscoverCards((prev) => prev.filter((item) => item?.content?.id !== cid));
+    setSkippingCardId(null);
+  };
+
+  const scrollDiscoverRow = (direction) => {
+    const el = discoverRowRef.current;
+    if (!el) return;
+    const step = Math.max(260, el.clientWidth * 0.9);
+    el.scrollBy({ left: direction * step, behavior: 'smooth' });
+  };
 
   const openDetail = async (clubId) => {
     setDetailLoading(true);
@@ -49,7 +148,55 @@ export function ClubsPage() {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
+      {/* Discover Carousel Row (4 cards at a time, horizontal scroll) */}
+      <div className="space-y-2.5">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div>
+            <h2 className="text-lg font-bold text-gray-800">Discover</h2>
+            <p className="text-xs text-gray-500">Scroll horizontally to browse discovery cards.</p>
+          </div>
+          <div className="flex items-center gap-1.5">
+            {discoverCards.length > 0 && (
+              <>
+                <Button size="sm" variant="outline" onClick={() => scrollDiscoverRow(-1)} title="Scroll left">‹</Button>
+                <Button size="sm" variant="outline" onClick={() => scrollDiscoverRow(1)} title="Scroll right">›</Button>
+              </>
+            )}
+            <Button size="sm" variant="ghost" onClick={loadDiscover} loading={discoverLoading}>↻ Refresh</Button>
+          </div>
+        </div>
+
+        {discoverError && (
+          <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+            {discoverError} {connected ? '' : '(connect to Wakie to load Discover cards)'}
+          </div>
+        )}
+
+        {discoverLoading ? (
+          <div className="p-4 flex justify-center bg-white rounded-xl border border-gray-200"><Loader /></div>
+        ) : discoverCards.length === 0 ? (
+          <div className="text-xs text-gray-500 bg-white rounded-xl border border-gray-200 px-4 py-4">
+            {connected ? 'No discover cards returned right now.' : 'Connect to Wakie to browse Discover cards.'}
+          </div>
+        ) : (
+          <div
+            ref={discoverRowRef}
+            className="flex gap-3 overflow-x-auto pb-2 snap-x snap-mandatory"
+          >
+            {discoverCards.map((card, i) => (
+              <DiscoverMiniCard
+                key={card?.content?.id || i}
+                card={card}
+                skipping={skippingCardId === card?.content?.id}
+                onSkip={() => handleSkipDiscover(card)}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Clubs Section */}
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div>
           <h2 className="text-xl font-bold text-gray-800">Clubs</h2>
@@ -136,7 +283,7 @@ export function ClubsPage() {
               rel="noopener noreferrer"
               className="inline-block px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 text-xs font-medium text-blue-700 hover:bg-blue-100"
             >
-              Open in Wakie ↗ (join/leave/air)
+              Open club externally
             </a>
           </div>
         ) : (

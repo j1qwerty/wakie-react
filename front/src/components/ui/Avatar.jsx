@@ -1,8 +1,11 @@
 import React, { useState } from 'react';
 import { ImageModal } from './ImageModal';
+import { resolveWakieImageUrl } from '../../services/api';
 
 export function Avatar({ src, name, size = 'md', className = '', previewable = true, subtitle = '' }) {
   const [showPreview, setShowPreview] = useState(false);
+  const rawSrc = src && typeof src === 'object' ? (src.url || src.avatar_url || '') : src;
+  const resolvedSrc = rawSrc ? resolveWakieImageUrl(String(rawSrc)).replace('/660.', '/304.') : '';
 
   const sizes = {
     xs: 'w-6 h-6 text-[11px]',
@@ -40,11 +43,11 @@ export function Avatar({ src, name, size = 'md', className = '', previewable = t
     return colors[index % colors.length];
   };
 
-  if (src) {
+  if (resolvedSrc) {
     return (
       <>
         <img
-          src={src}
+          src={resolvedSrc}
           alt={name || 'Avatar'}
           onClick={previewable ? (e) => {
             e.preventDefault();
@@ -58,7 +61,7 @@ export function Avatar({ src, name, size = 'md', className = '', previewable = t
           <ImageModal
             isOpen={showPreview}
             onClose={() => setShowPreview(false)}
-            src={src}
+            src={rawSrc}
             title={name || 'Avatar'}
             subtitle={subtitle}
           />
