@@ -252,13 +252,6 @@ export function TopicCommentsModal({
                 {isOwnTopic && <Badge variant="success" size="sm">My Topic</Badge>}
               </div>
               <div className="flex items-center gap-1.5">
-                <Link
-                  to={`/topic/${topic.topic_id}`}
-                  onClick={onClose}
-                  className="text-xs font-medium text-blue-600 hover:underline px-2 py-1"
-                >
-                  Open Topic Page →
-                </Link>
                 <a
                   href={topic.topic_url || `https://wakie.com/topic/${topic.topic_id}`}
                   target="_blank"

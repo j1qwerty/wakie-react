@@ -304,15 +304,6 @@ export function TopicCard({ topic, onClick, onFavoriteChange, onWatchChange, onD
                   <span>{isBookmarked ? 'Saved' : 'Save'}</span>
                 </button>
 
-                <Link
-                  to={`/topic/${topic.topic_id}`}
-                  onClick={(e) => e.stopPropagation()}
-                  title={topic.topic_url || `https://wakie.com/topic/${topic.topic_id}`}
-                  className="px-2 py-1 rounded-full border border-gray-200 bg-gray-50 hover:bg-blue-50 hover:border-blue-200 text-gray-600 hover:text-blue-700 text-xs font-medium"
-                >
-                  Topic ↗
-                </Link>
-
                 <CopyButton
                   value={topic.title}
                   title="Copy topic text"
