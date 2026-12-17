@@ -2228,11 +2228,28 @@ class WakieDB {
     };
   }
 
-  getTopics(accountToken, feedType = null, limit = 100, offset = 0, userId = null, search = null) {
-    if (!accountToken) return [];
+  _parseTopicDateBound(dateStr, isEnd = false) {
+    if (!dateStr || typeof dateStr !== 'string') return null;
+    const trimmed = dateStr.trim();
+    if (!trimmed) return null;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+      const localDt = new Date(`${trimmed}T${isEnd ? '23:59:59.999' : '00:00:00.000'}`);
+      return Number.isNaN(localDt.getTime()) ? null : localDt.toISOString();
+    }
+    const d = new Date(trimmed);
+    return Number.isNaN(d.getTime()) ? null : d.toISOString();
+  }
 
-    let conditions = ['topics.account_token = ?'];
-    let params = [accountToken];
+  _buildTopicWhereClause(accountToken, {
+    feedType = null,
+    userId = null,
+    search = null,
+    fromDate = null,
+    toDate = null,
+    deletedOnly = false,
+  } = {}) {
+    const conditions = ['topics.account_token = ?'];
+    const params = [accountToken];
 
     if (feedType === 'personal') {
       conditions.push("(topics.feed_type = 'personal' OR COALESCE(users.is_favorite, 0) = 1)");
@@ -2251,7 +2268,55 @@ class WakieDB {
       params.push(`%${search}%`, `%${search}%`);
     }
 
-    const where = 'WHERE ' + conditions.join(' AND ');
+    const fromIso = this._parseTopicDateBound(fromDate, false);
+    if (fromIso) {
+      conditions.push("datetime(COALESCE(topics.created_at, topics.fetched_at)) >= datetime(?)");
+      params.push(fromIso);
+    }
+
+    const toIso = this._parseTopicDateBound(toDate, true);
+    if (toIso) {
+      conditions.push("datetime(COALESCE(topics.created_at, topics.fetched_at)) <= datetime(?)");
+      params.push(toIso);
+    }
+
+    if (deletedOnly) {
+      conditions.push('COALESCE(topics.deleted, 0) = 1');
+    }
+
+    return {
+      where: 'WHERE ' + conditions.join(' AND '),
+      conditions,
+      params,
+    };
+  }
+
+  _topicOrderByClause(sort = 'date_desc') {
+    switch (sort) {
+      case 'date_asc':
+        return 'ORDER BY COALESCE(topics.created_at, topics.fetched_at) ASC, topics.topic_id ASC';
+      case 'likes_desc':
+        return 'ORDER BY COALESCE(topics.likes, 0) DESC, COALESCE(topics.created_at, topics.fetched_at) DESC, topics.topic_id DESC';
+      case 'comments_desc':
+        return 'ORDER BY COALESCE(topics.comments, 0) DESC, COALESCE(topics.created_at, topics.fetched_at) DESC, topics.topic_id DESC';
+      case 'date_desc':
+      default:
+        return 'ORDER BY COALESCE(topics.created_at, topics.fetched_at) DESC, topics.topic_id DESC';
+    }
+  }
+
+  getTopics(accountToken, feedType = null, limit = 100, offset = 0, userId = null, search = null, options = {}) {
+    if (!accountToken) return [];
+
+    const { where, params } = this._buildTopicWhereClause(accountToken, {
+      feedType,
+      userId,
+      search,
+      fromDate: options?.fromDate || null,
+      toDate: options?.toDate || null,
+      deletedOnly: Boolean(options?.deletedOnly),
+    });
+    const orderBy = this._topicOrderByClause(options?.sort || 'date_desc');
     params.push(limit, offset);
 
     return this._queryAll(`
@@ -2261,12 +2326,12 @@ class WakieDB {
       LEFT JOIN users ON topics.author_id = users.user_id AND topics.account_token = users.account_token
       LEFT JOIN topic_likes tl ON topics.topic_id = tl.content_id AND topics.account_token = tl.account_token AND tl.content_type = 'topic'
       ${where}
-      ORDER BY COALESCE(topics.created_at, topics.fetched_at) DESC, topics.topic_id DESC
+      ${orderBy}
       LIMIT ? OFFSET ?
     `, params).map(row => this._parseTopicRow(row));
   }
 
-  getTopicsBefore(accountToken, beforeId, feedType = null, limit = 100, userId = null, search = null) {
+  getTopicsBefore(accountToken, beforeId, feedType = null, limit = 100, userId = null, search = null, options = {}) {
     if (!accountToken || !beforeId) return [];
 
     const beforeTopic = this._queryOne(
@@ -2276,30 +2341,24 @@ class WakieDB {
 
     if (!beforeTopic) return [];
 
-    let conditions = [
-      'topics.account_token = ?',
-      '(COALESCE(topics.created_at, topics.fetched_at) < ? OR (COALESCE(topics.created_at, topics.fetched_at) = ? AND topics.topic_id < ?))'
-    ];
-    let params = [accountToken, beforeTopic.created_at, beforeTopic.created_at, beforeTopic.topic_id];
-
-    if (feedType === 'personal') {
-      conditions.push("(topics.feed_type = 'personal' OR COALESCE(users.is_favorite, 0) = 1)");
-    } else if (feedType && feedType !== 'all') {
-      conditions.push('topics.feed_type = ?');
-      params.push(feedType);
+    const { conditions, params } = this._buildTopicWhereClause(accountToken, {
+      feedType,
+      userId,
+      search,
+      fromDate: options?.fromDate || null,
+      toDate: options?.toDate || null,
+      deletedOnly: Boolean(options?.deletedOnly),
+    });
+    const sort = options?.sort || 'date_desc';
+    if (sort === 'date_asc') {
+      conditions.push('(COALESCE(topics.created_at, topics.fetched_at) > ? OR (COALESCE(topics.created_at, topics.fetched_at) = ? AND topics.topic_id > ?))');
+    } else {
+      conditions.push('(COALESCE(topics.created_at, topics.fetched_at) < ? OR (COALESCE(topics.created_at, topics.fetched_at) = ? AND topics.topic_id < ?))');
     }
-
-    if (userId) {
-      conditions.push('topics.author_id = ?');
-      params.push(userId);
-    }
-
-    if (search) {
-      conditions.push('(topics.author_name LIKE ? OR topics.title LIKE ?)');
-      params.push(`%${search}%`, `%${search}%`);
-    }
+    params.push(beforeTopic.created_at, beforeTopic.created_at, beforeTopic.topic_id);
 
     const where = 'WHERE ' + conditions.join(' AND ');
+    const orderBy = this._topicOrderByClause(sort);
     params.push(limit);
 
     return this._queryAll(`
@@ -2309,35 +2368,23 @@ class WakieDB {
       LEFT JOIN users ON topics.author_id = users.user_id AND topics.account_token = users.account_token
       LEFT JOIN topic_likes tl ON topics.topic_id = tl.content_id AND topics.account_token = tl.account_token AND tl.content_type = 'topic'
       ${where}
-      ORDER BY COALESCE(topics.created_at, topics.fetched_at) DESC, topics.topic_id DESC
+      ${orderBy}
       LIMIT ?
     `, params).map(row => this._parseTopicRow(row));
   }
 
-  getTopicsCount(accountToken, feedType = null, userId = null, search = null) {
+  getTopicsCount(accountToken, feedType = null, userId = null, search = null, options = {}) {
     if (!accountToken) return 0;
 
-    let conditions = ['topics.account_token = ?'];
-    let params = [accountToken];
+    const { where, params } = this._buildTopicWhereClause(accountToken, {
+      feedType,
+      userId,
+      search,
+      fromDate: options?.fromDate || null,
+      toDate: options?.toDate || null,
+      deletedOnly: Boolean(options?.deletedOnly),
+    });
 
-    if (feedType === 'personal') {
-      conditions.push("(topics.feed_type = 'personal' OR COALESCE(users.is_favorite, 0) = 1)");
-    } else if (feedType && feedType !== 'all') {
-      conditions.push('topics.feed_type = ?');
-      params.push(feedType);
-    }
-
-    if (userId) {
-      conditions.push('topics.author_id = ?');
-      params.push(userId);
-    }
-
-    if (search) {
-      conditions.push('(topics.author_name LIKE ? OR topics.title LIKE ?)');
-      params.push(`%${search}%`, `%${search}%`);
-    }
-
-    const where = 'WHERE ' + conditions.join(' AND ');
     const result = this._queryOne(`
       SELECT COUNT(*) as count
       FROM topics

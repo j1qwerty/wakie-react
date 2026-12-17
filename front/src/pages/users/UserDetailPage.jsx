@@ -46,6 +46,11 @@ const fmtDate = (s) => {
   return Number.isNaN(d.getTime()) ? s : d.toLocaleDateString();
 };
 
+const todayLocalYmd = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+};
+
 const fmtDateTime = (s) => {
   if (!s) return '—';
   const d = new Date(s);
@@ -108,6 +113,10 @@ export function UserDetailPage() {
 
   const [fetchingTopics, setFetchingTopics] = useState(false);
   const [topicsError, setTopicsError] = useState(null);
+  const [showTopicFilters, setShowTopicFilters] = useState(false);
+  const [topicSort, setTopicSort] = useState('date_desc');
+  const [topicFromDate, setTopicFromDate] = useState('');
+  const [topicToDate, setTopicToDate] = useState(() => todayLocalYmd());
 
   const [clubs, setClubs] = useState(null);
   const [clubsLoading, setClubsLoading] = useState(false);
@@ -385,6 +394,27 @@ export function UserDetailPage() {
     () => new Set((favesByDir[otherDir] || []).map((f) => f.user_id)),
     [favesByDir, otherDir],
   );
+
+  const filteredTopics = useMemo(() => {
+    const fromIso = topicFromDate ? new Date(`${topicFromDate}T00:00:00.000`).getTime() : null;
+    const toIso = topicToDate ? new Date(`${topicToDate}T23:59:59.999`).getTime() : null;
+    const list = topics.filter((t) => {
+      const ts = new Date(t.created_at || t.fetched_at || 0).getTime();
+      if (fromIso && !Number.isNaN(fromIso) && ts < fromIso) return false;
+      if (toIso && !Number.isNaN(toIso) && ts > toIso) return false;
+      return true;
+    });
+    const sorted = [...list];
+    sorted.sort((a, b) => {
+      const ta = new Date(a.created_at || a.fetched_at || 0).getTime();
+      const tb = new Date(b.created_at || b.fetched_at || 0).getTime();
+      if (topicSort === 'date_asc') return ta - tb;
+      if (topicSort === 'likes_desc') return (b.likes || 0) - (a.likes || 0) || tb - ta;
+      if (topicSort === 'comments_desc') return (b.comments || 0) - (a.comments || 0) || tb - ta;
+      return tb - ta;
+    });
+    return sorted;
+  }, [topics, topicSort, topicFromDate, topicToDate]);
 
   if (loading) {
     return <PageLoader />;
@@ -1058,14 +1088,97 @@ export function UserDetailPage() {
         <div className="flex items-center justify-between mb-3 gap-2 flex-wrap">
           <h3 className="text-lg font-semibold text-gray-800">
             Topics by {displayName}
-            {topics.length > 0 && <span className="ml-2 text-xs text-gray-500 font-normal">{topics.length} stored</span>}
+            {topics.length > 0 && (
+              <span className="ml-2 text-xs text-gray-500 font-normal">
+                {filteredTopics.length} of {topics.length} stored
+              </span>
+            )}
           </h3>
-          {connected && capabilities?.can_view_topics && (
-            <Button size="sm" variant="primary" onClick={() => loadTopicsLive(false, true)} loading={fetchingTopics}>
-              Fetch Topics from Server
-            </Button>
-          )}
+          <div className="flex items-center gap-2">
+            {topics.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowTopicFilters((prev) => !prev)}
+                title={showTopicFilters ? 'Hide sort & date filters' : 'Show sort & date filters'}
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-medium cursor-pointer ${
+                  showTopicFilters || topicFromDate || topicSort !== 'date_desc'
+                    ? 'bg-blue-50 border-blue-300 text-blue-700'
+                    : 'bg-white border-gray-300 text-gray-600 hover:bg-gray-50'
+                }`}
+              >
+                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
+                </svg>
+                <span>Filter</span>
+              </button>
+            )}
+            {connected && capabilities?.can_view_topics && (
+              <Button size="sm" variant="primary" onClick={() => loadTopicsLive(false, true)} loading={fetchingTopics}>
+                Fetch Topics from Server
+              </Button>
+            )}
+          </div>
         </div>
+
+        {showTopicFilters && topics.length > 0 && (
+          <div className="bg-white border border-gray-200 rounded-lg p-3 mb-3 grid grid-cols-1 sm:grid-cols-4 gap-2 items-end">
+            <div>
+              <label className="block text-[11px] font-medium text-gray-600 mb-1">Sort by</label>
+              <select
+                value={topicSort}
+                onChange={(e) => setTopicSort(e.target.value)}
+                className="w-full px-2 py-1.5 text-xs border border-gray-300 rounded-lg bg-white text-gray-700"
+              >
+                <option value="date_desc">Date (Newest first)</option>
+                <option value="date_asc">Date (Oldest first)</option>
+                <option value="likes_desc">Most liked</option>
+                <option value="comments_desc">Most commented</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-gray-600 mb-1">From date</label>
+              <input
+                type="date"
+                value={topicFromDate}
+                onChange={(e) => setTopicFromDate(e.target.value)}
+                className="w-full px-2 py-1.5 text-xs border border-gray-300 rounded-lg bg-white text-gray-700"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-gray-600 mb-1">To date (today default)</label>
+              <input
+                type="date"
+                value={topicToDate}
+                onChange={(e) => setTopicToDate(e.target.value)}
+                className="w-full px-2 py-1.5 text-xs border border-gray-300 rounded-lg bg-white text-gray-700"
+              />
+            </div>
+            <div className="flex items-center gap-1.5">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  const t = todayLocalYmd();
+                  setTopicFromDate(t);
+                  setTopicToDate(t);
+                }}
+              >
+                Today
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setTopicSort('date_desc');
+                  setTopicFromDate('');
+                  setTopicToDate(todayLocalYmd());
+                }}
+              >
+                Reset
+              </Button>
+            </div>
+          </div>
+        )}
 
         {topicsError && (
           <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-3">
@@ -1081,18 +1194,20 @@ export function UserDetailPage() {
                 : 'This user does not share their topics list (topics_list not enabled).'}
             />
           </Card>
-        ) : topics.length === 0 ? (
+        ) : filteredTopics.length === 0 ? (
           <Card>
             <EmptyState
               title="No topics"
-              description={connected && capabilities?.can_view_topics
-                ? 'No topics stored yet — click “Fetch Topics from Server”.'
-                : 'This user hasn’t posted any topics yet.'}
+              description={topics.length > 0
+                ? 'No topics match the selected date filter.'
+                : (connected && capabilities?.can_view_topics
+                    ? 'No topics stored yet — click “Fetch Topics from Server”.'
+                    : 'This user hasn’t posted any topics yet.')}
             />
           </Card>
         ) : (
           <div className="space-y-3">
-            {topics.map((topic) => (
+            {filteredTopics.map((topic) => (
               <TopicCard key={topic.topic_id} topic={topic} />
             ))}
           </div>

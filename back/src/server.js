@@ -93,22 +93,29 @@ app.get('/status', (req, res) => {
 });
 
 app.get('/topics', (req, res) => {
-  const { feed_type, limit, offset, user_id, search, before_id } = req.query;
+  const { feed_type, limit, offset, user_id, search, before_id, sort, from_date, to_date, deleted_only } = req.query;
 
   const limitVal = parseInt(limit) || 50;
   const offsetVal = parseInt(offset) || 0;
+  const filterOptions = {
+    sort: sort || 'date_desc',
+    fromDate: from_date || null,
+    toDate: to_date || null,
+    deletedOnly: deleted_only === '1' || deleted_only === 'true',
+  };
 
   let topics;
-  const total = tracker.getTopicsCount(feed_type || null, user_id || null, search || null);
+  const total = tracker.getTopicsCount(feed_type || null, user_id || null, search || null, filterOptions);
   let hasMore;
 
-  if (before_id) {
+  if (before_id && (filterOptions.sort === 'date_desc' || filterOptions.sort === 'date_asc')) {
     topics = tracker.getTopicsBeforeApi(
       before_id,
       feed_type || null,
       limitVal,
       user_id || null,
-      search || null
+      search || null,
+      filterOptions
     );
     hasMore = topics.length >= limitVal;
   } else {
@@ -117,7 +124,8 @@ app.get('/topics', (req, res) => {
       limitVal,
       offsetVal,
       user_id || null,
-      search || null
+      search || null,
+      filterOptions
     );
     hasMore = offsetVal + topics.length < total;
   }

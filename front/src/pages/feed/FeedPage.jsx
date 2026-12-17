@@ -4,8 +4,25 @@ import { topicsApi, connectionApi } from '../../services/api';
 import { TopicCard } from '../../components/feed';
 import { Button, Input, Tabs, PageLoader, EmptyState } from '../../components/ui';
 
+const todayLocalYmd = () => {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+};
+
+const daysAgoLocalYmd = (days) => {
+  const dt = new Date(Date.now() - days * 86400000);
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  const d = String(dt.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+};
+
 export function FeedPage() {
   const { refreshKey, stats, connected, fetchStatus } = useApp();
+  const defaultToDate = todayLocalYmd();
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadingAll, setLoadingAll] = useState(false);
@@ -15,6 +32,11 @@ export function FeedPage() {
   const [total, setTotal] = useState(0);
   const [feedType, setFeedType] = useState('all');
   const [search, setSearch] = useState('');
+  const [showFilters, setShowFilters] = useState(false);
+  const [sortBy, setSortBy] = useState('date_desc');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState(defaultToDate);
+  const [deletedOnly, setDeletedOnly] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [newTopicTitle, setNewTopicTitle] = useState('');
   const [postingTopic, setPostingTopic] = useState(false);
@@ -29,18 +51,23 @@ export function FeedPage() {
   const fetchStateRef = useRef({ loading, loadingMore, loadingAll });
   fetchStateRef.current = { loading, loadingMore, loadingAll };
 
-  // Initial fetch or when feedType/search changes — full reset
-  const fetchTopics = useCallback(async (append = false, beforeId = null) => {
+  // Initial fetch or when feedType/search/filters change — full reset
+  const fetchTopics = useCallback(async (append = false, beforeId = null, offsetVal = 0) => {
     if (append) {
       setLoadingMore(true);
     } else {
       setLoading(true);
     }
     try {
-      const params = { limit: pageSize, offset: 0 };
+      const params = { limit: pageSize, offset: offsetVal, sort: sortBy };
       if (feedType && feedType !== 'all') params.feed_type = feedType;
       if (search) params.search = search;
-      if (append && beforeId) params.before_id = beforeId;
+      if (fromDate) params.from_date = fromDate;
+      if (toDate) params.to_date = toDate;
+      if (deletedOnly) params.deleted_only = '1';
+      if (append && beforeId && (sortBy === 'date_desc' || sortBy === 'date_asc')) {
+        params.before_id = beforeId;
+      }
 
       const data = await topicsApi.get(params);
       const newTopics = data.topics || [];
@@ -62,20 +89,20 @@ export function FeedPage() {
       setLoading(false);
       setLoadingMore(false);
     }
-  }, [feedType, search, pageSize]);
+  }, [feedType, search, sortBy, fromDate, toDate, deletedOnly, pageSize]);
 
-  // Initial load + when feedType/search changes
+  // Initial load + when feedType/search/filters change
   useEffect(() => {
     setFetchStatusMsg('');
-    fetchTopics(false, null);
-  }, [feedType, search, fetchTopics]);
+    fetchTopics(false, null, 0);
+  }, [feedType, search, sortBy, fromDate, toDate, deletedOnly, fetchTopics]);
 
   // Explicit global refresh events only (connect/disconnect/account switch/clear).
   // Reset the current feed instead of merging stale topics from another account.
   useEffect(() => {
     if (refreshKey !== lastRefreshKeyRef.current) {
       lastRefreshKeyRef.current = refreshKey;
-      fetchTopics(false, null);
+      fetchTopics(false, null, 0);
     }
   }, [refreshKey, fetchTopics]);
 
@@ -85,14 +112,16 @@ export function FeedPage() {
   const pollNewTopics = useCallback(async () => {
     if (pollBusyRef.current) return;
     if (typeof document !== 'undefined' && document.hidden) return;
+    if (sortBy !== 'date_desc' || fromDate || deletedOnly) return;
     const st = fetchStateRef.current;
     if (st.loading || st.loadingMore || st.loadingAll) return;
 
     pollBusyRef.current = true;
     try {
-      const params = { limit: pageSize, offset: 0 };
+      const params = { limit: pageSize, offset: 0, sort: sortBy };
       if (feedType && feedType !== 'all') params.feed_type = feedType;
       if (search) params.search = search;
+      if (toDate) params.to_date = toDate;
 
       const data = await topicsApi.get(params);
       const freshTopics = data.topics || [];
@@ -110,7 +139,7 @@ export function FeedPage() {
     } finally {
       pollBusyRef.current = false;
     }
-  }, [feedType, search, pageSize]);
+  }, [feedType, search, sortBy, fromDate, toDate, deletedOnly, pageSize]);
 
   useEffect(() => {
     if (!connected) return undefined;
@@ -123,13 +152,26 @@ export function FeedPage() {
   };
 
   const handleLoadMore = () => {
-    const lastId = topics[topics.length - 1]?.topic_id || null;
-    fetchTopics(true, lastId);
+    if (sortBy === 'date_desc' || sortBy === 'date_asc') {
+      const lastId = topics[topics.length - 1]?.topic_id || null;
+      fetchTopics(true, lastId, 0);
+    } else {
+      fetchTopics(true, null, topics.length);
+    }
   };
 
   const handleSearch = (e) => {
     e.preventDefault();
-    fetchTopics(false, null);
+    fetchTopics(false, null, 0);
+  };
+
+  const activeFilterCount = (sortBy !== 'date_desc' ? 1 : 0) + (fromDate ? 1 : 0) + (toDate && toDate !== defaultToDate ? 1 : 0) + (deletedOnly ? 1 : 0);
+
+  const handleResetFilters = () => {
+    setSortBy('date_desc');
+    setFromDate('');
+    setToDate(todayLocalYmd());
+    setDeletedOnly(false);
   };
 
   const handleLoadOlder = async () => {
@@ -411,15 +453,140 @@ export function FeedPage() {
         </div>
       </form>
 
-      <form onSubmit={handleSearch} className="flex gap-2">
-        <Input
-          placeholder="Search topics..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="flex-1"
-        />
-        <Button type="submit" variant="primary">Search</Button>
-      </form>
+      <div className="space-y-2">
+        <form onSubmit={handleSearch} className="flex gap-2 items-center">
+          <Input
+            placeholder="Search topics..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="flex-1"
+          />
+          <button
+            type="button"
+            onClick={() => setShowFilters((prev) => !prev)}
+            aria-expanded={showFilters}
+            title={showFilters ? 'Hide sort & date filters' : 'Show sort & date filters'}
+            className={`relative inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border text-sm font-medium transition-colors cursor-pointer ${
+              showFilters || activeFilterCount > 0
+                ? 'bg-blue-50 border-blue-300 text-blue-700'
+                : 'bg-white border-gray-300 text-gray-600 hover:bg-gray-50'
+            }`}
+          >
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
+            </svg>
+            <span className="hidden sm:inline">Filter</span>
+            {activeFilterCount > 0 && (
+              <span className="inline-flex items-center justify-center h-4 min-w-[16px] px-1 rounded-full bg-blue-600 text-white text-[10px]">
+                {activeFilterCount}
+              </span>
+            )}
+          </button>
+          <Button type="submit" variant="primary">Search</Button>
+        </form>
+
+        {showFilters && (
+          <div className="bg-white border border-gray-200 rounded-lg p-3 space-y-3 shadow-sm">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-gray-600 mb-1">Sort by</label>
+                <select
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value)}
+                  className="w-full px-2.5 py-1.5 text-sm border border-gray-300 rounded-lg bg-white text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <option value="date_desc">Date (Newest first)</option>
+                  <option value="date_asc">Date (Oldest first)</option>
+                  <option value="likes_desc">Most liked / reacted</option>
+                  <option value="comments_desc">Most commented</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-600 mb-1">From date</label>
+                <input
+                  type="date"
+                  value={fromDate}
+                  onChange={(e) => setFromDate(e.target.value)}
+                  className="w-full px-2.5 py-1.5 text-sm border border-gray-300 rounded-lg bg-white text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-600 mb-1">To date (defaults to today)</label>
+                <input
+                  type="date"
+                  value={toDate}
+                  onChange={(e) => setToDate(e.target.value)}
+                  className="w-full px-2.5 py-1.5 text-sm border border-gray-300 rounded-lg bg-white text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-gray-100">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const t = todayLocalYmd();
+                    setFromDate(t);
+                    setToDate(t);
+                  }}
+                  className={`px-2.5 py-1 rounded-full text-xs font-medium transition-colors ${
+                    fromDate === todayLocalYmd() && toDate === todayLocalYmd()
+                      ? 'bg-blue-600 text-white'
+                      : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                  }`}
+                >
+                  Today
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFromDate(daysAgoLocalYmd(6));
+                    setToDate(todayLocalYmd());
+                  }}
+                  className="px-2.5 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-700 hover:bg-gray-200"
+                >
+                  Last 7 days
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFromDate(daysAgoLocalYmd(29));
+                    setToDate(todayLocalYmd());
+                  }}
+                  className="px-2.5 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-700 hover:bg-gray-200"
+                >
+                  Last 30 days
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFromDate('');
+                    setToDate('');
+                  }}
+                  className="px-2.5 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-700 hover:bg-gray-200"
+                >
+                  All dates
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDeletedOnly((prev) => !prev)}
+                  className={`px-2.5 py-1 rounded-full text-xs font-medium transition-colors ${
+                    deletedOnly
+                      ? 'bg-red-600 text-white'
+                      : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                  }`}
+                >
+                  🗑 Deleted only
+                </button>
+              </div>
+              <Button size="sm" variant="ghost" onClick={handleResetFilters}>
+                Reset filters
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
 
       {loading && topics.length === 0 ? (
         <PageLoader />

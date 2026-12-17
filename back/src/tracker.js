@@ -1718,16 +1718,16 @@ class WakieTracker {
     return this.db.getTopicParticipants(this.getActiveAccount(), topicId);
   }
 
-  getTopicsForApi(feedType = null, limit = 100, offset = 0, userId = null, search = null) {
-    return this.db.getTopics(this.activeAccountToken, feedType, limit, offset, userId, search);
+  getTopicsForApi(feedType = null, limit = 100, offset = 0, userId = null, search = null, options = {}) {
+    return this.db.getTopics(this.activeAccountToken, feedType, limit, offset, userId, search, options);
   }
 
-  getTopicsBeforeApi(beforeId, feedType = null, limit = 100, userId = null, search = null) {
-    return this.db.getTopicsBefore(this.activeAccountToken, beforeId, feedType, limit, userId, search);
+  getTopicsBeforeApi(beforeId, feedType = null, limit = 100, userId = null, search = null, options = {}) {
+    return this.db.getTopicsBefore(this.activeAccountToken, beforeId, feedType, limit, userId, search, options);
   }
 
-  getTopicsCount(feedType = null, userId = null, search = null) {
-    return this.db.getTopicsCount(this.activeAccountToken, feedType, userId, search);
+  getTopicsCount(feedType = null, userId = null, search = null, options = {}) {
+    return this.db.getTopicsCount(this.activeAccountToken, feedType, userId, search, options);
   }
 
   getUsersForApi() {
