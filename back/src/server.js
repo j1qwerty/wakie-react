@@ -75,6 +75,7 @@ app.get('/status', (req, res) => {
     self_user_id: tracker.selfUserId || tracker.getProfile()?.user_id || '',
     chats_count: tracker.getChatsCount(),
     visitor_count: tracker.profileVisitorCount,
+    visitor_history_sync: tracker.getVisitorSyncStatus(),
     notification_unread: notificationStats.unread,
     notification_count: notificationStats.total,
     timestamp: new Date().toISOString(),
@@ -405,12 +406,16 @@ app.get('/profile', (req, res) => {
 
 app.get('/visitors', (req, res) => {
   const { limit } = req.query;
-  const visitors = tracker.getVisitors(parseInt(limit) || 100);
+  const parsedLimit = parseInt(limit, 10);
+  // No limit: return the full archived visitor history, not only the latest page.
+  const visitors = tracker.getVisitors(Number.isFinite(parsedLimit) && parsedLimit > 0 ? parsedLimit : null);
   applyAvatarUrls(visitors, ['matched_user_id', 'user_id'], tracker.getCurrentAvatarMap());
   sendJson(res, {
     visitors,
     total: visitors.length,
-    visitor_count: tracker.profileVisitorCount
+    stored_total: tracker.getVisitorsCount(),
+    visitor_count: tracker.profileVisitorCount,
+    history_sync: tracker.getVisitorSyncStatus()
   });
 });
 
@@ -556,9 +561,9 @@ app.post('/load_visitors', (req, res) => {
     return sendJson(res, { error: 'WebSocket not connected. Please connect first.' }, 503);
   }
   const { limit, is_reset } = req.body || {};
-  tracker.fetchVisitors(limit || 50, Boolean(is_reset));
+  tracker.fetchVisitors(limit || 100, Boolean(is_reset));
   tracker.fetchOwnProfile();
-  sendJson(res, { result: 'visitors_load_requested' });
+  sendJson(res, { result: 'visitors_load_requested', history_sync: tracker.getVisitorSyncStatus() });
 });
 
 app.post('/load_user_topics', (req, res) => {

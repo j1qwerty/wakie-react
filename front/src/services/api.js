@@ -131,8 +131,9 @@ export const messagesApi = {
 
 export const profileApi = {
   get: () => api.get('/profile'),
-  getVisitors: (limit = 100) => api.get('/visitors', { limit }),
-  loadVisitors: (limit = 50, isReset = false) =>
+  // Omit limit to fetch the full archived visitor history.
+  getVisitors: (limit = null) => api.get('/visitors', limit ? { limit } : {}),
+  loadVisitors: (limit = 100, isReset = false) =>
     api.post('/load_visitors', { limit, is_reset: isReset }),
 };
 

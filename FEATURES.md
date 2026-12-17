@@ -22,6 +22,11 @@
 | 14 | **Multi-account & connection** | Add/delete accounts, switch active account, connect/disconnect WS, shows online/offline mode | `Accounts` page, header Connect/Disconnect; `POST /connect`, `/disconnect`, `/active_account`, `/accounts/add`, `/accounts/delete` | `app_accounts`, `settings` |
 | 15 | **Live WebSocket tracker** | Auto-login, response acking, bulk ack, background polling (feed/personal/my topics/chats), real-time push handling | Backend `WakieTracker` | `back/src/tracker.js` |
 | 16 | **Date-wise storage & sync state** | Stores `fetched_date`/`fetched_at`, keeps historical snapshots, supports incremental loading | Backend DB | `topics`, `messages`, `faves`, `user_profiles`, `sync_state` |
+| 17 | **Post topic** | Compose and publish a new topic from the Feed page (Wakie requires a title of at least 10 characters and a language code) | `Feed` page composer; `POST /topics/create` | WS `topic.create` |
+| 18 | **Delete own topic** | Deletes your own topic on Wakie and keeps a local tombstone (`deleted = 1`, red delete icon) so it remains visible in local history | Own topic cards; `POST /topics/delete` | WS `topic.remove` + `topics.deleted`, `topics.deleted_at` |
+| 19 | **Notifications inbox** | Shows Wakie notifications (likes, comments, comment likes/quotes, topic go-to links, and future unknown types), with unread badges, filters, search, and refresh | `/notifications`; `GET /notifications`; `POST /load_notifications`; unread badges in Header/Sidebar | WS `activity.get` + `activity.counter.updated` -> `notifications` (raw JSON preserved) |
+| 20 | **Visitor history archive** | Keeps all historical profile visitors beyond the latest 50: automatically paginates Wakie's visitor list with `last_id`, stores every page, shows archived visitors with search/filter and incremental "Load more" rendering, and reports background archive progress | `Visitors` page; `GET /visitors` (full history); `POST /load_visitors` | WS `visitor.get_list_v2` (paginated) + `visitor.counter.updated` -> `visitors`; sync cursor/completion in `settings` |
+| 21 | **Avatar / picture history** | Tracks discovered profile pictures over time (current/previous history) and can preserve chosen pictures locally | User detail page, Settings; `GET /avatar_history`, `/avatar_users`, `/avatar_image` | `avatar_history`, `avatar_keep_users`, `avatars/` cache |
 
 ## Addon Features (local / convenience)
 
@@ -35,6 +40,8 @@
 | 6 | **Search & quick filters** | Search users, faves, chats, messages, visitors; filter identified/locked visitors; filter favorites | Multiple pages | SQL `LIKE` / client filter |
 | 7 | **Background sync / stats refresh** | Periodic status polling and auto refresh of UI counts | `AppContext` polling + tracker polling | `GET /status` |
 | 8 | **Offline mode** | Browse stored data when disconnected; online features disabled until connected | Header Online/Offline + Local/Live badges | SQLite only |
+| 9 | **Scheduled posts (own ADDON, not a Wakie feature)** | Local queue where you schedule a post for a future time; a local backend scheduler waits until it is due and then publishes it using Wakie's normal `topic.create` action. Wakie has no native scheduling protocol here; scheduling, queue state, JSON import, and timestamps are entirely our local implementation | `/scheduled` page; `GET/POST /scheduled_posts`, `/scheduled_posts/update`, `/scheduled_posts/cancel`, `/scheduled_posts/delete`, `/scheduled_posts/import`; backend scheduler worker | `scheduled_posts` table; at due time calls WS `topic.create`; accepts flexible JSON `title`/`message`/`text` etc. and ISO or epoch timestamps |
+| 10 | **Avatar keep-list & image data controls** | Choose which tracked profile pictures to keep locally, and clear cached image data from Settings without changing Wakie data | User detail picture history; Settings clear image data; `POST /avatar_keep`, `POST /settings/clear_image_data` | `avatar_keep_users`, `avatars/` cache |
 
 ## Separation matrix — Faves vs Favorites
 

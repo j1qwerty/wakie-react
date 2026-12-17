@@ -37,6 +37,16 @@ class WakieTracker {
     this.notificationsBusy = false;
     this.schedulerTimer = null;
     this.schedulerBusy = false;
+    this.visitorsHistorySync = {
+      running: false,
+      accountToken: '',
+      fetched: 0,
+      total: 0,
+      complete: false,
+      error: null,
+      updatedAt: null
+    };
+    this._visitorsHistoryPromise = null;
     this._initPromise = this._init();
   }
 
@@ -454,58 +464,83 @@ class WakieTracker {
     }
   }
 
+  _extractVisitorItems(content) {
+    if (Array.isArray(content)) return content;
+    if (Array.isArray(content?.content)) return content.content;
+    if (Array.isArray(content?.visitors)) return content.visitors;
+    return [];
+  }
+
+  _ingestVisitorItems(accountToken, items) {
+    if (!accountToken || !Array.isArray(items) || items.length === 0) return 0;
+    let stored = 0;
+
+    this.db.runBatch(() => {
+      for (const v of items) {
+        if (!v || typeof v !== 'object') continue;
+        const userObj = v.user && typeof v.user === 'object' ? v.user : null;
+        const visitorId = v.id || userObj?.id;
+        if (!visitorId) continue;
+
+        let avatarUrl = '';
+        if (userObj?.avatar) {
+          avatarUrl = typeof userObj.avatar === 'string' ? userObj.avatar : (userObj.avatar.url || '');
+        } else if (typeof v.preview === 'string') {
+          avatarUrl = v.preview;
+        } else if (typeof v.avatar === 'string') {
+          avatarUrl = v.avatar;
+        }
+        avatarUrl = avatarUrl.replace('{size}', '304');
+
+        const name = userObj?.name || v.name || 'Locked Visitor';
+        const countryObj = userObj?.country || v.country;
+        const country = (countryObj && typeof countryObj === 'object') ? (countryObj.title || countryObj.a2 || 'Unknown') : (countryObj || 'Unknown');
+        const lastSeen = v.last_visit || v.last_seen || new Date().toISOString();
+        const visitCount = v.visits?.count ?? v.visits_count ?? 1;
+
+        if (userObj?.id) {
+          this.db.upsertUser(
+            accountToken,
+            userObj.id,
+            userObj.name || name,
+            userObj.age || 'N/A',
+            country,
+            avatarUrl
+          );
+        }
+
+        this.db.upsertVisitor(accountToken, visitorId, name, avatarUrl, country, lastSeen, {
+          matchedUserId: userObj?.id || null,
+          visitCount,
+          isNew: Boolean(v.is_new),
+          isLocked: !userObj,
+          rawUser: userObj
+        });
+        stored++;
+      }
+    });
+
+    return stored;
+  }
+
   _handleVisitorListResponse(data) {
     const accountToken = this.getActiveAccount();
     if (!accountToken) return;
 
     const content = data.content;
-    const items = Array.isArray(content)
-      ? content
-      : (Array.isArray(content?.content) ? content.content : (Array.isArray(content?.visitors) ? content.visitors : []));
-
+    const items = this._extractVisitorItems(content);
     console.log(`[Visitors] Received ${items.length} visitors`);
 
-    for (const v of items) {
-      if (!v || typeof v !== 'object') continue;
-      const userObj = v.user && typeof v.user === 'object' ? v.user : null;
-      const visitorId = v.id || userObj?.id;
-      if (!visitorId) continue;
+    this._ingestVisitorItems(accountToken, items);
 
-      let avatarUrl = '';
-      if (userObj?.avatar) {
-        avatarUrl = typeof userObj.avatar === 'string' ? userObj.avatar : (userObj.avatar.url || '');
-      } else if (typeof v.preview === 'string') {
-        avatarUrl = v.preview;
-      } else if (typeof v.avatar === 'string') {
-        avatarUrl = v.avatar;
-      }
-      avatarUrl = avatarUrl.replace('{size}', '304');
-
-      const name = userObj?.name || v.name || 'Locked Visitor';
-      const countryObj = userObj?.country || v.country;
-      const country = (countryObj && typeof countryObj === 'object') ? (countryObj.title || countryObj.a2 || 'Unknown') : (countryObj || 'Unknown');
-      const lastSeen = v.last_visit || v.last_seen || new Date().toISOString();
-      const visitCount = v.visits?.count ?? v.visits_count ?? 1;
-
-      if (userObj?.id) {
-        this.db.upsertUser(
-          accountToken,
-          userObj.id,
-          userObj.name || name,
-          userObj.age || 'N/A',
-          country,
-          avatarUrl
-        );
-      }
-
-      this.db.upsertVisitor(accountToken, visitorId, name, avatarUrl, country, lastSeen, {
-        matchedUserId: userObj?.id || null,
-        visitCount,
-        isNew: Boolean(v.is_new),
-        isLocked: !userObj,
-        rawUser: userObj
-      });
+    if (typeof content?.count === 'number') {
+      this.profileVisitorCount = content.count;
     }
+
+    // Historical archive runs in the background and resumes from its stored cursor.
+    this.syncVisitorHistory(false).catch((e) => {
+      console.log('[Visitors] History sync error:', e.message);
+    });
   }
 
   _handleVisitorCounterUpdate(data) {
@@ -514,7 +549,7 @@ class WakieTracker {
       this.profileVisitorCount = content.total;
     }
     if (this.isConnected && this.ws) {
-      this.fetchVisitors(50, false);
+      this.fetchVisitors(100, false);
     }
   }
 
@@ -557,7 +592,10 @@ class WakieTracker {
 
       // Fetch own profile, visitors, faves (both directions), and initial my topics right after login
       this.fetchOwnProfile();
-      this.fetchVisitors(50, false);
+      this.fetchVisitors(100, false);
+      this.syncVisitorHistory(false).catch((e) => {
+        console.log('[Visitors] History sync error:', e.message);
+      });
       this.fetchFaves();
       feedModule.fetchMyTopics(this, this.ws, null, 50);
       this._scheduleNotificationsFetch(1500);
@@ -1056,20 +1094,175 @@ class WakieTracker {
     this.logTraffic("Sent", payload);
   }
 
-  fetchVisitors(limit = 50, isResetNewCounter = false) {
+  fetchVisitors(limit = 100, isResetNewCounter = false) {
     if (!this.isConnected || !this.ws) return;
+    const safeLimit = Math.min(Math.max(parseInt(limit, 10) || 100, 1), 100);
     const payload = {
       action: "visitor.get_list_v2",
       content: {
         direction: "desc",
         is_reset_new_counter: Boolean(isResetNewCounter),
-        limit: limit || 50
+        limit: safeLimit
       },
-      request_id: `visitor.get_list_v2_${Date.now()}`,
+      request_id: `visitor.get_list_v2_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       type: "request"
     };
     this.ws.send(JSON.stringify(payload));
     this.logTraffic("Sent", payload);
+
+    // While offline history is incomplete, keep archiving older pages in the background.
+    this.syncVisitorHistory(false).catch((e) => {
+      console.log('[Visitors] History sync error:', e.message);
+    });
+  }
+
+  getVisitorSyncStatus() {
+    const accountToken = this.getActiveAccount();
+    const complete = accountToken
+      ? this.db.getSetting(`visitors_history_complete_${accountToken}`, '0') === '1'
+      : false;
+    return {
+      ...this.visitorsHistorySync,
+      complete: this.visitorsHistorySync.running ? this.visitorsHistorySync.complete : complete
+    };
+  }
+
+  async syncVisitorHistory(force = false) {
+    if (!this.isConnected || !this.ws || this.ws.readyState !== 1) return;
+    const accountToken = this.getActiveAccount();
+    if (!accountToken) return;
+
+    if (this._visitorsHistoryPromise) return this._visitorsHistoryPromise;
+
+    const completeKey = `visitors_history_complete_${accountToken}`;
+    const cursorKey = `visitors_history_cursor_${accountToken}`;
+    const isComplete = this.db.getSetting(completeKey, '0') === '1';
+    if (isComplete && !force) {
+      this.visitorsHistorySync = {
+        ...this.visitorsHistorySync,
+        running: false,
+        accountToken,
+        complete: true,
+        error: null
+      };
+      return;
+    }
+
+    if (force) {
+      this.db.setSetting(completeKey, '0');
+      this.db.setSetting(cursorKey, '');
+    }
+
+    let cursor = this.db.getSetting(cursorKey, '') || null;
+    const initialStored = this.db.getVisitorsCount(accountToken);
+    this.visitorsHistorySync = {
+      running: true,
+      accountToken,
+      fetched: 0,
+      total: this.profileVisitorCount || initialStored || 0,
+      complete: false,
+      error: null,
+      updatedAt: new Date().toISOString()
+    };
+
+    this._visitorsHistoryPromise = (async () => {
+      let fetched = 0;
+      let total = this.profileVisitorCount || 0;
+      let pageCount = 0;
+      const pageSize = 100;
+
+      try {
+        while (this.isConnected && this.ws && this.ws.readyState === 1 && this.getActiveAccount() === accountToken) {
+          const content = {
+            direction: 'desc',
+            is_reset_new_counter: false,
+            limit: pageSize
+          };
+          if (cursor) content.last_id = cursor;
+
+          const res = await this.apiRequest('visitor.get_list_v2', content, 15000);
+          if (!res || res.ok === false) {
+            const errCode = res?.content?.error || res?.error || 'visitor_history_request_failed';
+            throw new Error(errCode);
+          }
+
+          const payload = res.content || {};
+          if (typeof payload.count === 'number') {
+            total = payload.count;
+            this.profileVisitorCount = payload.count;
+          }
+
+          const items = this._extractVisitorItems(payload);
+          if (items.length === 0) {
+            this.db.setSetting(completeKey, '1');
+            this.db.setSetting(cursorKey, '');
+            this.visitorsHistorySync = {
+              ...this.visitorsHistorySync,
+              running: false,
+              fetched,
+              total,
+              complete: true,
+              error: null,
+              updatedAt: new Date().toISOString()
+            };
+            return;
+          }
+
+          this._ingestVisitorItems(accountToken, items);
+          fetched += items.length;
+          pageCount++;
+
+          const lastId = items[items.length - 1]?.id;
+          if (items.length < pageSize || !lastId || lastId === cursor) {
+            this.db.setSetting(completeKey, '1');
+            this.db.setSetting(cursorKey, '');
+            this.visitorsHistorySync = {
+              ...this.visitorsHistorySync,
+              running: false,
+              fetched,
+              total,
+              complete: true,
+              error: null,
+              updatedAt: new Date().toISOString()
+            };
+            console.log(`[Visitors] History archive complete: ${fetched} items in ${pageCount} pages (stored=${this.db.getVisitorsCount(accountToken)})`);
+            return;
+          }
+
+          cursor = lastId;
+          this.db.setSetting(cursorKey, cursor);
+          this.visitorsHistorySync = {
+            ...this.visitorsHistorySync,
+            running: true,
+            fetched,
+            total,
+            complete: false,
+            error: null,
+            updatedAt: new Date().toISOString()
+          };
+
+          // Be gentle with Wakie while walking potentially hundreds of pages.
+          await new Promise((resolve) => setTimeout(resolve, 25));
+        }
+      } catch (e) {
+        this.visitorsHistorySync = {
+          ...this.visitorsHistorySync,
+          running: false,
+          fetched,
+          total,
+          complete: false,
+          error: e.message || 'sync_failed',
+          updatedAt: new Date().toISOString()
+        };
+        console.log('[Visitors] History sync stopped:', e.message);
+      }
+    })();
+
+    try {
+      await this._visitorsHistoryPromise;
+    } finally {
+      this._visitorsHistoryPromise = null;
+    }
   }
 
   fetchComments(topicId, lastId) {
@@ -1200,8 +1393,12 @@ class WakieTracker {
     return this.db.getSelfProfile(this.activeAccountToken);
   }
 
-  getVisitors(limit = 100) {
+  getVisitors(limit = null) {
     return this.db.getVisitors(this.activeAccountToken, limit);
+  }
+
+  getVisitorsCount() {
+    return this.db.getVisitorsCount(this.activeAccountToken);
   }
 
   deleteTopics(feedType) {

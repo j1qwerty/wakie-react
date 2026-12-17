@@ -4,8 +4,10 @@ import { useApp } from '../../context/AppContext';
 import { profileApi, usersApi } from '../../services/api';
 import { Avatar, Badge, Button, Card, EmptyState, Input, Modal, PageLoader } from '../../components/ui';
 
+const VISITORS_PAGE_SIZE = 100;
+
 export function VisitorsPage() {
-  const { connected, refreshKey, fetchStatus } = useApp();
+  const { connected, refreshKey, fetchStatus, stats: appStats } = useApp();
   const navigate = useNavigate();
 
   const [loading, setLoading] = useState(true);
@@ -13,6 +15,8 @@ export function VisitorsPage() {
   const [profile, setProfile] = useState(null);
   const [visitors, setVisitors] = useState([]);
   const [visitorCount, setVisitorCount] = useState(0);
+  const [historySync, setHistorySync] = useState(null);
+  const [visibleCount, setVisibleCount] = useState(VISITORS_PAGE_SIZE);
   const [filter, setFilter] = useState('all'); // 'all' | 'identified' | 'locked'
   const [search, setSearch] = useState('');
   const [selectedVisitor, setSelectedVisitor] = useState(null);
@@ -23,11 +27,12 @@ export function VisitorsPage() {
     try {
       const [profResp, visResp] = await Promise.all([
         profileApi.get(),
-        profileApi.getVisitors(200),
+        profileApi.getVisitors(),
       ]);
       setProfile(profResp);
       setVisitors(visResp.visitors || []);
       setVisitorCount(visResp.visitor_count || profResp.visitor_count || 0);
+      setHistorySync(visResp.history_sync || null);
     } catch (err) {
       console.error('Failed to load profile & visitors:', err);
     } finally {
@@ -39,17 +44,38 @@ export function VisitorsPage() {
     fetchData();
   }, [fetchData, refreshKey]);
 
+  // Refresh the local list when background archive adds more stored visitors or completes.
+  useEffect(() => {
+    if (loading) return;
+    fetchData();
+  }, [
+    fetchData,
+    loading,
+    appStats.stored_visitors,
+    appStats.visitor_history_sync?.running,
+    appStats.visitor_history_sync?.complete,
+  ]);
+
+  useEffect(() => {
+    setVisibleCount(VISITORS_PAGE_SIZE);
+  }, [filter, search]);
+
   const handleFetchFromServer = async () => {
     if (!connected) return;
     setFetchingServer(true);
     setStatusNote('');
     try {
-      await profileApi.loadVisitors(50, false);
-      await new Promise((r) => setTimeout(r, 2000));
+      const resp = await profileApi.loadVisitors(100, false);
+      await new Promise((r) => setTimeout(r, 1500));
       await fetchData();
       await fetchStatus();
-      setStatusNote('Visitors & profile synced from Wakie');
-      setTimeout(() => setStatusNote(''), 3000);
+      const sync = resp?.history_sync;
+      setStatusNote(
+        sync && !sync.complete
+          ? 'Latest visitors synced. Full visitor history is being archived in the background.'
+          : 'Visitors & profile synced from Wakie'
+      );
+      setTimeout(() => setStatusNote(''), 4000);
     } catch (err) {
       console.error('Failed to load visitors:', err);
       setStatusNote('Failed to load visitors from server');
@@ -105,6 +131,11 @@ export function VisitorsPage() {
     return true;
   });
 
+  const visibleVisitors = filteredVisitors.slice(0, visibleCount);
+  const syncRunning = Boolean(historySync?.running || appStats.visitor_history_sync?.running);
+  const syncFetched = historySync?.fetched || appStats.visitor_history_sync?.fetched || 0;
+  const syncTotal = historySync?.total || appStats.visitor_history_sync?.total || visitorCount;
+
   if (loading) {
     return <PageLoader />;
   }
@@ -132,6 +163,18 @@ export function VisitorsPage() {
       {statusNote && (
         <div className="text-sm text-blue-700 bg-blue-50 border border-blue-200 rounded-lg px-4 py-2">
           {statusNote}
+        </div>
+      )}
+
+      {syncRunning && (
+        <div className="text-sm text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-lg px-4 py-2 flex items-center gap-2">
+          <span className="inline-block w-2 h-2 rounded-full bg-indigo-500 animate-pulse" />
+          Archiving visitor history in the background
+          {syncTotal > 0 && (
+            <span className="text-indigo-500">
+              ({Math.min(syncFetched, syncTotal).toLocaleString()} / {syncTotal.toLocaleString()} fetched, {visitors.length.toLocaleString()} stored)
+            </span>
+          )}
         </div>
       )}
 
@@ -233,6 +276,15 @@ export function VisitorsPage() {
         />
       </div>
 
+      {filteredVisitors.length > 0 && (
+        <div className="text-xs text-gray-500">
+          Showing {visibleVisitors.length.toLocaleString()} of {filteredVisitors.length.toLocaleString()} archived visitors
+          {visitorCount > 0 && (
+            <span> · Wakie reports {visitorCount.toLocaleString()} total visits</span>
+          )}
+        </div>
+      )}
+
       {/* Visitors List */}
       {filteredVisitors.length === 0 ? (
         <Card>
@@ -246,8 +298,9 @@ export function VisitorsPage() {
           />
         </Card>
       ) : (
+        <>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {filteredVisitors.map((v) => {
+          {visibleVisitors.map((v) => {
             const isIdentified = Boolean(v.matched_user_id || v.raw_user);
             const visitText = `${v.visit_count || 1} ${(v.visit_count || 1) === 1 ? 'visit' : 'visits'}`;
             return (
@@ -301,6 +354,17 @@ export function VisitorsPage() {
             );
           })}
         </div>
+        {visibleVisitors.length < filteredVisitors.length && (
+          <div className="flex justify-center pt-2">
+            <Button
+              variant="outline"
+              onClick={() => setVisibleCount((n) => n + VISITORS_PAGE_SIZE)}
+            >
+              Load more visitors ({(filteredVisitors.length - visibleVisitors.length).toLocaleString()} remaining)
+            </Button>
+          </div>
+        )}
+        </>
       )}
 
       {/* Visitor Details Modal (for avatar-only / locked visitors) */}

@@ -13,6 +13,7 @@ class WakieDB {
     this.dbPath = dbPath;
     this.db = null;
     this.ready = false;
+    this._batchDepth = 0;
     this._initDb();
   }
 
@@ -495,7 +496,18 @@ class WakieDB {
 
   _run(sql, params = []) {
     this.db.run(sql, params);
-    this._save();
+    if (!this._batchDepth) this._save();
+  }
+
+  // Group many writes into one DB export/save. Nested calls reuse the outer batch.
+  runBatch(fn) {
+    this._batchDepth++;
+    try {
+      return fn();
+    } finally {
+      this._batchDepth--;
+      if (this._batchDepth === 0) this._save();
+    }
   }
 
   getSetting(key, defaultValue = null) {
@@ -1754,12 +1766,24 @@ class WakieDB {
     ]);
   }
 
-  getVisitors(accountToken, limit = 100) {
+  getVisitorsCount(accountToken) {
+    if (!accountToken) return 0;
+    const row = this._queryOne('SELECT COUNT(*) as count FROM visitors WHERE account_token = ?', [accountToken]);
+    return row ? row.count : 0;
+  }
+
+  getVisitors(accountToken, limit = null) {
     if (!accountToken) return [];
-    const visitors = this._queryAll(
-      'SELECT * FROM visitors WHERE account_token = ? ORDER BY last_seen DESC LIMIT ?',
-      [accountToken, limit]
-    );
+    const safeLimit = Number.isFinite(Number(limit)) && Number(limit) > 0 ? Number(limit) : null;
+    const visitors = safeLimit
+      ? this._queryAll(
+          'SELECT * FROM visitors WHERE account_token = ? ORDER BY last_seen DESC LIMIT ?',
+          [accountToken, safeLimit]
+        )
+      : this._queryAll(
+          'SELECT * FROM visitors WHERE account_token = ? ORDER BY last_seen DESC',
+          [accountToken]
+        );
     const users = this.getAllUsers(accountToken);
     const usersById = new Map();
     const usersByHash = new Map();
