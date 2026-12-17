@@ -29,6 +29,10 @@ const navItems = [
     label: 'Notifications',
   },
   {
+    path: '/scheduled',
+    label: 'Scheduled',
+  },
+  {
     path: '/accounts',
     label: 'Accounts',
   },

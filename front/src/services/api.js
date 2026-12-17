@@ -147,6 +147,14 @@ export const notificationsApi = {
   load: () => api.post('/load_notifications', {}),
 };
 
+export const scheduledApi = {
+  get: (params = {}) => api.get('/scheduled_posts', params),
+  create: (title, scheduledAt) => api.post('/scheduled_posts', { title, scheduled_at: scheduledAt }),
+  update: (id, fields = {}) => api.post('/scheduled_posts/update', { id, ...fields }),
+  cancel: (id) => api.post('/scheduled_posts/cancel', { id }),
+  remove: (id) => api.post('/scheduled_posts/delete', { id }),
+  import: (posts) => api.post('/scheduled_posts/import', Array.isArray(posts) ? { posts } : posts),
+};
 
 export const accountsApi = {
   get: () => api.get('/accounts'),

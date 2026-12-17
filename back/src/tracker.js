@@ -35,6 +35,8 @@ class WakieTracker {
     this.notificationsTimer = null;
     this.notificationsPromise = null;
     this.notificationsBusy = false;
+    this.schedulerTimer = null;
+    this.schedulerBusy = false;
     this._initPromise = this._init();
   }
 
@@ -46,6 +48,7 @@ class WakieTracker {
     this.activeAccountToken = this.db.getSetting('active_account_token') || this.db.getMostRecentAccountToken();
     this._loadDbIntoMemory();
     this.startAvatarWorker();
+    this.startPostScheduler();
   }
 
   startAvatarWorker() {
@@ -920,6 +923,47 @@ class WakieTracker {
 
   getNotificationStats() {
     return this.db.getNotificationStats(this.getActiveAccount());
+  }
+
+  // ==================== Scheduled posts ====================
+
+  startPostScheduler() {
+    if (this.schedulerTimer) return;
+    this.schedulerTimer = setInterval(() => {
+      this._runPostScheduler().catch(() => {});
+    }, 12000);
+    if (this.schedulerTimer.unref) this.schedulerTimer.unref();
+  }
+
+  async _runPostScheduler() {
+    if (this.schedulerBusy) return;
+    const accountToken = this.getActiveAccount();
+    if (!accountToken) return;
+    // Leave due posts pending while offline; they will be sent on reconnect.
+    if (!this.isConnected || !this.ws) return;
+
+    const due = this.db.getDueScheduledPosts(accountToken, new Date().toISOString(), 5);
+    if (!due.length) return;
+
+    this.schedulerBusy = true;
+    try {
+      for (const post of due) {
+        if (!this.isConnected || !this.ws) break;
+        const result = await this.createTopic(post.title);
+        if (result && result.ok) {
+          const topicId = result.topic?.topic_id || result.topic?.id || null;
+          this.db.markScheduledPostPosted(accountToken, post.id, topicId);
+          console.log(`[Scheduler] Posted scheduled post #${post.id}`);
+        } else if (result && result.error === 'offline') {
+          break;
+        } else {
+          this.db.markScheduledPostFailed(accountToken, post.id, result?.message || result?.error || 'post_failed');
+          console.log(`[Scheduler] Failed scheduled post #${post.id}: ${result?.error || 'unknown'}`);
+        }
+      }
+    } finally {
+      this.schedulerBusy = false;
+    }
   }
 
   // Fetches BOTH fave directions:

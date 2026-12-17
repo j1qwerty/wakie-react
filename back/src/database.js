@@ -349,6 +349,23 @@ class WakieDB {
       )
     `);
 
+    // ==================== Scheduled posts ====================
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS scheduled_posts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        account_token TEXT NOT NULL,
+        title TEXT,
+        scheduled_at TEXT,
+        status TEXT DEFAULT 'pending',
+        topic_id TEXT,
+        error TEXT,
+        source TEXT,
+        created_at TEXT,
+        updated_at TEXT,
+        posted_at TEXT
+      )
+    `);
+
     this._ensureMigrations();
     this._createIndices();
     this._backfillAvatarHistory();
@@ -407,7 +424,7 @@ class WakieDB {
     this.db.run('CREATE INDEX IF NOT EXISTS idx_avatar_keep_users ON avatar_keep_users(account_token, updated_at DESC)');
     this.db.run('CREATE INDEX IF NOT EXISTS idx_notifications_created ON notifications(account_token, created_at DESC)');
     this.db.run('CREATE INDEX IF NOT EXISTS idx_notifications_type ON notifications(account_token, content_type)');
-
+    this.db.run('CREATE INDEX IF NOT EXISTS idx_scheduled_posts_due ON scheduled_posts(account_token, status, scheduled_at)');
   }
 
   _save() {
@@ -2126,6 +2143,182 @@ class WakieDB {
     return stats;
   }
 
+  // ==================== Scheduled posts ====================
+
+  createScheduledPost(accountToken, { title, scheduled_at, source = 'manual' } = {}) {
+    if (!accountToken) return null;
+    const text = typeof title === 'string' ? title.trim() : '';
+    const when = this._coerceScheduledTimestamp(scheduled_at);
+    if (!text || !when) return null;
+    const now = new Date().toISOString();
+    this._run(`
+      INSERT INTO scheduled_posts(account_token, title, scheduled_at, status, source, created_at, updated_at)
+      VALUES(?, ?, ?, 'pending', ?, ?, ?)
+    `, [accountToken, text, when, source || 'manual', now, now]);
+    return this._queryOne('SELECT * FROM scheduled_posts WHERE account_token = ? ORDER BY id DESC LIMIT 1', [accountToken]);
+  }
+
+  getScheduledPost(accountToken, id) {
+    if (!accountToken || !id) return null;
+    return this._queryOne('SELECT * FROM scheduled_posts WHERE account_token = ? AND id = ?', [accountToken, id]);
+  }
+
+  listScheduledPosts(accountToken, status = null) {
+    if (!accountToken) return [];
+    if (status && status !== 'all') {
+      return this._queryAll('SELECT * FROM scheduled_posts WHERE account_token = ? AND status = ? ORDER BY scheduled_at ASC, id ASC', [accountToken, status]);
+    }
+    return this._queryAll('SELECT * FROM scheduled_posts WHERE account_token = ? ORDER BY scheduled_at ASC, id ASC', [accountToken]);
+  }
+
+  getScheduledPostCounts(accountToken) {
+    const counts = { total: 0, pending: 0, posted: 0, cancelled: 0, failed: 0 };
+    if (!accountToken) return counts;
+    const rows = this._queryAll('SELECT status, COUNT(*) AS count FROM scheduled_posts WHERE account_token = ? GROUP BY status', [accountToken]);
+    for (const row of rows) {
+      const count = Number(row.count) || 0;
+      counts[row.status] = count;
+      counts.total += count;
+    }
+    return counts;
+  }
+
+  updateScheduledPost(accountToken, id, fields = {}) {
+    if (!accountToken || !id) return null;
+    const existing = this.getScheduledPost(accountToken, id);
+    if (!existing) return null;
+    const updates = [];
+    const params = [];
+    if (fields.title !== undefined) {
+      const text = typeof fields.title === 'string' ? fields.title.trim() : '';
+      if (text) {
+        updates.push('title = ?');
+        params.push(text);
+      }
+    }
+    if (fields.scheduled_at !== undefined) {
+      const when = this._coerceScheduledTimestamp(fields.scheduled_at);
+      if (when) {
+        updates.push('scheduled_at = ?');
+        params.push(when);
+      }
+    }
+    if (fields.status !== undefined && ['pending', 'posted', 'cancelled', 'failed'].includes(fields.status)) {
+      updates.push('status = ?');
+      params.push(fields.status);
+    }
+    if (!updates.length) return existing;
+    updates.push('updated_at = ?');
+    params.push(new Date().toISOString(), accountToken, id);
+    this._run(`UPDATE scheduled_posts SET ${updates.join(', ')} WHERE account_token = ? AND id = ?`, params);
+    return this.getScheduledPost(accountToken, id);
+  }
+
+  cancelScheduledPost(accountToken, id) {
+    if (!accountToken || !id) return null;
+    const now = new Date().toISOString();
+    this._run("UPDATE scheduled_posts SET status = 'cancelled', updated_at = ? WHERE account_token = ? AND id = ? AND status = 'pending'", [now, accountToken, id]);
+    return this.getScheduledPost(accountToken, id);
+  }
+
+  deleteScheduledPost(accountToken, id) {
+    if (!accountToken || !id) return 0;
+    this._run('DELETE FROM scheduled_posts WHERE account_token = ? AND id = ?', [accountToken, id]);
+    return 1;
+  }
+
+  getDueScheduledPosts(accountToken, nowIso = new Date().toISOString(), limit = 10) {
+    if (!accountToken) return [];
+    return this._queryAll(`
+      SELECT * FROM scheduled_posts
+      WHERE account_token = ? AND status = 'pending' AND scheduled_at <= ?
+      ORDER BY scheduled_at ASC, id ASC
+      LIMIT ?
+    `, [accountToken, nowIso, Math.max(1, Number(limit) || 10)]);
+  }
+
+  markScheduledPostPosted(accountToken, id, topicId) {
+    if (!accountToken || !id) return null;
+    const now = new Date().toISOString();
+    this._run(`
+      UPDATE scheduled_posts
+      SET status = 'posted', topic_id = ?, error = NULL, posted_at = ?, updated_at = ?
+      WHERE account_token = ? AND id = ?
+    `, [topicId || null, now, now, accountToken, id]);
+    return this.getScheduledPost(accountToken, id);
+  }
+
+  markScheduledPostFailed(accountToken, id, error) {
+    if (!accountToken || !id) return null;
+    const now = new Date().toISOString();
+    this._run(`
+      UPDATE scheduled_posts
+      SET status = 'failed', error = ?, updated_at = ?
+      WHERE account_token = ? AND id = ?
+    `, [String(error || 'unknown_error').slice(0, 1000), now, accountToken, id]);
+    return this.getScheduledPost(accountToken, id);
+  }
+
+  _coerceScheduledTimestamp(value) {
+    if (value === null || value === undefined || value === '') return null;
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      const ms = value < 1e12 ? value * 1000 : value;
+      const d = new Date(ms);
+      return Number.isNaN(d.getTime()) ? null : d.toISOString();
+    }
+    if (typeof value === 'string') {
+      const trimmed = value.trim();
+      if (!trimmed) return null;
+      if (/^\d+(\.\d+)?$/.test(trimmed)) {
+        const num = Number(trimmed);
+        const ms = num < 1e12 ? num * 1000 : num;
+        const d = new Date(ms);
+        return Number.isNaN(d.getTime()) ? null : d.toISOString();
+      }
+      const d = new Date(trimmed);
+      return Number.isNaN(d.getTime()) ? null : d.toISOString();
+    }
+    return null;
+  }
+
+  importScheduledPosts(accountToken, items, source = 'import') {
+    const result = { imported: 0, errors: [] };
+    if (!accountToken || !Array.isArray(items)) {
+      result.errors.push('Expected an array of posts');
+      return result;
+    }
+
+    items.forEach((item, index) => {
+      if (!item || typeof item !== 'object') {
+        result.errors.push({ index, error: 'invalid_item' });
+        return;
+      }
+      const title = item.title ?? item.message ?? item.text ?? item.content ?? item.body;
+      const text = typeof title === 'string' ? title.trim() : '';
+      if (text.length < 10) {
+        result.errors.push({ index, error: 'title_too_short', message: 'Minimum 10 characters' });
+        return;
+      }
+
+      const rawWhen = item.scheduled_at ?? item.timestamp ?? item.time ?? item.schedule_at ?? item.at ?? item.date;
+      const when = this._coerceScheduledTimestamp(rawWhen);
+      if (!when) {
+        result.errors.push({ index, error: 'invalid_timestamp', value: rawWhen ?? null });
+        return;
+      }
+
+      const created = this.createScheduledPost(accountToken, {
+        title: text,
+        scheduled_at: when,
+        source: item.source || source,
+      });
+      if (created) result.imported++;
+      else result.errors.push({ index, error: 'save_failed' });
+    });
+
+    return result;
+  }
+
   getStats(accountToken) {
     if (!accountToken) {
       return {
@@ -2191,6 +2384,7 @@ class WakieDB {
     this._run('DELETE FROM avatar_keep_users WHERE account_token = ?', [accountToken]);
     this._run('DELETE FROM avatar_clear_state WHERE account_token = ?', [accountToken]);
     this._run('DELETE FROM notifications WHERE account_token = ?', [accountToken]);
+    this._run('DELETE FROM scheduled_posts WHERE account_token = ?', [accountToken]);
     this._run('DELETE FROM app_accounts WHERE token = ?', [accountToken]);
   }
 

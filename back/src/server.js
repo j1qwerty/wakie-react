@@ -475,6 +475,82 @@ app.post('/load_notifications', async (req, res) => {
   }
 });
 
+// ==================== Scheduled posts ====================
+
+app.get('/scheduled_posts', (req, res) => {
+  const accountToken = tracker.getActiveAccount();
+  if (!accountToken) return sendJson(res, { error: 'No active account' }, 400);
+  const { status } = req.query;
+  const posts = tracker.db.listScheduledPosts(accountToken, status || null);
+  sendJson(res, { posts, counts: tracker.db.getScheduledPostCounts(accountToken) });
+});
+
+app.post('/scheduled_posts', (req, res) => {
+  const accountToken = tracker.getActiveAccount();
+  if (!accountToken) return sendJson(res, { error: 'No active account' }, 400);
+  const { title, scheduled_at } = req.body || {};
+  const text = typeof title === 'string' ? title.trim() : '';
+  if (text.length < 10) {
+    return sendJson(res, { error: 'title_too_short', message: 'Post must be at least 10 characters.' }, 400);
+  }
+  const when = tracker.db._coerceScheduledTimestamp(scheduled_at);
+  if (!when) {
+    return sendJson(res, { error: 'invalid_timestamp', message: 'A valid scheduled time is required.' }, 400);
+  }
+  const post = tracker.db.createScheduledPost(accountToken, { title: text, scheduled_at: when, source: 'manual' });
+  if (!post) return sendJson(res, { error: 'create_failed' }, 500);
+  sendJson(res, { ok: true, post, counts: tracker.db.getScheduledPostCounts(accountToken) });
+});
+
+app.post('/scheduled_posts/update', (req, res) => {
+  const accountToken = tracker.getActiveAccount();
+  if (!accountToken) return sendJson(res, { error: 'No active account' }, 400);
+  const { id, title, scheduled_at } = req.body || {};
+  if (!id) return sendJson(res, { error: 'id required' }, 400);
+  if (title !== undefined && String(title).trim().length < 10) {
+    return sendJson(res, { error: 'title_too_short', message: 'Post must be at least 10 characters.' }, 400);
+  }
+  const post = tracker.db.updateScheduledPost(accountToken, id, { title, scheduled_at });
+  if (!post) return sendJson(res, { error: 'not_found' }, 404);
+  sendJson(res, { ok: true, post, counts: tracker.db.getScheduledPostCounts(accountToken) });
+});
+
+app.post('/scheduled_posts/cancel', (req, res) => {
+  const accountToken = tracker.getActiveAccount();
+  if (!accountToken) return sendJson(res, { error: 'No active account' }, 400);
+  const { id } = req.body || {};
+  if (!id) return sendJson(res, { error: 'id required' }, 400);
+  const post = tracker.db.cancelScheduledPost(accountToken, id);
+  if (!post) return sendJson(res, { error: 'not_found' }, 404);
+  sendJson(res, { ok: true, post, counts: tracker.db.getScheduledPostCounts(accountToken) });
+});
+
+app.post('/scheduled_posts/delete', (req, res) => {
+  const accountToken = tracker.getActiveAccount();
+  if (!accountToken) return sendJson(res, { error: 'No active account' }, 400);
+  const { id } = req.body || {};
+  if (!id) return sendJson(res, { error: 'id required' }, 400);
+  tracker.db.deleteScheduledPost(accountToken, id);
+  sendJson(res, { ok: true, counts: tracker.db.getScheduledPostCounts(accountToken) });
+});
+
+app.post('/scheduled_posts/import', (req, res) => {
+  const accountToken = tracker.getActiveAccount();
+  if (!accountToken) return sendJson(res, { error: 'No active account' }, 400);
+  const body = req.body;
+  const items = Array.isArray(body) ? body : (Array.isArray(body?.posts) ? body.posts : null);
+  if (!items) {
+    return sendJson(res, { error: 'invalid_body', message: 'Send an array of posts or { posts: [...] }.' }, 400);
+  }
+  const result = tracker.db.importScheduledPosts(accountToken, items, 'import');
+  sendJson(res, {
+    ok: true,
+    imported: result.imported,
+    errors: result.errors,
+    counts: tracker.db.getScheduledPostCounts(accountToken),
+  });
+});
+
 app.post('/load_visitors', (req, res) => {
   if (!tracker.isConnected || !tracker.ws) {
     return sendJson(res, { error: 'WebSocket not connected. Please connect first.' }, 503);
