@@ -4889,6 +4889,200 @@ class WakieDB {
       ORDER BY created_ts DESC
     `, params);
   }
+
+  globalSearch(accountToken, query, { limit = 30 } = {}) {
+    const q = typeof query === 'string' ? query.trim() : '';
+    const empty = {
+      query: q,
+      total_matches: 0,
+      counts: {
+        users: 0,
+        usernames: 0,
+        bios: 0,
+        topics: 0,
+        comments: 0,
+        messages: 0,
+        watch: 0,
+        fave_events: 0,
+        notifications: 0,
+      },
+      results: {
+        users: [],
+        usernames: [],
+        bios: [],
+        topics: [],
+        comments: [],
+        messages: [],
+        watch: [],
+        fave_events: [],
+        notifications: [],
+      },
+    };
+    if (!accountToken || !q) return empty;
+
+    const lim = Math.max(1, Math.min(Number(limit) || 30, 100));
+    const like = `%${q}%`;
+
+    const users = this._queryAll(`
+      SELECT u.*, un.note AS private_note, un.tags AS private_tags
+      FROM users u
+      LEFT JOIN user_notes un ON un.account_token = u.account_token AND un.user_id = u.user_id
+      WHERE u.account_token = ?
+        AND (
+          COALESCE(u.name, '') LIKE ?
+          OR u.user_id LIKE ?
+          OR COALESCE(u.country, '') LIKE ?
+          OR COALESCE(u.bio, '') LIKE ?
+          OR COALESCE(un.note, '') LIKE ?
+          OR COALESCE(un.tags, '') LIKE ?
+        )
+      ORDER BY COALESCE(u.last_seen, '') DESC
+      LIMIT ?
+    `, [accountToken, like, like, like, like, like, like, lim]).map((r) => {
+      const parsed = this._parseUserRow(r);
+      const nInfo = this._parseUserNoteRow({ user_id: r.user_id, note: r.private_note, tags: r.private_tags });
+      return {
+        ...parsed,
+        is_favorite: Boolean(parsed.is_favorite),
+        private_note: nInfo.note,
+        private_tags: nInfo.tags,
+      };
+    });
+
+    const usernames = this._queryAll(`
+      SELECT uh.*, u.name AS current_name, u.avatar_url AS avatar_url, u.last_seen AS app_last_seen
+      FROM username_history uh
+      LEFT JOIN users u ON u.account_token = uh.account_token AND u.user_id = uh.user_id
+      WHERE uh.account_token = ? AND uh.name LIKE ?
+      ORDER BY uh.is_current ASC, COALESCE(uh.last_seen, uh.first_seen) DESC
+      LIMIT ?
+    `, [accountToken, like, lim]).map((r) => ({
+      ...r,
+      is_current: Boolean(r.is_current),
+    }));
+
+    const bios = this._queryAll(`
+      SELECT bh.*, u.name AS current_name, u.avatar_url AS avatar_url, u.last_seen AS app_last_seen
+      FROM bio_history bh
+      LEFT JOIN users u ON u.account_token = bh.account_token AND u.user_id = bh.user_id
+      WHERE bh.account_token = ? AND bh.bio LIKE ?
+      ORDER BY COALESCE(bh.last_seen, bh.first_seen) DESC
+      LIMIT ?
+    `, [accountToken, like, lim]).map((r) => ({
+      ...r,
+      is_current: Boolean(r.is_current),
+    }));
+
+    const topics = this._queryAll(`
+      SELECT topics.*, users.topics_found AS author_topics, COALESCE(users.is_favorite, 0) AS is_favorite
+      FROM topics
+      LEFT JOIN users ON topics.author_id = users.user_id AND topics.account_token = users.account_token
+      WHERE topics.account_token = ?
+        AND (COALESCE(topics.title, '') LIKE ? OR COALESCE(topics.author_name, '') LIKE ?)
+      ORDER BY COALESCE(topics.created_at, topics.fetched_at) DESC
+      LIMIT ?
+    `, [accountToken, like, like, lim]).map((r) => this._parseTopicRow(r));
+
+    const comments = this._queryAll(`
+      SELECT c.*, t.title AS topic_title
+      FROM comments c
+      LEFT JOIN topics t ON t.account_token = c.account_token AND t.topic_id = c.topic_id
+      WHERE c.account_token = ?
+        AND (
+          COALESCE(c.text, '') LIKE ?
+          OR COALESCE(c.original_text, '') LIKE ?
+          OR COALESCE(c.author_name, '') LIKE ?
+        )
+      ORDER BY c.created_at DESC
+      LIMIT ?
+    `, [accountToken, like, like, like, lim]).map((r) => ({
+      ...r,
+      deleted: Boolean(r.deleted || r.is_deleted_by_moder || r.is_available === 0),
+      edited: Boolean(r.edited),
+    }));
+
+    const messages = this._queryAll(`
+      SELECT m.*, ch.other_user_id AS other_user_id,
+        COALESCE(ch.other_name, u.name, 'Chat') AS other_name,
+        COALESCE(ch.avatar_url, u.avatar_url, '') AS chat_avatar_url
+      FROM messages m
+      LEFT JOIN chats ch ON ch.account_token = m.account_token AND ch.chat_id = m.chat_id
+      LEFT JOIN users u ON u.account_token = ch.account_token AND u.user_id = ch.other_user_id
+      WHERE m.account_token = ?
+        AND (
+          COALESCE(m.text, '') LIKE ?
+          OR COALESCE(m.original_text, '') LIKE ?
+          OR COALESCE(ch.other_name, u.name, '') LIKE ?
+        )
+      ORDER BY m.created_ts DESC
+      LIMIT ?
+    `, [accountToken, like, like, like, lim]).map((r) => this._parseMessageRow(r));
+
+    const watch = this._queryAll(`
+      SELECT wa.*, COALESCE(u.name, wu.name, wa.user_id) AS user_name,
+        COALESCE(u.avatar_url, wu.avatar_url, '') AS user_avatar_url
+      FROM watch_activities wa
+      LEFT JOIN watch_users wu ON wu.account_token = wa.account_token AND wu.user_id = wa.user_id
+      LEFT JOIN users u ON u.account_token = wa.account_token AND u.user_id = wa.user_id
+      WHERE wa.account_token = ?
+        AND (
+          COALESCE(wa.title, '') LIKE ?
+          OR COALESCE(wa.text, '') LIKE ?
+          OR COALESCE(u.name, wu.name, '') LIKE ?
+        )
+      ORDER BY COALESCE(wa.activity_at, wa.detected_at) DESC
+      LIMIT ?
+    `, [accountToken, like, like, like, lim]);
+
+    const faveEvents = this._queryAll(`
+      SELECT e.*, COALESCE(NULLIF(u.name, ''), e.name) AS user_name,
+        COALESCE(NULLIF(u.avatar_url, ''), e.avatar_url) AS user_avatar_url
+      FROM fave_events e
+      LEFT JOIN users u ON u.account_token = e.account_token AND u.user_id = e.user_id
+      WHERE e.account_token = ?
+        AND (COALESCE(u.name, e.name, '') LIKE ? OR e.user_id LIKE ?)
+      ORDER BY e.detected_at DESC, e.id DESC
+      LIMIT ?
+    `, [accountToken, like, like, lim]);
+
+    const notifications = this._queryAll(`
+      SELECT * FROM notifications
+      WHERE account_token = ?
+        AND (COALESCE(text, '') LIKE ? OR COALESCE(author_name, '') LIKE ?)
+      ORDER BY COALESCE(created_at, fetched_at) DESC
+      LIMIT ?
+    `, [accountToken, like, like, lim]);
+
+    const counts = {
+      users: users.length,
+      usernames: usernames.length,
+      bios: bios.length,
+      topics: topics.length,
+      comments: comments.length,
+      messages: messages.length,
+      watch: watch.length,
+      fave_events: faveEvents.length,
+      notifications: notifications.length,
+    };
+    const totalMatches = Object.values(counts).reduce((acc, n) => acc + n, 0);
+
+    return {
+      query: q,
+      total_matches: totalMatches,
+      counts,
+      results: {
+        users,
+        usernames,
+        bios,
+        topics,
+        comments,
+        messages,
+        watch,
+        fave_events: faveEvents,
+        notifications,
+      },
+    };
+  }
 }
 
 module.exports = WakieDB;

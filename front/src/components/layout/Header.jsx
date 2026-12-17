@@ -1,5 +1,5 @@
-import React from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import React, { useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { Badge, Avatar, Button } from '../ui';
 
@@ -35,6 +35,10 @@ const navItems = [
   {
     path: '/watch',
     label: 'Watch',
+  },
+  {
+    path: '/search',
+    label: 'Search',
   },
   {
     path: '/accounts',
@@ -77,6 +81,8 @@ export function Header() {
 
   const currentAccount = accounts.find(a => a.token === activeAccount);
   const location = useLocation();
+  const navigate = useNavigate();
+  const [quickQuery, setQuickQuery] = useState('');
   const activeSyncLabels = (syncDetails?.active || []).map((key) => SYNC_LABELS[key] || key);
   const syncTitle = activeSyncLabels.length > 0
     ? `Background sync running: ${activeSyncLabels.join(', ')}`
@@ -105,6 +111,23 @@ export function Header() {
         </div>
 
         <div className="flex items-center gap-3">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const q = quickQuery.trim();
+              navigate(q ? `/search?q=${encodeURIComponent(q)}` : '/search');
+            }}
+            className="hidden md:flex items-center"
+          >
+            <input
+              type="search"
+              value={quickQuery}
+              onChange={(e) => setQuickQuery(e.target.value)}
+              placeholder="Search offline DB…"
+              aria-label="Global offline DB search"
+              className="w-44 lg:w-56 px-2.5 py-1 text-xs rounded-lg border border-gray-300 bg-gray-50 text-gray-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-400"
+            />
+          </form>
           <button
             type="button"
             onClick={toggleStealthMode}

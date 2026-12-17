@@ -83,6 +83,10 @@ export const statusApi = {
   setStealthMode: (enabled) => api.post('/stealth_mode', { enabled: Boolean(enabled) }),
 };
 
+export const searchApi = {
+  query: (q, limit = 30) => api.get('/search', { q, limit }),
+};
+
 export const topicsApi = {
   get: (params = {}) => api.get('/topics', params),
   create: (title, languageCode = 'en') => api.post('/topics/create', { title, language_code: languageCode }),

@@ -2081,6 +2081,10 @@ class WakieTracker {
     return this.db.getVisitorsCount(this.activeAccountToken);
   }
 
+  globalSearch(query, opts = {}) {
+    return this.db.globalSearch(this.getActiveAccount(), query, opts);
+  }
+
   deleteTopics(feedType) {
     return this.db.deleteTopics(this.activeAccountToken, feedType);
   }

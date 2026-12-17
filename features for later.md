@@ -58,7 +58,7 @@ Added V2 Power-User Addons
 19. [done] Unfave & Relationship Tracker (Addon): Diff your faved-by list during background syncs to log who faved or unfaved you with timestamps.
 20. [done] Deleted/Edited Chat & Comment Retention (Addon): Keep original messages and comments in your local DB with a small red "deleted" or "edited" badge if another user removes or changes them.
 21. [done] Private User Notes & Tags (Addon): Attach local-only notes or tags (e.g., "alt account", "met in X club") to any user and display them on their expandable card.
-22. [inprogress] Global Local Search (Addon): One search bar to query everything in your offline DB—old usernames, past bios, archived chats, deleted topics, and watch history.
+22. [done] Global Local Search (Addon): One search bar to query everything in your offline DB—old usernames, past bios, archived chats, deleted topics, and watch history.
 23. [pending] Keyword & Topic Alerts (Addon): Set custom keywords to highlight or notify you whenever a matching topic hits the Live Feed.
 24. [partial] Data Export & Backup/Restore (Addon): Export chats, user histories, or watch logs to JSON/CSV, plus full local DB backup and restore in Settings.
 25. [pending] Sync Queue & Rate-Limit Guard (Addon): Pause/resume background jobs, throttle requests during "Load All" runs, and log failed API calls to avoid rate limits.
@@ -75,7 +75,7 @@ Simple / Essential App Basics
 
 High-Value V2 Addons
 33. [done] Global "Stealth Mode" Toggle (Addon): A master switch that blocks all live profile-visit API calls across the app—clicking any user anywhere only opens their local DB card unless you explicitly click the Refresh button.
-34. [pending] Topic Bookmarks / Saved Topics (Addon): Bookmark any topic (and snapshot its current comments) into a local "Saved" tab so it never gets lost in the feed.
+34. [inprogress] Topic Bookmarks / Saved Topics (Addon): Bookmark any topic (and snapshot its current comments) into a local "Saved" tab so it never gets lost in the feed.
 35. [pending] Online Pattern / Activity Heatmap (Addon): Since you're already logging last_seen timestamps in your DB, display a simple "Usually active between X–Y" summary on watched users' cards.
 36. [pending] Saved Filter Presets (Addon): Let you save your most-used filter combinations (e.g., "Deleted Topics Only", "Faves + Today") as one-click chips.
 

@@ -329,6 +329,23 @@ app.get('/users/note', (req, res) => {
   sendJson(res, { ok: true, ...tracker.getUserNote(user_id) });
 });
 
+app.get('/search', (req, res) => {
+  const { q, limit } = req.query;
+  const data = tracker.globalSearch(q || '', { limit: parseInt(limit, 10) || 30 });
+  const map = tracker.getCurrentAvatarMap();
+  const r = data.results;
+  applyAvatarUrls(r.users, ['user_id'], map);
+  applyAvatarUrls(r.usernames, ['user_id'], map);
+  applyAvatarUrls(r.bios, ['user_id'], map);
+  applyAvatarUrls(r.topics, ['author_id'], map);
+  applyAvatarUrls(r.comments, ['author_id'], map);
+  applyAvatarUrls(r.messages, ['sender_id'], map);
+  applyAvatarUrls(r.watch, ['user_id'], map);
+  applyAvatarUrls(r.fave_events, ['user_id'], map);
+  applyAvatarUrls(r.notifications, ['author_id'], map);
+  sendJson(res, { ok: true, ...data });
+});
+
 app.post('/users/note', (req, res) => {
   const { user_id, note, tags } = req.body || {};
   if (!user_id) return sendJson(res, { error: 'user_id required' }, 400);
