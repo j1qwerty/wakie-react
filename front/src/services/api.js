@@ -188,6 +188,11 @@ export const avatarApi = {
   clearImageData: () => api.post('/clear_image_data', {}),
 };
 
+export const usernameApi = {
+  getHistory: (userId) => api.get('/username_history', { user_id: userId }),
+  getUsers: (search = null) => api.get('/username_history', search ? { search } : {}),
+};
+
 export const watchApi = {
   list: () => api.get('/watch_users'),
   status: (userId) => api.get('/watch_status', { user_id: userId }),

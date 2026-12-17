@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
-import { avatarApi, usersApi, topicsApi, watchApi } from '../../services/api';
+import { avatarApi, usernameApi, usersApi, topicsApi, watchApi } from '../../services/api';
 import {
   Avatar,
   Badge,
@@ -91,6 +91,10 @@ export function UserDetailPage() {
   const [avatarKeepSaving, setAvatarKeepSaving] = useState(false);
   const [previewImage, setPreviewImage] = useState(null);
 
+  const [usernameHistory, setUsernameHistory] = useState(null);
+  const [usernameHistoryLoading, setUsernameHistoryLoading] = useState(false);
+  const [usernameHistoryError, setUsernameHistoryError] = useState(null);
+
   const [watching, setWatching] = useState(false);
   const [watchSaving, setWatchSaving] = useState(false);
   const [watchError, setWatchError] = useState(null);
@@ -171,6 +175,21 @@ export function UserDetailPage() {
     }
   }, [userId]);
 
+  const loadUsernameHistory = useCallback(async () => {
+    if (!userId) return;
+    setUsernameHistoryLoading(true);
+    setUsernameHistoryError(null);
+    try {
+      const data = await usernameApi.getHistory(userId);
+      setUsernameHistory(data);
+    } catch (err) {
+      console.error('Failed to fetch username history:', err);
+      setUsernameHistoryError(err.message || 'request_failed');
+    } finally {
+      setUsernameHistoryLoading(false);
+    }
+  }, [userId]);
+
   useEffect(() => {
     autoLoadedForRef.current = null;
     setClubs(null);
@@ -187,6 +206,8 @@ export function UserDetailPage() {
     setProfileError(null);
     setAvatarHistory(null);
     setAvatarHistoryError(null);
+    setUsernameHistory(null);
+    setUsernameHistoryError(null);
     setPreviewImage(null);
     setWatching(false);
     setWatchError(null);
@@ -212,7 +233,8 @@ export function UserDetailPage() {
 
   useEffect(() => {
     loadAvatarHistory();
-  }, [loadAvatarHistory, refreshKey]);
+    loadUsernameHistory();
+  }, [loadAvatarHistory, loadUsernameHistory, refreshKey]);
 
   const loadClubs = useCallback(async () => {
     if (!userId) return;
@@ -350,6 +372,8 @@ export function UserDetailPage() {
   const activeFavesError = favesError[favesDir];
   const pictureHistory = avatarHistory?.history || [];
   const pictureKept = Boolean(avatarHistory?.kept);
+  const nameHistory = usernameHistory?.history || [];
+  const pastNames = nameHistory.filter((n) => !n.is_current).map((n) => n.name).filter(Boolean);
   const wakieLastSeen = profileRaw?.last_seen || null;
   const appLastSeen = user.last_seen || null;
 
@@ -502,6 +526,11 @@ export function UserDetailPage() {
             </div>
 
             <p className="text-xs text-gray-400 mt-2 font-mono">ID: {user.user_id}</p>
+            {pastNames.length > 0 && (
+              <p className="text-xs text-indigo-700 mt-1">
+                Previously known as: {pastNames.join(', ')}
+              </p>
+            )}
             {watching && (
               <p className="text-xs text-cyan-700 mt-1">
                 Watched — activity is tracked in{' '}
@@ -650,6 +679,63 @@ export function UserDetailPage() {
                   <div>First: {fmtDateTime(item.first_seen)}</div>
                   <div>Last: {fmtDateTime(item.last_seen)}</div>
                   {item.last_error && <div className="text-red-500 truncate" title={item.last_error}>{item.last_error}</div>}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
+
+      <Card
+        title="Username history"
+        actions={(
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={loadUsernameHistory}
+            loading={usernameHistoryLoading}
+          >
+            Refresh
+          </Button>
+        )}
+      >
+        <div className="flex flex-wrap items-center gap-2 text-xs text-gray-500">
+          <span>{nameHistory.length} recorded username{nameHistory.length === 1 ? '' : 's'}</span>
+          {Number(usernameHistory?.changes || 0) > 0 && (
+            <Badge variant="info" size="sm">
+              {usernameHistory.changes} change{usernameHistory.changes === 1 ? '' : 's'}
+            </Badge>
+          )}
+          <span className="text-gray-400">New usernames are recorded automatically whenever this user is seen.</span>
+        </div>
+
+        {usernameHistoryError && (
+          <div className="mt-3 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+            {usernameHistoryError}
+          </div>
+        )}
+
+        {usernameHistoryLoading && !usernameHistory ? (
+          <div className="py-4 flex justify-center"><Loader /></div>
+        ) : nameHistory.length === 0 ? (
+          <p className="text-sm text-gray-500 mt-3">
+            No username history recorded yet for this user.
+          </p>
+        ) : (
+          <div className="mt-3 divide-y divide-gray-100 border border-gray-200 rounded-lg max-h-72 overflow-y-auto">
+            {nameHistory.map((item) => (
+              <div
+                key={item.id || `${item.name}-${item.first_seen}`}
+                className={`flex items-center justify-between gap-3 px-3 py-2 ${item.is_current ? 'bg-blue-50/40' : 'bg-white'}`}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="font-medium text-sm text-gray-800 truncate">{item.name}</span>
+                  {item.is_current && <Badge variant="primary" size="sm">Current</Badge>}
+                </div>
+                <div className="text-[11px] text-gray-500 text-right shrink-0">
+                  <span>First: {fmtDateTime(item.first_seen)}</span>
+                  <span className="mx-1.5">·</span>
+                  <span>Last: {fmtDateTime(item.last_seen)}</span>
                 </div>
               </div>
             ))}

@@ -301,6 +301,20 @@ class WakieDB {
       )
     `);
 
+    // One row per distinct username a user has been seen with (ADDON 4.2).
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS username_history (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        account_token TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        first_seen TEXT,
+        last_seen TEXT,
+        is_current INTEGER DEFAULT 0,
+        UNIQUE(account_token, user_id, name)
+      )
+    `);
+
     this.db.run(`
       CREATE TABLE IF NOT EXISTS avatar_keep_users (
         account_token TEXT NOT NULL,
@@ -403,6 +417,7 @@ class WakieDB {
     this._ensureMigrations();
     this._createIndices();
     this._backfillAvatarHistory();
+    this._backfillUsernameHistory();
     this._save();
   }
 
@@ -454,6 +469,8 @@ class WakieDB {
     this.db.run('CREATE INDEX IF NOT EXISTS idx_faves_direction ON faves(account_token, direction, fave_created_at DESC)');
     this.db.run('CREATE INDEX IF NOT EXISTS idx_faves_name ON faves(account_token, name)');
     this.db.run('CREATE INDEX IF NOT EXISTS idx_avatar_history_user ON avatar_history(account_token, user_id, is_current DESC, first_seen DESC)');
+    this.db.run('CREATE INDEX IF NOT EXISTS idx_username_history_user ON username_history(account_token, user_id, is_current DESC, last_seen DESC)');
+    this.db.run('CREATE INDEX IF NOT EXISTS idx_username_history_name ON username_history(account_token, name)');
     this.db.run('CREATE INDEX IF NOT EXISTS idx_avatar_history_status ON avatar_history(account_token, status, attempts)');
     this.db.run('CREATE INDEX IF NOT EXISTS idx_avatar_keep_users ON avatar_keep_users(account_token, updated_at DESC)');
     this.db.run('CREATE INDEX IF NOT EXISTS idx_notifications_created ON notifications(account_token, created_at DESC)');
@@ -650,6 +667,212 @@ class WakieDB {
       last_seen: row.last_seen || null,
       downloaded_at: row.downloaded_at || null,
       is_current: Boolean(row.is_current),
+    };
+  }
+
+  // ==================== USERNAME HISTORY (ADDON 4.2) ====================
+  _normalizeUsername(name) {
+    if (typeof name !== 'string') return '';
+    const trimmed = name.trim();
+    if (!trimmed) return '';
+    const lower = trimmed.toLowerCase();
+    if (['unknown', 'unknown user', 'n/a', 'na', 'null', 'undefined'].includes(lower)) return '';
+    return trimmed;
+  }
+
+  _recordUsername(accountToken, userId, rawName, now = null) {
+    if (!accountToken || !userId) return { changed: false, name: '' };
+    const name = this._normalizeUsername(rawName);
+    if (!name) return { changed: false, name: '' };
+    const ts = now || new Date().toISOString();
+    const rows = this._queryAll(
+      'SELECT id, name, is_current FROM username_history WHERE account_token = ? AND user_id = ? ORDER BY is_current DESC, last_seen DESC, id DESC',
+      [accountToken, userId]
+    );
+    const current = rows.find((r) => r.is_current) || rows[0] || null;
+    const previousName = current?.name || '';
+    const changed = Boolean(previousName && previousName !== name);
+    const existing = rows.find((r) => r.name === name);
+    this.db.run(
+      'UPDATE username_history SET is_current = 0 WHERE account_token = ? AND user_id = ? AND name != ?',
+      [accountToken, userId, name]
+    );
+    if (existing) {
+      this.db.run(
+        'UPDATE username_history SET last_seen = ?, is_current = 1 WHERE id = ?',
+        [ts, existing.id]
+      );
+    } else {
+      this.db.run(`
+        INSERT INTO username_history(account_token, user_id, name, first_seen, last_seen, is_current)
+        VALUES(?, ?, ?, ?, ?, 1)
+      `, [accountToken, userId, name, ts, ts]);
+    }
+    return { changed, name, previous_name: previousName };
+  }
+
+  _recordWatchedUsernameChange(accountToken, userId, name, previousName, now) {
+    if (!accountToken || !userId || !name || !previousName || name === previousName) return;
+    if (!this.isWatchingUser(accountToken, userId)) return;
+    this.upsertWatchActivities(accountToken, userId, [{
+      activity_type: 'username',
+      object_id: `${previousName}->${name}:${now}`,
+      title: `Changed username: ${previousName} → ${name}`,
+      text: `Previous: ${previousName}`,
+      activity_at: now,
+      metadata: { previous_name: previousName, name },
+    }]);
+  }
+
+  getUsernameChangesMap(accountToken) {
+    if (!accountToken) return {};
+    const rows = this._queryAll(`
+      SELECT user_id, name, is_current, first_seen, last_seen
+      FROM username_history
+      WHERE account_token = ?
+      ORDER BY is_current DESC, last_seen DESC, id DESC
+    `, [accountToken]);
+    const map = {};
+    for (const r of rows) {
+      if (!map[r.user_id]) {
+        map[r.user_id] = { current_name: '', previous_names: [], total: 0 };
+      }
+      map[r.user_id].total += 1;
+      if (r.is_current && !map[r.user_id].current_name) {
+        map[r.user_id].current_name = r.name;
+      } else {
+        map[r.user_id].previous_names.push(r.name);
+      }
+    }
+    return map;
+  }
+
+  _backfillUsernameHistory() {
+    try {
+      if (this.getSetting('username_history_backfilled_v1') === '1') return;
+      const now = new Date().toISOString();
+      const users = this._queryAll(`
+        SELECT account_token, user_id, name, first_seen, last_seen
+        FROM users
+        WHERE account_token IS NOT NULL AND user_id IS NOT NULL
+      `);
+      let inserted = 0;
+      for (const u of users) {
+        const name = this._normalizeUsername(u.name);
+        if (!name) continue;
+        const existing = this._queryOne(
+          'SELECT id FROM username_history WHERE account_token = ? AND user_id = ? AND name = ?',
+          [u.account_token, u.user_id, name]
+        );
+        if (existing) continue;
+        this.db.run(`
+          INSERT INTO username_history(account_token, user_id, name, first_seen, last_seen, is_current)
+          VALUES(?, ?, ?, ?, ?, 1)
+        `, [
+          u.account_token,
+          u.user_id,
+          name,
+          u.first_seen || u.last_seen || now,
+          u.last_seen || now,
+        ]);
+        inserted++;
+      }
+      this.setSetting('username_history_backfilled_v1', '1');
+      console.log(`[DB] Username history backfilled: ${inserted} current usernames`);
+    } catch (e) {
+      console.log('[DB] Username history backfill failed:', e.message);
+    }
+  }
+
+  getUsernameHistory(accountToken, userId) {
+    if (!accountToken || !userId) return null;
+    const user = this.getUserById(accountToken, userId);
+    const rows = this._queryAll(`
+      SELECT * FROM username_history
+      WHERE account_token = ? AND user_id = ?
+      ORDER BY is_current DESC, last_seen DESC, first_seen DESC, id DESC
+    `, [accountToken, userId]);
+    const history = rows.map((r) => ({
+      id: r.id,
+      user_id: r.user_id,
+      name: r.name || '',
+      first_seen: r.first_seen || null,
+      last_seen: r.last_seen || null,
+      is_current: Boolean(r.is_current),
+    }));
+    const current = history.find((h) => h.is_current) || history[0] || null;
+    return {
+      user_id: userId,
+      name: current?.name || user?.name || 'Unknown',
+      history,
+      total: history.length,
+      changes: Math.max(0, history.length - 1),
+    };
+  }
+
+  getUsernameUsersSummary(accountToken, search = null) {
+    if (!accountToken) return [];
+    const conditions = ['h.account_token = ?'];
+    const params = [accountToken];
+    const term = typeof search === 'string' ? search.trim() : '';
+    if (term) {
+      conditions.push(`(
+        COALESCE(u.name, '') LIKE ?
+        OR h.user_id LIKE ?
+        OR EXISTS(
+          SELECT 1 FROM username_history h2
+          WHERE h2.account_token = h.account_token
+            AND h2.user_id = h.user_id
+            AND h2.name LIKE ?
+        )
+      )`);
+      const like = `%${term}%`;
+      params.push(like, like, like);
+    }
+    const rows = this._queryAll(`
+      SELECT h.account_token, h.user_id,
+        COALESCE(u.name, MAX(h.name)) AS name,
+        COUNT(*) AS history_count,
+        SUM(CASE WHEN h.is_current = 1 THEN 1 ELSE 0 END) AS current_count,
+        MAX(h.last_seen) AS last_username_seen,
+        MIN(h.first_seen) AS first_username_seen
+      FROM username_history h
+      LEFT JOIN users u ON u.account_token = h.account_token AND u.user_id = h.user_id
+      WHERE ${conditions.join(' AND ')}
+      GROUP BY h.account_token, h.user_id
+      ORDER BY (COUNT(*) > 1) DESC, COALESCE(last_username_seen, first_username_seen) DESC
+    `, params);
+    const changesMap = this.getUsernameChangesMap(accountToken);
+    return rows.map((r) => ({
+      user_id: r.user_id,
+      name: r.name || 'Unknown',
+      history_count: r.history_count || 0,
+      changed: (r.history_count || 0) > 1,
+      previous_names: changesMap[r.user_id]?.previous_names || [],
+      first_username_seen: r.first_username_seen || null,
+      last_username_seen: r.last_username_seen || null,
+    }));
+  }
+
+  getUsernameDataStats(accountToken) {
+    if (!accountToken) return { users_tracked: 0, total_versions: 0, users_changed: 0 };
+    const users = this._queryOne(
+      'SELECT COUNT(DISTINCT user_id) AS count FROM username_history WHERE account_token = ?',
+      [accountToken]
+    );
+    const versions = this._queryOne(
+      'SELECT COUNT(*) AS count FROM username_history WHERE account_token = ?',
+      [accountToken]
+    );
+    const changed = this._queryOne(`
+      SELECT COUNT(*) AS count FROM (
+        SELECT user_id FROM username_history WHERE account_token = ? GROUP BY user_id HAVING COUNT(*) > 1
+      )
+    `, [accountToken]);
+    return {
+      users_tracked: users?.count || 0,
+      total_versions: versions?.count || 0,
+      users_changed: changed?.count || 0,
     };
   }
 
@@ -1164,7 +1387,7 @@ class WakieDB {
     if (!accountToken || !userId) return 0;
 
     const existing = this._queryOne(
-      'SELECT avatar_url, avatar_path, avatar_key, is_favorite, favorite_manual FROM users WHERE user_id = ? AND account_token = ?',
+      'SELECT name, avatar_url, avatar_path, avatar_key, is_favorite, favorite_manual FROM users WHERE user_id = ? AND account_token = ?',
       [userId, accountToken]
     );
 
@@ -1176,6 +1399,14 @@ class WakieDB {
     const actualTopicCount = topicCountRow ? topicCountRow.cnt : 0;
     const inFavesFlag = (options.inFaves === true || options.inFaves === 'yes') ? 1 : 0;
     const avatarState = this._resolveAvatarUpdate(accountToken, userId, avatarUrl, now, existing || null);
+    const incomingName = this._normalizeUsername(name);
+    const finalName = incomingName || this._normalizeUsername(existing?.name) || existing?.name || 'Unknown';
+
+    // Keep username history in sync (ADDON 4.2). Placeholder names are ignored.
+    const nameChange = this._recordUsername(accountToken, userId, incomingName, now);
+    if (nameChange.changed) {
+      this._recordWatchedUsernameChange(accountToken, userId, nameChange.name, nameChange.previous_name, now);
+    }
 
     if (existing) {
       // Favorites (★) are a manual addon — never auto-set from Wakie fave data.
@@ -1184,7 +1415,7 @@ class WakieDB {
         UPDATE users SET name = ?, age = ?, country = ?, avatar_url = ?, avatar_path = ?, avatar_key = ?, last_seen = ?, topics_found = ?, is_favorite = ?
         WHERE user_id = ? AND account_token = ?
       `, [
-        name, age, country, avatarState.avatar_url, avatarState.avatar_path, avatarState.avatar_key,
+        finalName, age, country, avatarState.avatar_url, avatarState.avatar_path, avatarState.avatar_key,
         now, actualTopicCount, nextFav, userId, accountToken
       ]);
       return actualTopicCount;
@@ -1193,7 +1424,7 @@ class WakieDB {
         INSERT INTO users(user_id, account_token, name, age, country, avatar_url, avatar_path, avatar_key, topics_found, is_favorite, favorite_manual, first_seen, last_seen)
         VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)
       `, [
-        userId, accountToken, name, age, country, avatarState.avatar_url, avatarState.avatar_path,
+        userId, accountToken, finalName, age, country, avatarState.avatar_url, avatarState.avatar_path,
         avatarState.avatar_key, actualTopicCount, now, now
       ]);
       return actualTopicCount;
@@ -1210,17 +1441,20 @@ class WakieDB {
     );
 
     if (existing) {
+      this._recordUsername(accountToken, userId, fallbackUser?.name, now);
       this._run(
         'UPDATE users SET is_favorite = ?, favorite_manual = 1 WHERE user_id = ? AND account_token = ?',
         [favInt, userId, accountToken]
       );
     } else {
       const avatarState = this._resolveAvatarUpdate(accountToken, userId, fallbackUser?.avatar_url || '', now, null);
+      const fallbackName = this._normalizeUsername(fallbackUser?.name) || 'Unknown';
+      this._recordUsername(accountToken, userId, fallbackName, now);
       this._run(`
         INSERT INTO users(user_id, account_token, name, age, country, avatar_url, avatar_path, avatar_key, topics_found, is_favorite, favorite_manual, first_seen, last_seen)
         VALUES(?, ?, ?, 'N/A', 'Unknown', ?, ?, ?, 0, ?, 1, ?, ?)
       `, [
-        userId, accountToken, fallbackUser?.name || 'Unknown', avatarState.avatar_url,
+        userId, accountToken, fallbackName, avatarState.avatar_url,
         avatarState.avatar_path, avatarState.avatar_key, favInt, now, now
       ]);
     }
@@ -1696,6 +1930,8 @@ class WakieDB {
 
     if (!accountToken || !userId) return;
 
+    this._recordUsername(accountToken, userId, name, now);
+
     this._run(`
       INSERT INTO self_profile(user_id, account_token, name, age, gender, country, about, avatar_url, stats, last_updated)
       VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -1868,6 +2104,13 @@ class WakieDB {
     const stats = profile.stats && typeof profile.stats === 'object' ? profile.stats : {};
     const isPrivate = profile.is_private ? 1 : 0;
     const age = profile.age === null || profile.age === undefined ? '' : String(profile.age);
+    const incomingName = this._normalizeUsername(profile.name);
+    const safeProfileName = incomingName || 'Unknown';
+
+    const nameChange = this._recordUsername(accountToken, profile.id, incomingName, now);
+    if (nameChange.changed) {
+      this._recordWatchedUsernameChange(accountToken, profile.id, nameChange.name, nameChange.previous_name, now);
+    }
 
     this.db.run(`
       INSERT INTO user_profiles (
@@ -1890,7 +2133,7 @@ class WakieDB {
         fetched_at = excluded.fetched_at,
         fetched_date = excluded.fetched_date
     `, [
-      accountToken, profile.id, profile.name || 'Unknown', avatarUrl, profile.about || '',
+      accountToken, profile.id, safeProfileName, avatarUrl, profile.about || '',
       age, profile.gender || '', country, profile.birthday || '', profile.status || '',
       isPrivate, JSON.stringify(show), JSON.stringify(stats), JSON.stringify(profile), now, now.slice(0, 10)
     ]);
@@ -1901,7 +2144,10 @@ class WakieDB {
       INSERT INTO users(user_id, account_token, name, age, country, avatar_url, avatar_path, avatar_key, topics_found, is_favorite, favorite_manual, first_seen, last_seen)
       VALUES(?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?)
       ON CONFLICT(user_id, account_token) DO UPDATE SET
-        name = COALESCE(NULLIF(excluded.name, ''), users.name),
+        name = CASE
+          WHEN excluded.name != '' AND excluded.name != 'Unknown' THEN excluded.name
+          ELSE users.name
+        END,
         age = COALESCE(NULLIF(excluded.age, ''), users.age),
         country = COALESCE(NULLIF(excluded.country, ''), users.country),
         avatar_url = excluded.avatar_url,
@@ -1909,7 +2155,7 @@ class WakieDB {
         avatar_key = excluded.avatar_key,
         last_seen = excluded.last_seen
     `, [
-      profile.id, accountToken, profile.name || 'Unknown', age || 'N/A', country || 'Unknown',
+      profile.id, accountToken, safeProfileName, age || 'N/A', country || 'Unknown',
       avatarState.avatar_url, avatarState.avatar_path, avatarState.avatar_key, now, now
     ]);
 
@@ -1992,11 +2238,17 @@ class WakieDB {
       // Keep the global users table populated for profile pages, but NEVER touch
       // is_favorite/favorite_manual here (that is the separate favorites addon).
       const avatarState = this._resolveAvatarUpdate(accountToken, f.user_id, f.avatar_url, now, null);
+      const favoriteName = this._normalizeUsername(f.name);
+      const safeFaveName = favoriteName || 'Unknown';
+      this._recordUsername(accountToken, f.user_id, favoriteName, now);
       this.db.run(`
         INSERT INTO users(user_id, account_token, name, age, country, avatar_url, avatar_path, avatar_key, topics_found, is_favorite, favorite_manual, first_seen, last_seen)
         VALUES(?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?)
         ON CONFLICT(user_id, account_token) DO UPDATE SET
-          name = COALESCE(NULLIF(excluded.name, ''), users.name),
+          name = CASE
+            WHEN excluded.name != '' AND excluded.name != 'Unknown' THEN excluded.name
+            ELSE users.name
+          END,
           age = COALESCE(NULLIF(excluded.age, ''), users.age),
           country = COALESCE(NULLIF(excluded.country, ''), users.country),
           avatar_url = excluded.avatar_url,
@@ -2004,7 +2256,7 @@ class WakieDB {
           avatar_key = excluded.avatar_key,
           last_seen = excluded.last_seen
       `, [
-        f.user_id, accountToken, f.name, f.age || 'N/A', f.country || 'Unknown',
+        f.user_id, accountToken, safeFaveName, f.age || 'N/A', f.country || 'Unknown',
         avatarState.avatar_url, avatarState.avatar_path, avatarState.avatar_key, now, now
       ]);
       count++;
@@ -2422,6 +2674,25 @@ class WakieDB {
       });
     }
 
+    const usernames = this._queryAll(`
+      SELECT name, first_seen, last_seen, is_current
+      FROM username_history
+      WHERE account_token = ? AND user_id = ?
+      ORDER BY first_seen ASC, id ASC
+    `, [accountToken, userId]);
+    if (usernames.length > 1) {
+      for (const u of usernames) {
+        events.push({
+          activity_type: 'username',
+          object_id: `name:${u.name}`,
+          title: u.is_current ? `Current username: ${u.name}` : `Used username: ${u.name}`,
+          text: '',
+          activity_at: u.first_seen || u.last_seen || null,
+          metadata: { name: u.name, is_current: Boolean(u.is_current) },
+        });
+      }
+    }
+
     return this.upsertWatchActivities(accountToken, userId, events);
   }
 
@@ -2720,6 +2991,7 @@ class WakieDB {
     this._run('DELETE FROM faves WHERE account_token = ?', [accountToken]);
     this._run('DELETE FROM user_profiles WHERE account_token = ?', [accountToken]);
     this._run('DELETE FROM avatar_history WHERE account_token = ?', [accountToken]);
+    this._run('DELETE FROM username_history WHERE account_token = ?', [accountToken]);
     this._run('DELETE FROM avatar_keep_users WHERE account_token = ?', [accountToken]);
     this._run('DELETE FROM avatar_clear_state WHERE account_token = ?', [accountToken]);
     this._run('DELETE FROM notifications WHERE account_token = ?', [accountToken]);

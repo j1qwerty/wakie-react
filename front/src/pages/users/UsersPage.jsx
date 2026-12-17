@@ -12,6 +12,7 @@ export function UsersPage() {
   const [users, setUsers] = useState([]);
   const [search, setSearch] = useState('');
   const [onlyFavorites, setOnlyFavorites] = useState(false);
+  const [onlyRenamed, setOnlyRenamed] = useState(false);
 
   const fetchUsers = useCallback(async () => {
     setLoading(true);
@@ -46,7 +47,12 @@ export function UsersPage() {
   };
 
   const favoriteCount = users.filter(u => Boolean(u.is_favorite)).length;
-  const visibleUsers = onlyFavorites ? users.filter(u => Boolean(u.is_favorite)) : users;
+  const renamedCount = users.filter(u => Number(u.username_changes || 0) > 0).length;
+  const visibleUsers = users.filter((u) => {
+    if (onlyFavorites && !u.is_favorite) return false;
+    if (onlyRenamed && Number(u.username_changes || 0) === 0) return false;
+    return true;
+  });
 
   return (
     <div className="space-y-4">
@@ -55,9 +61,12 @@ export function UsersPage() {
           <h2 className="text-xl font-bold text-gray-800">Users</h2>
           <button
             type="button"
-            onClick={() => setOnlyFavorites(false)}
+            onClick={() => {
+              setOnlyFavorites(false);
+              setOnlyRenamed(false);
+            }}
             className={`px-2.5 py-1 text-xs font-medium rounded-full transition-colors ${
-              !onlyFavorites
+              !onlyFavorites && !onlyRenamed
                 ? 'bg-blue-600 text-white'
                 : 'bg-white text-gray-600 border border-gray-300 hover:bg-gray-50'
             }`}
@@ -66,7 +75,7 @@ export function UsersPage() {
           </button>
           <button
             type="button"
-            onClick={() => setOnlyFavorites(true)}
+            onClick={() => setOnlyFavorites((prev) => !prev)}
             className={`px-2.5 py-1 text-xs font-medium rounded-full transition-colors ${
               onlyFavorites
                 ? 'bg-amber-500 text-white'
@@ -75,13 +84,24 @@ export function UsersPage() {
           >
             ★ Favorites ({favoriteCount})
           </button>
+          <button
+            type="button"
+            onClick={() => setOnlyRenamed((prev) => !prev)}
+            className={`px-2.5 py-1 text-xs font-medium rounded-full transition-colors ${
+              onlyRenamed
+                ? 'bg-indigo-600 text-white'
+                : 'bg-white text-gray-600 border border-gray-300 hover:bg-gray-50'
+            }`}
+          >
+            Renamed ({renamedCount})
+          </button>
         </div>
         <span className="text-sm text-gray-500">{visibleUsers.length} shown</span>
       </div>
 
       <form onSubmit={handleSearch} className="flex gap-2">
         <Input
-          placeholder="Search users by name or ID..."
+          placeholder="Search users by name, past name, or ID..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           className="flex-1"

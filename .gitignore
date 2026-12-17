@@ -218,3 +218,4 @@ composer.lock
 **/.phpunit.result.cache
 # Wakie cached avatar downloads
 back/avatars/
+back/wakie_tracker.db

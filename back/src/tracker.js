@@ -1495,17 +1495,29 @@ class WakieTracker {
           // 1) Live public profile: capture status, Wakie last_seen, and avatar changes.
           try {
             const before = this.db.getUserProfile(accountToken, target.user_id);
-            const prevStatus = before?.status || '';
-            const prevLastSeen = before?.profile?.last_seen || '';
-            const prevAvatar = before?.avatar_url || '';
-            const live = await this.fetchPublicProfile(target.user_id);
-            if (live.ok) {
-              const after = this.db.getUserProfile(accountToken, target.user_id);
-              const nextStatus = after?.status || '';
-              const nextLastSeen = after?.profile?.last_seen || '';
-              const nextAvatar = after?.avatar_url || '';
-              const now = new Date().toISOString();
-              const profileEvents = [];
+              const prevStatus = before?.status || '';
+              const prevLastSeen = before?.profile?.last_seen || '';
+              const prevAvatar = before?.avatar_url || '';
+              const prevName = this.db._normalizeUsername(before?.name);
+              const live = await this.fetchPublicProfile(target.user_id);
+              if (live.ok) {
+                const after = this.db.getUserProfile(accountToken, target.user_id);
+                const nextStatus = after?.status || '';
+                const nextLastSeen = after?.profile?.last_seen || '';
+                const nextAvatar = after?.avatar_url || '';
+                const nextName = this.db._normalizeUsername(after?.name);
+                const now = new Date().toISOString();
+                const profileEvents = [];
+                if (nextName && prevName && nextName !== prevName) {
+                  profileEvents.push({
+                    activity_type: 'username',
+                    object_id: `${prevName}->${nextName}:${now}`,
+                    title: `Changed username: ${prevName} → ${nextName}`,
+                    text: `Previous: ${prevName}`,
+                    activity_at: now,
+                    metadata: { previous_name: prevName, name: nextName },
+                  });
+                }
               if (nextStatus && nextStatus !== prevStatus) {
                 profileEvents.push({
                   activity_type: 'status',
@@ -1648,6 +1660,22 @@ class WakieTracker {
 
   getAvatarDataStats() {
     return this.db.getAvatarDataStats(this.activeAccountToken);
+  }
+
+  getUsernameHistory(userId) {
+    return this.db.getUsernameHistory(this.activeAccountToken, userId);
+  }
+
+  getUsernameUsersSummary(search = null) {
+    return this.db.getUsernameUsersSummary(this.activeAccountToken, search);
+  }
+
+  getUsernameDataStats() {
+    return this.db.getUsernameDataStats(this.activeAccountToken);
+  }
+
+  getUsernameChangesMap() {
+    return this.db.getUsernameChangesMap(this.activeAccountToken);
   }
 
   getAvatarKeepList() {

@@ -12,6 +12,7 @@ const TYPE_FILTERS = [
   { value: 'comment', label: 'Comments' },
   { value: 'like', label: 'Reactions' },
   { value: 'avatar', label: 'Pictures' },
+  { value: 'username', label: 'Usernames' },
   { value: 'status', label: 'Status' },
   { value: 'last_seen', label: 'Last seen' },
 ];
@@ -21,6 +22,7 @@ const TYPE_META = {
   comment: { label: 'Comment', variant: 'info' },
   like: { label: 'Reaction', variant: 'warning' },
   avatar: { label: 'Picture', variant: 'success' },
+  username: { label: 'Username', variant: 'info' },
   status: { label: 'Status', variant: 'default' },
   last_seen: { label: 'Last seen', variant: 'default' },
 };

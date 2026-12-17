@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
-import { avatarApi, usersApi } from '../../services/api';
+import { avatarApi, usernameApi, usersApi } from '../../services/api';
 import {
   Avatar,
   Badge,
@@ -35,6 +35,9 @@ export function SettingsPage() {
   const [actionError, setActionError] = useState(null);
   const [stats, setStats] = useState({});
   const [trackedUsers, setTrackedUsers] = useState([]);
+  const [usernameUsers, setUsernameUsers] = useState([]);
+  const [usernameStats, setUsernameStats] = useState({});
+  const [usernameFilter, setUsernameFilter] = useState('');
   const [keepUsers, setKeepUsers] = useState([]);
   const [filter, setFilter] = useState('');
 
@@ -76,12 +79,15 @@ export function SettingsPage() {
     if (!opts.silent) setLoading(true);
     setError(null);
     try {
-      const [historyRes, keepRes] = await Promise.all([
+      const [historyRes, keepRes, usernameRes] = await Promise.all([
         avatarApi.getUsers(),
         avatarApi.getKeepList(),
+        usernameApi.getUsers(),
       ]);
       setStats(historyRes.stats || keepRes.stats || {});
       setTrackedUsers(historyRes.users || []);
+      setUsernameUsers(usernameRes.users || []);
+      setUsernameStats(usernameRes.stats || {});
       const keeps = keepRes.keep_users || [];
       setKeepUsers(keeps);
       setNoteDrafts(Object.fromEntries(keeps.map((k) => [k.user_id, k.note || ''])));
@@ -183,6 +189,17 @@ export function SettingsPage() {
       String(u.user_id || '').toLowerCase().includes(term)
     ));
   }, [trackedUsers, filter]);
+
+  const filteredUsernameUsers = useMemo(() => {
+    const term = usernameFilter.trim().toLowerCase();
+    const list = usernameUsers;
+    if (!term) return list;
+    return list.filter((u) => (
+      String(u.name || '').toLowerCase().includes(term) ||
+      String(u.user_id || '').toLowerCase().includes(term) ||
+      (u.previous_names || []).some((pn) => String(pn).toLowerCase().includes(term))
+    ));
+  }, [usernameUsers, usernameFilter]);
 
   if (loading) return <PageLoader />;
 
@@ -434,6 +451,11 @@ export function SettingsPage() {
                     {u.current_status === 'failed' && <Badge variant="danger" size="sm">Failed</Badge>}
                   </div>
                   <div className="text-[11px] text-gray-400 font-mono truncate">ID: {u.user_id}</div>
+                  {Array.isArray(u.previous_names) && u.previous_names.length > 0 && (
+                    <div className="text-[11px] text-indigo-600 truncate">
+                      Previously: {u.previous_names.join(', ')}
+                    </div>
+                  )}
                   <div className="text-[11px] text-gray-500 mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5">
                     <span>{u.history_count || 0} picture version{(u.history_count || 0) === 1 ? '' : 's'}</span>
                     <span>Last picture: {fmtDateTime(u.last_picture_seen || u.last_seen)}</span>
@@ -460,6 +482,62 @@ export function SettingsPage() {
                     {u.kept ? 'Remove keep' : 'Keep'}
                   </Button>
                 </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
+
+      <Card
+        title={`Tracked usernames (${Number(usernameStats.users_tracked || usernameUsers.length || 0).toLocaleString()} users · ${Number(usernameStats.users_changed || 0).toLocaleString()} renamed)`}
+        actions={(
+          <span className="text-xs text-gray-500">
+            {filteredUsernameUsers.length} of {usernameUsers.length} shown · {Number(usernameStats.total_versions || 0).toLocaleString()} versions
+          </span>
+        )}
+      >
+        <p className="text-sm text-gray-600">
+          Users who changed their username appear first. Open any user to view their full username timeline.
+        </p>
+        <div className="mt-3">
+          <Input
+            placeholder="Filter by current/past username or ID…"
+            value={usernameFilter}
+            onChange={(e) => setUsernameFilter(e.target.value)}
+          />
+        </div>
+        {filteredUsernameUsers.length === 0 ? (
+          <p className="text-sm text-gray-500 mt-4">No tracked username records match that filter.</p>
+        ) : (
+          <div className="mt-4 border border-gray-200 rounded-lg divide-y divide-gray-100 max-h-80 overflow-y-auto">
+            {filteredUsernameUsers.slice(0, 100).map((u) => (
+              <div key={u.user_id} className="flex items-center justify-between gap-3 px-3 py-2 flex-wrap sm:flex-nowrap">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <button
+                      type="button"
+                      className="font-medium text-gray-800 hover:text-blue-600 truncate"
+                      onClick={() => navigate(`/users/${u.user_id}`)}
+                    >
+                      {u.name}
+                    </button>
+                    {u.changed && (
+                      <Badge variant="info" size="sm">{u.history_count} names</Badge>
+                    )}
+                  </div>
+                  <div className="text-[11px] text-gray-400 font-mono truncate">ID: {u.user_id}</div>
+                  {Array.isArray(u.previous_names) && u.previous_names.length > 0 && (
+                    <div className="text-[11px] text-indigo-600 truncate">
+                      Previously: {u.previous_names.join(', ')}
+                    </div>
+                  )}
+                </div>
+                <div className="text-[11px] text-gray-500 shrink-0">
+                  Last seen: {fmtDateTime(u.last_username_seen)}
+                </div>
+                <Button size="sm" variant="ghost" onClick={() => navigate(`/users/${u.user_id}`)}>
+                  View history
+                </Button>
               </div>
             ))}
           </div>

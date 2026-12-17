@@ -29,11 +29,24 @@ export function UserCard({ user, onClick, onFavoriteChange }) {
         </div>
         
         <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <span className="font-medium text-gray-900 truncate">
               {user.name}
             </span>
+            {Number(user.username_changes || 0) > 0 && (
+              <span
+                className="px-1.5 py-0.5 text-[10px] font-medium rounded bg-indigo-50 text-indigo-700 border border-indigo-200"
+                title={`Previously known as: ${(user.previous_names || []).join(', ')}`}
+              >
+                {user.username_changes + 1} names
+              </span>
+            )}
           </div>
+          {Array.isArray(user.previous_names) && user.previous_names.length > 0 && (
+            <div className="text-[11px] text-indigo-600 truncate mt-0.5">
+              Previously: {user.previous_names.join(', ')}
+            </div>
+          )}
           
           <div className="flex items-center gap-3 text-xs text-gray-500 mt-1">
             {user.age && <span>Age: {user.age}</span>}

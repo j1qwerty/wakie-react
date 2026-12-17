@@ -192,13 +192,23 @@ app.get('/topic_participants', (req, res) => {
 app.get('/users', (req, res) => {
   const { search } = req.query;
 
-  let users = tracker.getUsersForApi();
+  const usernameMap = tracker.getUsernameChangesMap();
+  let users = tracker.getUsersForApi().map((u) => {
+    const hist = usernameMap[u.user_id];
+    const previousNames = hist ? hist.previous_names : [];
+    return {
+      ...u,
+      previous_names: previousNames,
+      username_changes: previousNames.length,
+    };
+  });
 
   if (search) {
     const s = search.toLowerCase();
-    users = users.filter(u =>
+    users = users.filter((u) =>
       (u.name || '').toLowerCase().includes(s) ||
-      (u.user_id || '').toLowerCase().includes(s)
+      (u.user_id || '').toLowerCase().includes(s) ||
+      u.previous_names.some((pn) => pn.toLowerCase().includes(s))
     );
   }
 
@@ -325,6 +335,23 @@ app.post('/users/favorite', (req, res) => {
   }
   const ok = tracker.setUserFavorite(user_id, Boolean(is_favorite), { name, avatar_url });
   sendJson(res, { ok, user_id, is_favorite: Boolean(is_favorite) });
+});
+
+// ==================== Username history (ADDON 4.2) ====================
+
+app.get('/username_history', (req, res) => {
+  const { user_id, search } = req.query;
+  if (user_id) {
+    const data = tracker.getUsernameHistory(user_id);
+    if (!data) return sendJson(res, { error: 'Unable to load username history' }, 404);
+    return sendJson(res, data);
+  }
+  const users = tracker.getUsernameUsersSummary(search || null);
+  sendJson(res, {
+    users,
+    total: users.length,
+    stats: tracker.getUsernameDataStats(),
+  });
 });
 
 // ==================== Avatar / picture history & image data settings ====================
