@@ -69,13 +69,17 @@ app.get('/health', (req, res) => {
 app.get('/status', (req, res) => {
   const stats = tracker.getDbStats();
   const notificationStats = tracker.getNotificationStats();
+  const sync = tracker.getSyncStatus();
   sendJson(res, {
     connected: tracker.isConnected,
+    mode: tracker.isConnected ? 'online' : 'offline',
     active_token: tracker.getActiveAccount(),
     self_user_id: tracker.selfUserId || tracker.getProfile()?.user_id || '',
     chats_count: tracker.getChatsCount(),
     visitor_count: tracker.profileVisitorCount,
-    visitor_history_sync: tracker.getVisitorSyncStatus(),
+    visitor_history_sync: sync.visitor_history,
+    syncing: sync.syncing,
+    sync,
     notification_unread: notificationStats.unread,
     notification_count: notificationStats.total,
     timestamp: new Date().toISOString(),

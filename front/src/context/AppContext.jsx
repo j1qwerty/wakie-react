@@ -24,6 +24,8 @@ export function AppProvider({ children }) {
   const [accounts, setAccounts] = useState([]);
   const [config, setConfig] = useState(null);
   const [mode, setMode] = useState('offline');
+  const [syncing, setSyncing] = useState(false);
+  const [syncDetails, setSyncDetails] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
 
   const refresh = useCallback(() => {
@@ -33,9 +35,11 @@ export function AppProvider({ children }) {
   const fetchStatus = useCallback(async () => {
     try {
       const data = await statusApi.get();
-      setConnected(data.connected);
+      setConnected(Boolean(data.connected));
       setStats(data);
-      setMode(data.connected ? 'online' : 'offline');
+      setMode(data.mode || (data.connected ? 'online' : 'offline'));
+      setSyncing(Boolean(data.syncing));
+      setSyncDetails(data.sync || null);
       // Stats are updated live for counters/sidebar only. Do NOT bump refreshKey here:
       // new live topics must never force every page (Faves, Users, Chats, Visitors, etc.)
       // to re-fetch and reload. Feed updates are handled inside FeedPage by prepending.
@@ -145,6 +149,8 @@ export function AppProvider({ children }) {
     accounts,
     config,
     mode,
+    syncing,
+    syncDetails,
     refreshKey,
     refresh,
     initialize,

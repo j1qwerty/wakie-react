@@ -1127,6 +1127,30 @@ class WakieTracker {
     };
   }
 
+  getSyncStatus() {
+    const visitorSync = this.getVisitorSyncStatus();
+    const favesActive = ['sent', 'received'].some((dir) => {
+      const st = this.favesSync && this.favesSync[dir];
+      return Boolean(st && !st.done);
+    });
+    const components = {
+      visitors_history: Boolean(visitorSync.running),
+      faves: favesActive,
+      notifications: Boolean(this.notificationsBusy),
+      avatars: Boolean(this.avatarWorkerBusy),
+      scheduler: Boolean(this.schedulerBusy),
+      watch: Boolean(this.watchSyncBusy),
+    };
+    const active = Object.keys(components).filter((key) => components[key]);
+    return {
+      syncing: active.length > 0,
+      active,
+      components,
+      visitor_history: visitorSync,
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
   async syncVisitorHistory(force = false) {
     if (!this.isConnected || !this.ws || this.ws.readyState !== 1) return;
     const accountToken = this.getActiveAccount();

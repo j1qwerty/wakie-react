@@ -46,11 +46,24 @@ const navItems = [
   },
 ];
 
+const SYNC_LABELS = {
+  visitors_history: 'visitors history',
+  faves: 'faves',
+  notifications: 'notifications',
+  avatars: 'picture cache',
+  scheduler: 'scheduled posts',
+  watch: 'watch feed',
+};
+
 export function Header() {
-  const { connected, mode, activeAccount, accounts, stats, connect, disconnect } = useApp();
+  const { connected, mode, activeAccount, accounts, stats, syncing, syncDetails, connect, disconnect } = useApp();
 
   const currentAccount = accounts.find(a => a.token === activeAccount);
   const location = useLocation();
+  const activeSyncLabels = (syncDetails?.active || []).map((key) => SYNC_LABELS[key] || key);
+  const syncTitle = activeSyncLabels.length > 0
+    ? `Background sync running: ${activeSyncLabels.join(', ')}`
+    : 'Background sync in progress';
 
   const handleConnectToggle = () => {
     if (connected) {
@@ -70,11 +83,24 @@ export function Header() {
             {connected ? 'Online' : 'Offline'}
           </Badge>
           <Badge variant={mode === 'online' ? 'primary' : 'warning'}>
-            {mode === 'online' ? 'Live' : 'Local'}
+            {mode === 'online' ? 'Live' : 'Local data'}
           </Badge>
         </div>
 
         <div className="flex items-center gap-3">
+          {syncing && (
+            <div
+              className="flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-700"
+              title={syncTitle}
+              aria-label={syncTitle}
+            >
+              <span className="relative flex h-2.5 w-2.5" aria-hidden="true">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-blue-400 opacity-75" />
+                <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-blue-600" />
+              </span>
+              <span className="hidden sm:inline">Syncing</span>
+            </div>
+          )}
           {currentAccount && (
             <div className="flex items-center gap-2">
               <Avatar
