@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
-import { avatarApi, usersApi, topicsApi } from '../../services/api';
+import { avatarApi, usersApi, topicsApi, watchApi } from '../../services/api';
 import {
   Avatar,
   Badge,
@@ -90,6 +90,10 @@ export function UserDetailPage() {
   const [avatarHistoryError, setAvatarHistoryError] = useState(null);
   const [avatarKeepSaving, setAvatarKeepSaving] = useState(false);
   const [previewImage, setPreviewImage] = useState(null);
+
+  const [watching, setWatching] = useState(false);
+  const [watchSaving, setWatchSaving] = useState(false);
+  const [watchError, setWatchError] = useState(null);
 
   const [fetchingTopics, setFetchingTopics] = useState(false);
   const [topicsError, setTopicsError] = useState(null);
@@ -184,7 +188,23 @@ export function UserDetailPage() {
     setAvatarHistory(null);
     setAvatarHistoryError(null);
     setPreviewImage(null);
+    setWatching(false);
+    setWatchError(null);
   }, [userId]);
+
+  const loadWatchStatus = useCallback(async () => {
+    if (!userId) return;
+    try {
+      const data = await watchApi.status(userId);
+      setWatching(Boolean(data.watching));
+    } catch (err) {
+      console.error('Failed to load watch status:', err);
+    }
+  }, [userId]);
+
+  useEffect(() => {
+    loadWatchStatus();
+  }, [loadWatchStatus, refreshKey]);
 
   useEffect(() => {
     fetchUserData();
@@ -362,6 +382,24 @@ export function UserDetailPage() {
     }
   };
 
+  const toggleWatch = async () => {
+    setWatchSaving(true);
+    setWatchError(null);
+    try {
+      const nextWatch = !watching;
+      const res = await watchApi.set(user.user_id, nextWatch, {
+        name: displayName,
+        avatar_url: avatarUrl,
+      });
+      setWatching(Boolean(res.watching));
+    } catch (err) {
+      console.error('Failed to update watch status:', err);
+      setWatchError(err.message || 'Could not update watch list');
+    } finally {
+      setWatchSaving(false);
+    }
+  };
+
   const openPicturePreview = (item) => {
     const currentLabel = item.is_current ? 'Current picture' : 'Old picture';
     setPreviewImage({
@@ -405,6 +443,15 @@ export function UserDetailPage() {
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <h2 className="text-xl font-bold text-gray-800">{displayName}</h2>
+              <Button
+                size="sm"
+                variant={watching ? 'primary' : 'outline'}
+                onClick={toggleWatch}
+                loading={watchSaving}
+                title={watching ? 'Stop tracking this user in Watch Feed' : 'Track this user in Watch Feed'}
+              >
+                {watching ? '★ Watching' : '☆ Watch user'}
+              </Button>
               {isPrivate && <Badge variant="warning">Private profile</Badge>}
               {profileRaw?.in_faves === 'yes' && <Badge variant="primary">In my faves</Badge>}
               {profileRaw?.name_hidden && <Badge variant="default">Name hidden</Badge>}
@@ -455,6 +502,18 @@ export function UserDetailPage() {
             </div>
 
             <p className="text-xs text-gray-400 mt-2 font-mono">ID: {user.user_id}</p>
+            {watching && (
+              <p className="text-xs text-cyan-700 mt-1">
+                Watched — activity is tracked in{' '}
+                <button type="button" onClick={() => navigate('/watch')} className="underline hover:text-cyan-900">
+                  Watch Feed
+                </button>{' '}
+                (local addon).
+              </p>
+            )}
+            {watchError && (
+              <p className="text-xs text-red-600 mt-1">{watchError}</p>
+            )}
           </div>
         </div>
 

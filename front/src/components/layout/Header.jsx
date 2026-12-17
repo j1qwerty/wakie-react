@@ -33,6 +33,10 @@ const navItems = [
     label: 'Scheduled',
   },
   {
+    path: '/watch',
+    label: 'Watch',
+  },
+  {
     path: '/accounts',
     label: 'Accounts',
   },
@@ -151,6 +155,11 @@ export function Header() {
               {item.path === '/notifications' && stats.notification_unread > 0 && (
                 <span className="ml-1.5 text-xs bg-red-100 text-red-700 px-1.5 py-0.5 rounded-full">
                   {stats.notification_unread}
+                </span>
+              )}
+              {item.path === '/watch' && stats.watch_users_count > 0 && (
+                <span className="ml-1.5 text-xs bg-cyan-100 text-cyan-700 px-1.5 py-0.5 rounded-full">
+                  {stats.watch_users_count}
                 </span>
               )}
             </Link>

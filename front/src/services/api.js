@@ -188,6 +188,15 @@ export const avatarApi = {
   clearImageData: () => api.post('/clear_image_data', {}),
 };
 
+export const watchApi = {
+  list: () => api.get('/watch_users'),
+  status: (userId) => api.get('/watch_status', { user_id: userId }),
+  set: (userId, watch, meta = {}) =>
+    api.post('/watch_users', { user_id: userId, watch: Boolean(watch), ...meta }),
+  sync: (userId = null) => api.post('/watch_users/sync', userId ? { user_id: userId } : {}),
+  feed: (params = {}) => api.get('/watch_feed', params),
+};
+
 export const exportApi = {
   export: (type, fromDate, toDate, userIds = null, format = 'json') =>
     api.post('/export', { type, from_date: fromDate, to_date: toDate, user_ids: userIds, format }),

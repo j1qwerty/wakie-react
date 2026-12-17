@@ -70,6 +70,7 @@ app.get('/status', (req, res) => {
   const stats = tracker.getDbStats();
   const notificationStats = tracker.getNotificationStats();
   const sync = tracker.getSyncStatus();
+  const watchStats = tracker.getWatchStats();
   sendJson(res, {
     connected: tracker.isConnected,
     mode: tracker.isConnected ? 'online' : 'offline',
@@ -80,6 +81,9 @@ app.get('/status', (req, res) => {
     visitor_history_sync: sync.visitor_history,
     syncing: sync.syncing,
     sync,
+    watch_users_count: watchStats.watched_users,
+    watch_activities_count: watchStats.activities,
+    watch_sync: tracker.getWatchSyncStatus(),
     notification_unread: notificationStats.unread,
     notification_count: notificationStats.total,
     timestamp: new Date().toISOString(),
@@ -482,6 +486,81 @@ app.post('/load_notifications', async (req, res) => {
   } catch (err) {
     sendJson(res, { ok: false, error: err.code || 'request_failed', message: err.message }, 500);
   }
+});
+
+// ==================== Watch users & activity feed (ADDON) ====================
+
+app.get('/watch_users', (req, res) => {
+  const users = tracker.getWatchUsers();
+  const stats = tracker.getWatchStats();
+  sendJson(res, {
+    users,
+    total: users.length,
+    stats,
+    sync: tracker.getWatchSyncStatus(),
+  });
+});
+
+app.get('/watch_status', (req, res) => {
+  const { user_id } = req.query;
+  if (!user_id) return sendJson(res, { error: 'user_id required' }, 400);
+  const watched = tracker.getWatchUser(user_id);
+  sendJson(res, {
+    user_id,
+    watching: Boolean(watched),
+    watched_user: watched || null,
+    stats: tracker.getWatchStats(),
+  });
+});
+
+app.post('/watch_users', (req, res) => {
+  const { user_id, watch = true, name, avatar_url } = req.body || {};
+  if (!user_id) return sendJson(res, { error: 'user_id required', message: 'user_id required' }, 400);
+  const result = tracker.setWatchUser(user_id, Boolean(watch), { name, avatar_url });
+  if (!result || result.ok === false) {
+    return sendJson(res, result || { error: 'watch_failed' }, 400);
+  }
+  sendJson(res, {
+    ok: true,
+    user_id,
+    watching: Boolean(watch),
+    watched_user: result.watching ? result : null,
+    stats: result.stats,
+    sync_started: Boolean(watch && tracker.isConnected),
+    sync: tracker.getWatchSyncStatus(),
+  });
+});
+
+app.post('/watch_users/sync', async (req, res) => {
+  const { user_id } = req.body || {};
+  try {
+    const result = await tracker.syncWatchUsers({ userId: user_id || null, force: true });
+    sendJson(res, {
+      ...result,
+      stats: tracker.getWatchStats(),
+      sync: tracker.getWatchSyncStatus(),
+    }, result.ok ? 200 : (result.error === 'offline' ? 503 : 400));
+  } catch (e) {
+    sendJson(res, { ok: false, error: e.code || 'request_failed', message: e.message }, 500);
+  }
+});
+
+app.get('/watch_feed', (req, res) => {
+  const { user_id, type, search, limit, offset } = req.query;
+  const result = tracker.getWatchFeed({
+    userId: user_id || null,
+    type: type || null,
+    search: search || null,
+    limit: parseInt(limit, 10) || 100,
+    offset: parseInt(offset, 10) || 0,
+  });
+  applyAvatarUrls(result.activities || [], ['user_id'], tracker.getCurrentAvatarMap());
+  sendJson(res, {
+    activities: result.activities || [],
+    total: result.total || 0,
+    stats: tracker.getWatchStats(),
+    sync: tracker.getWatchSyncStatus(),
+  });
 });
 
 // ==================== Scheduled posts ====================

@@ -12,6 +12,7 @@ import { VisitorsPage } from './pages/visitors';
 import { FavesPage } from './pages/faves';
 import { NotificationsPage } from './pages/notifications';
 import { ScheduledPage } from './pages/scheduled';
+import { WatchPage } from './pages/watch';
 import { PageLoader } from './components/ui';
 
 function App() {
@@ -28,6 +29,7 @@ function App() {
             <Route path="/faves" element={<FavesPage />} />
             <Route path="/notifications" element={<NotificationsPage />} />
             <Route path="/scheduled" element={<ScheduledPage />} />
+            <Route path="/watch" element={<WatchPage />} />
             <Route path="/visitors" element={<VisitorsPage />} />
             <Route path="/accounts" element={<AccountsPage />} />
             <Route path="/settings" element={<SettingsPage />} />

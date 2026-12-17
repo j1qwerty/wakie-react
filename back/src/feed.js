@@ -238,6 +238,15 @@ function handleCommentsResponse(tracker, data) {
       }
 
       tracker.db.upsertComment(accountToken, comment.id, comment.topic_id, authorId, authorName, avatarUrl, text, likesCount, reactionsData, createdAt);
+      if (tracker.recordWatchCommentActivity) {
+        tracker.recordWatchCommentActivity(accountToken, {
+          comment_id: comment.id,
+          topic_id: comment.topic_id,
+          author_id: authorId,
+          text,
+          created_at: createdAt,
+        });
+      }
     }
   }
 }
@@ -370,7 +379,7 @@ function parseSingleTopic(tracker, topic, feedType = "live") {
     attachments
   );
 
-  return {
+  const parsed = {
     topic_id: tid,
     author_id: aid,
     author_name: aname,
@@ -383,6 +392,12 @@ function parseSingleTopic(tracker, topic, feedType = "live") {
     attachments: attachments,
     created_at: created
   };
+
+  if (accountToken && aid && tracker.isWatchingUser && tracker.isWatchingUser(aid)) {
+    tracker.recordWatchTopicActivity(accountToken, parsed);
+  }
+
+  return parsed;
 }
 
 module.exports = {

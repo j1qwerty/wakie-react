@@ -367,6 +367,39 @@ class WakieDB {
       )
     `);
 
+    // ==================== Watch users & activity feed (ADDON) ====================
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS watch_users (
+        account_token TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        name TEXT,
+        avatar_url TEXT,
+        added_at TEXT,
+        updated_at TEXT,
+        last_synced_at TEXT,
+        last_sync_error TEXT,
+        PRIMARY KEY (account_token, user_id)
+      )
+    `);
+
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS watch_activities (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        account_token TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        activity_type TEXT NOT NULL,
+        object_id TEXT NOT NULL,
+        topic_id TEXT,
+        title TEXT,
+        text TEXT,
+        url TEXT,
+        metadata TEXT,
+        activity_at TEXT,
+        detected_at TEXT,
+        UNIQUE(account_token, user_id, activity_type, object_id)
+      )
+    `);
+
     this._ensureMigrations();
     this._createIndices();
     this._backfillAvatarHistory();
@@ -426,6 +459,9 @@ class WakieDB {
     this.db.run('CREATE INDEX IF NOT EXISTS idx_notifications_created ON notifications(account_token, created_at DESC)');
     this.db.run('CREATE INDEX IF NOT EXISTS idx_notifications_type ON notifications(account_token, content_type)');
     this.db.run('CREATE INDEX IF NOT EXISTS idx_scheduled_posts_due ON scheduled_posts(account_token, status, scheduled_at)');
+    this.db.run('CREATE INDEX IF NOT EXISTS idx_watch_users ON watch_users(account_token, updated_at DESC)');
+    this.db.run('CREATE INDEX IF NOT EXISTS idx_watch_activities_feed ON watch_activities(account_token, activity_at DESC, id DESC)');
+    this.db.run('CREATE INDEX IF NOT EXISTS idx_watch_activities_user ON watch_activities(account_token, user_id, activity_at DESC)');
   }
 
   _save() {
@@ -2167,6 +2203,285 @@ class WakieDB {
     return stats;
   }
 
+  // ==================== Watch users & activity feed (ADDON) ====================
+
+  _parseWatchActivityRow(row) {
+    if (!row) return row;
+    let metadata = null;
+    if (typeof row.metadata === 'string' && row.metadata.trim()) {
+      try { metadata = JSON.parse(row.metadata); } catch (e) { metadata = null; }
+    }
+    return { ...row, metadata };
+  }
+
+  setWatchUser(accountToken, userId, watch, meta = {}) {
+    if (!accountToken || !userId) return null;
+    const now = new Date().toISOString();
+    if (!watch) {
+      this._run('DELETE FROM watch_users WHERE account_token = ? AND user_id = ?', [accountToken, userId]);
+      return { watching: false, user_id: userId };
+    }
+    const existing = this._queryOne(
+      'SELECT * FROM watch_users WHERE account_token = ? AND user_id = ?',
+      [accountToken, userId]
+    );
+    const user = this.getUserById(accountToken, userId);
+    const name = (typeof meta.name === 'string' && meta.name.trim())
+      ? meta.name.trim()
+      : (existing?.name || user?.name || 'Unknown');
+    const avatarUrl = (typeof meta.avatar_url === 'string' && meta.avatar_url)
+      ? meta.avatar_url
+      : (existing?.avatar_url || user?.avatar_url || '');
+    this._run(`
+      INSERT INTO watch_users(account_token, user_id, name, avatar_url, added_at, updated_at, last_synced_at, last_sync_error)
+      VALUES(?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(account_token, user_id) DO UPDATE SET
+        name = excluded.name,
+        avatar_url = excluded.avatar_url,
+        updated_at = excluded.updated_at
+    `, [accountToken, userId, name, avatarUrl, existing?.added_at || now, now, existing?.last_synced_at || null, existing?.last_sync_error || null]);
+    const row = this._queryOne('SELECT * FROM watch_users WHERE account_token = ? AND user_id = ?', [accountToken, userId]);
+    return { ...row, watching: true };
+  }
+
+  isWatchingUser(accountToken, userId) {
+    if (!accountToken || !userId) return false;
+    const row = this._queryOne(
+      'SELECT 1 AS watched FROM watch_users WHERE account_token = ? AND user_id = ?',
+      [accountToken, userId]
+    );
+    return Boolean(row);
+  }
+
+  getWatchUser(accountToken, userId) {
+    if (!accountToken || !userId) return null;
+    return this._queryOne(
+      'SELECT * FROM watch_users WHERE account_token = ? AND user_id = ?',
+      [accountToken, userId]
+    );
+  }
+
+  getWatchUsers(accountToken) {
+    if (!accountToken) return [];
+    return this._queryAll(`
+      SELECT w.*,
+        COALESCE(u.name, w.name) AS name,
+        COALESCE(u.avatar_url, w.avatar_url) AS avatar_url,
+        u.last_seen AS user_last_seen,
+        (SELECT COUNT(*) FROM watch_activities a
+          WHERE a.account_token = w.account_token AND a.user_id = w.user_id) AS activity_count,
+        (SELECT MAX(COALESCE(a.activity_at, a.detected_at)) FROM watch_activities a
+          WHERE a.account_token = w.account_token AND a.user_id = w.user_id) AS latest_activity_at
+      FROM watch_users w
+      LEFT JOIN users u ON u.account_token = w.account_token AND u.user_id = w.user_id
+      WHERE w.account_token = ?
+      ORDER BY w.updated_at DESC, w.user_id ASC
+    `, [accountToken]);
+  }
+
+  upsertWatchUserMeta(accountToken, userId, meta = {}) {
+    if (!accountToken || !userId) return null;
+    const existing = this.getWatchUser(accountToken, userId);
+    if (!existing) return null;
+    const name = (typeof meta.name === 'string' && meta.name.trim()) ? meta.name.trim() : existing.name;
+    const avatarUrl = (typeof meta.avatar_url === 'string' && meta.avatar_url) ? meta.avatar_url : existing.avatar_url;
+    this._run(`
+      UPDATE watch_users SET name = ?, avatar_url = ?
+      WHERE account_token = ? AND user_id = ?
+    `, [name, avatarUrl, accountToken, userId]);
+    return this.getWatchUser(accountToken, userId);
+  }
+
+  setWatchUserSyncResult(accountToken, userId, error = null) {
+    if (!accountToken || !userId) return null;
+    const now = new Date().toISOString();
+    this._run(`
+      UPDATE watch_users
+      SET last_synced_at = ?, last_sync_error = ?
+      WHERE account_token = ? AND user_id = ?
+    `, [now, error ? String(error).slice(0, 1000) : null, accountToken, userId]);
+    return this.getWatchUser(accountToken, userId);
+  }
+
+  upsertWatchActivities(accountToken, userId, items) {
+    if (!accountToken || !userId || !Array.isArray(items) || items.length === 0) {
+      return { inserted: 0, updated: 0 };
+    }
+    const now = new Date().toISOString();
+    let inserted = 0;
+    let updated = 0;
+    this.runBatch(() => {
+      for (const item of items) {
+        if (!item || typeof item !== 'object' || !item.activity_type) continue;
+        const activityType = String(item.activity_type);
+        const objectId = String(item.object_id || item.topic_id || `${activityType}:${item.activity_at || now}`);
+        const existing = this._queryOne(`
+          SELECT id FROM watch_activities
+          WHERE account_token = ? AND user_id = ? AND activity_type = ? AND object_id = ?
+        `, [accountToken, userId, activityType, objectId]);
+        this._run(`
+          INSERT INTO watch_activities(
+            account_token, user_id, activity_type, object_id, topic_id, title, text, url, metadata, activity_at, detected_at
+          ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(account_token, user_id, activity_type, object_id) DO UPDATE SET
+            topic_id = COALESCE(excluded.topic_id, watch_activities.topic_id),
+            title = COALESCE(NULLIF(excluded.title, ''), watch_activities.title),
+            text = COALESCE(excluded.text, watch_activities.text),
+            url = COALESCE(excluded.url, watch_activities.url),
+            metadata = COALESCE(excluded.metadata, watch_activities.metadata),
+            activity_at = COALESCE(excluded.activity_at, watch_activities.activity_at)
+        `, [
+          accountToken,
+          userId,
+          activityType,
+          objectId,
+          item.topic_id || null,
+          item.title || '',
+          item.text || '',
+          item.url || null,
+          item.metadata ? JSON.stringify(item.metadata) : null,
+          item.activity_at || null,
+          item.detected_at || now,
+        ]);
+        if (existing) updated++;
+        else inserted++;
+      }
+    });
+    return { inserted, updated };
+  }
+
+  backfillWatchActivitiesFromLocal(accountToken, userId) {
+    if (!accountToken || !userId) return { inserted: 0, updated: 0 };
+    const events = [];
+    const topics = this._queryAll(`
+      SELECT topic_id, title, created_at, fetched_at, likes, comments
+      FROM topics
+      WHERE account_token = ? AND author_id = ? AND COALESCE(deleted, 0) = 0
+    `, [accountToken, userId]);
+    for (const t of topics) {
+      events.push({
+        activity_type: 'topic',
+        object_id: t.topic_id,
+        topic_id: t.topic_id,
+        title: 'Posted a topic',
+        text: t.title || '',
+        activity_at: t.created_at || t.fetched_at || null,
+        metadata: { likes: t.likes || 0, comments: t.comments || 0 },
+      });
+    }
+
+    const comments = this._queryAll(`
+      SELECT c.comment_id, c.topic_id, c.text, c.created_at, t.title AS topic_title
+      FROM comments c
+      LEFT JOIN topics t ON t.account_token = c.account_token AND t.topic_id = c.topic_id
+      WHERE c.account_token = ? AND c.author_id = ?
+    `, [accountToken, userId]);
+    for (const c of comments) {
+      events.push({
+        activity_type: 'comment',
+        object_id: c.comment_id,
+        topic_id: c.topic_id || null,
+        title: c.topic_title ? `Commented on: ${c.topic_title}` : 'Commented on a topic',
+        text: c.text || '',
+        activity_at: c.created_at || null,
+      });
+    }
+
+    const likes = this._queryAll(`
+      SELECT l.content_id, l.content_type, l.reaction_type, t.title AS topic_title
+      FROM like_users l
+      LEFT JOIN topics t ON t.account_token = l.account_token AND t.topic_id = l.content_id
+      WHERE l.account_token = ? AND l.user_id = ?
+    `, [accountToken, userId]);
+    for (const l of likes) {
+      const contentType = l.content_type || 'topic';
+      events.push({
+        activity_type: 'like',
+        object_id: `${contentType}:${l.content_id}`,
+        topic_id: contentType === 'topic' ? l.content_id : null,
+        title: l.topic_title ? `Reacted to: ${l.topic_title}` : 'Reacted to a post',
+        text: l.reaction_type && l.reaction_type !== 'thumbs_up' ? String(l.reaction_type) : '',
+        metadata: { content_id: l.content_id, content_type: contentType, reaction_type: l.reaction_type || 'thumbs_up' },
+      });
+    }
+
+    const avatars = this._queryAll(`
+      SELECT avatar_key, avatar_url, local_url, first_seen, last_seen, is_current
+      FROM avatar_history
+      WHERE account_token = ? AND user_id = ?
+    `, [accountToken, userId]);
+    for (const a of avatars) {
+      events.push({
+        activity_type: 'avatar',
+        object_id: a.avatar_key || a.avatar_url || '',
+        title: a.is_current ? 'Current profile picture' : 'Changed profile picture',
+        text: '',
+        url: a.local_url || a.avatar_url || '',
+        activity_at: a.first_seen || a.last_seen || null,
+        metadata: { avatar_url: a.avatar_url, is_current: Boolean(a.is_current) },
+      });
+    }
+
+    return this.upsertWatchActivities(accountToken, userId, events);
+  }
+
+  getWatchFeed(accountToken, { userId = null, type = null, search = null, limit = 100, offset = 0 } = {}) {
+    if (!accountToken) return { activities: [], total: 0 };
+    const conditions = ['a.account_token = ?'];
+    const params = [accountToken];
+    if (userId) {
+      conditions.push('a.user_id = ?');
+      params.push(userId);
+    }
+    if (type && type !== 'all') {
+      conditions.push('a.activity_type = ?');
+      params.push(type);
+    }
+    const term = typeof search === 'string' ? search.trim() : '';
+    if (term) {
+      conditions.push(`(
+        COALESCE(a.title, '') LIKE ?
+        OR COALESCE(a.text, '') LIKE ?
+        OR COALESCE(u.name, w.name, '') LIKE ?
+      )`);
+      const like = `%${term}%`;
+      params.push(like, like, like);
+    }
+    const joins = `
+      FROM watch_activities a
+      INNER JOIN watch_users w
+        ON w.account_token = a.account_token AND w.user_id = a.user_id
+      LEFT JOIN users u
+        ON u.account_token = a.account_token AND u.user_id = a.user_id
+      WHERE ${conditions.join(' AND ')}
+    `;
+    const countRow = this._queryOne(`SELECT COUNT(*) AS count ${joins}`, params);
+    const lim = Math.max(1, Math.min(Number(limit) || 100, 500));
+    const off = Math.max(0, Number(offset) || 0);
+    const rows = this._queryAll(`
+      SELECT a.*,
+        COALESCE(u.name, w.name) AS user_name,
+        COALESCE(u.avatar_url, w.avatar_url) AS user_avatar_url
+      ${joins}
+      ORDER BY COALESCE(a.activity_at, a.detected_at) DESC, a.id DESC
+      LIMIT ? OFFSET ?
+    `, [...params, lim, off]);
+    return {
+      activities: rows.map(r => this._parseWatchActivityRow(r)),
+      total: countRow ? countRow.count : 0,
+    };
+  }
+
+  getWatchStats(accountToken) {
+    if (!accountToken) return { watched_users: 0, activities: 0 };
+    const users = this._queryOne('SELECT COUNT(*) AS count FROM watch_users WHERE account_token = ?', [accountToken]);
+    const activities = this._queryOne('SELECT COUNT(*) AS count FROM watch_activities WHERE account_token = ?', [accountToken]);
+    return {
+      watched_users: users ? users.count : 0,
+      activities: activities ? activities.count : 0,
+    };
+  }
+
   // ==================== Scheduled posts ====================
 
   createScheduledPost(accountToken, { title, scheduled_at, source = 'manual' } = {}) {
@@ -2409,6 +2724,8 @@ class WakieDB {
     this._run('DELETE FROM avatar_clear_state WHERE account_token = ?', [accountToken]);
     this._run('DELETE FROM notifications WHERE account_token = ?', [accountToken]);
     this._run('DELETE FROM scheduled_posts WHERE account_token = ?', [accountToken]);
+    this._run('DELETE FROM watch_activities WHERE account_token = ?', [accountToken]);
+    this._run('DELETE FROM watch_users WHERE account_token = ?', [accountToken]);
     this._run('DELETE FROM app_accounts WHERE token = ?', [accountToken]);
   }
 
