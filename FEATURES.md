@@ -43,7 +43,7 @@
 | 24 | Data Export & Database/Backup Manager | Addon | **Done** | `ExportPage` (JSON/CSV by date range) + `SettingsPage → Database & Backup` (`.db`/`.zip` export, backups, restore, import, create, hot-switch in Offline Mode) |
 | 25 | Sync Queue & Rate-Limit Guard | Addon | **Done** | `SettingsPage`: pause/resume background workers, configurable min WS request interval (`rate_limit_ms`), pending count, and failed API log (`GET/POST /sync_queue`, `GET /api_failures`) |
 | 26 | Edit Own Profile | Core | **Partial** | **Done:** Edit own `name` and `about` live via `user.update` in `SettingsPage` (`POST /profile/update`). **Pending:** avatar upload & privacy/settings toggles |
-| 27 | Chat Media Gallery | Addon | **Done** | `Messages` / `Images` view toggle in both `ChatsPage` (global chat images) and `ChatDetailPage` (per-chat image grid, zoom modal, download) |
+| 27 | Chat Media Gallery | Addon | **Done** | `Messages` / `🖼️ Media` view toggle in both `ChatsPage` (global chat images) and `ChatDetailPage` (per-chat image grid with sender badge, pagination, zoom modal, download) |
 | 28 | Drafts Auto-Save | Addon | **Done** | `useDraft` hook (`localStorage`) persists unfinished topic posts (`FeedPage`) and comments (`TopicCommentsModal`, `TopicDetailPage`) |
 | 29 | Quick-Copy Actions | Addon | **Done** | `CopyButton` for User IDs, Chat IDs, Club IDs, usernames, topic text, and URLs across pages |
 | 30 | Scroll-to-Top & Jump-to-Latest | Addon | **Done** | Floating `ScrollTopButton` & `JumpToLatestButton` across feeds, chats, users, visitors, notifications, search, and clubs |

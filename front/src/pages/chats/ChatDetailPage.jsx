@@ -19,6 +19,9 @@ export function ChatDetailPage() {
   const [totalMessages, setTotalMessages] = useState(0);
   const [chatImages, setChatImages] = useState([]);
   const [chatImagesTotal, setChatImagesTotal] = useState(0);
+  const [hasMoreImages, setHasMoreImages] = useState(false);
+  const [loadingMoreImages, setLoadingMoreImages] = useState(false);
+  const imagesOffsetRef = useRef(0);
   const [viewMode, setViewMode] = useState('messages'); // 'messages' | 'images'
   const [searchInput, setSearchInput] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -84,6 +87,8 @@ export function ChatDetailPage() {
 
       setChatImages(imgData?.images || []);
       setChatImagesTotal(imgData?.total || 0);
+      setHasMoreImages(Boolean(imgData?.has_more));
+      imagesOffsetRef.current = 200;
 
       const msgs = msgData.messages || [];
       setTotalMessages(msgData.total || msgs.length);
@@ -247,6 +252,31 @@ export function ChatDetailPage() {
     setLoadAllProgress('Stopping...');
   };
 
+  const handleLoadMoreImages = async () => {
+    if (!chatId || loadingMoreImages || !hasMoreImages) return;
+    setLoadingMoreImages(true);
+    try {
+      const nextOffset = imagesOffsetRef.current;
+      const imgData = await chatsApi.getImages({
+        chat_id: chatId,
+        limit: 200,
+        offset: nextOffset,
+        ...(searchQuery ? { search: searchQuery } : {}),
+      });
+      imagesOffsetRef.current = nextOffset + 200;
+      setChatImages(prev => {
+        const seen = new Set(prev.map(i => i.id));
+        const extra = (imgData?.images || []).filter(i => !seen.has(i.id));
+        return [...prev, ...extra];
+      });
+      setHasMoreImages(Boolean(imgData?.has_more));
+    } catch (err) {
+      console.error('Failed to load more chat images:', err);
+    } finally {
+      setLoadingMoreImages(false);
+    }
+  };
+
   const formatImageDateTime = (dateStr, createdTs) => {
     const raw = dateStr || (createdTs ? Number(createdTs) * 1000 : null);
     if (!raw) return '';
@@ -303,7 +333,7 @@ export function ChatDetailPage() {
                 : 'bg-white text-gray-700 border border-gray-300 hover:bg-gray-50'
             }`}
           >
-            Images ({chatImagesTotal})
+            🖼️ Media ({chatImagesTotal})
           </button>
         </div>
       </div>
@@ -392,37 +422,55 @@ export function ChatDetailPage() {
               }
             />
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-              {chatImages.map((img) => {
-                const resolvedSrc = resolveWakieImageUrl(img.url);
-                const timestampLabel = formatImageDateTime(img.created_at, img.created_ts);
-                return (
-                  <button
-                    key={img.id}
-                    type="button"
-                    onClick={() =>
-                      setPreviewImage({
-                        src: resolvedSrc,
-                        title: img.caption || `${chat?.other_name || 'Chat'} — Image`,
-                        subtitle: timestampLabel,
-                      })
-                    }
-                    className="group relative aspect-square rounded-lg border border-gray-200 bg-gray-100 overflow-hidden text-left focus:outline-none focus:ring-2 focus:ring-blue-400"
-                    title="Click to zoom & download"
-                  >
-                    <img
-                      src={resolvedSrc}
-                      alt={img.caption || 'Chat image'}
-                      loading="lazy"
-                      className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform"
-                    />
-                    <span className="absolute bottom-1.5 left-1.5 right-1.5 bg-black/65 text-white text-[11px] px-2 py-0.5 rounded truncate">
-                      {timestampLabel}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+            <>
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+                {chatImages.map((img) => {
+                  const resolvedSrc = resolveWakieImageUrl(img.url);
+                  const timestampLabel = formatImageDateTime(img.created_at, img.created_ts);
+                  const isOwnImg = selfUserId ? img.sender_id === selfUserId : img.sender_id !== chat?.other_user_id;
+                  const senderLabel = isOwnImg ? 'You' : (chat?.other_name || img.other_name || 'Them');
+                  return (
+                    <button
+                      key={img.id}
+                      type="button"
+                      onClick={() =>
+                        setPreviewImage({
+                          src: resolvedSrc,
+                          title: img.caption || `${chat?.other_name || 'Chat'} — Image`,
+                          subtitle: [senderLabel, timestampLabel].filter(Boolean).join(' • '),
+                        })
+                      }
+                      className="group relative aspect-square rounded-lg border border-gray-200 bg-gray-100 overflow-hidden text-left focus:outline-none focus:ring-2 focus:ring-blue-400"
+                      title="Click to zoom & download"
+                    >
+                      <img
+                        src={resolvedSrc}
+                        alt={img.caption || 'Chat image'}
+                        loading="lazy"
+                        className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform"
+                      />
+                      <span
+                        className={`absolute top-1.5 left-1.5 text-[10px] font-medium px-1.5 py-0.5 rounded ${
+                          isOwnImg ? 'bg-blue-600/85 text-white' : 'bg-black/65 text-white'
+                        }`}
+                      >
+                        {senderLabel}
+                      </span>
+                      <span className="absolute bottom-1.5 left-1.5 right-1.5 bg-black/65 text-white text-[11px] px-2 py-0.5 rounded truncate">
+                        {timestampLabel}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              {hasMoreImages && (
+                <div className="mt-4 flex justify-center">
+                  <Button variant="outline" size="sm" onClick={handleLoadMoreImages} loading={loadingMoreImages}>
+                    Load More Media
+                  </Button>
+                </div>
+              )}
+            </>
           )}
         </div>
       ) : (

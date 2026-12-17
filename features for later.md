@@ -68,7 +68,7 @@ Added V2 Power-User Addons
 More Features & Simple Things You Might Have Missed
 Simple / Essential App Basics
 26. [pending] Edit Your Own Profile: Update your own avatar, nickname, bio, and account settings directly inside the app.
-27. [pending] Chat Media Gallery: A quick "Media" tab inside each chat to view all exchanged images in a grid without scrolling through the whole conversation.
+27. [done] Chat Media Gallery: A quick "Media" tab inside each chat to view all exchanged images in a grid without scrolling through the whole conversation.
 28. [pending] Drafts Auto-Save: Automatically save unfinished topic posts or chat messages locally so you don't lose them if you switch tabs or go offline.
 29. [pending] Quick-Copy Actions: One-click copy for User IDs, usernames, topic text, or direct links (super useful when debugging or searching your DB).
 30. [pending] Scroll-to-Top & Jump-to-Unread: Simple floating buttons for long feeds and "Load All" chats so you don't have to manually scroll back.
@@ -78,8 +78,8 @@ Simple / Essential App Basics
 High-Value V2 Addons
 33. [done] Global "Stealth Mode" Toggle (Addon): A master switch that blocks all live profile-visit API calls across the app—clicking any user anywhere only opens their local DB card unless you explicitly click the Refresh button.
 34. [done] Topic Bookmarks / Saved Topics (Addon): Bookmark any topic (and snapshot its current comments) into a local "Saved" tab so it never gets lost in the feed.
-35. [pending] Online Pattern / Activity Heatmap (Addon): Since you're already logging last_seen timestamps in your DB, display a simple "Usually active between X–Y" summary on watched users' cards.
-36. [pending] Saved Filter Presets (Addon): Let you save your most-used filter combinations (e.g., "Deleted Topics Only", "Faves + Today") as one-click chips.
+35. [done] Online Pattern / Activity Heatmap (Addon): Since you're already logging last_seen timestamps in your DB, display a simple "Usually active between X–Y" summary on watched users' cards.
+36. [done] Saved Filter Presets (Addon): Let you save your most-used filter combinations (e.g., "Deleted Topics Only", "Faves + Today") as one-click chips.
 
 ## fixes or updates
 - [done] for keyword and topic alerts and bookmarks etc we need to store topic link also so we can directly click on it and go to that topic or any other way also to do this 
