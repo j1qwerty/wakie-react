@@ -117,6 +117,10 @@ export const topicsApi = {
   kickUser: (topicId, userId, commentId = null) =>
     api.post('/topics/kick', { topic_id: topicId, user_id: userId, comment_id: commentId }),
   getParticipants: (topicId) => api.get('/topic_participants', { topic_id: topicId }),
+  syncAllMyTopics: ({ includeComments = true, includeLikes = true, forceAll = false } = {}) =>
+    api.post('/my_topics/sync_all', { include_comments: includeComments, include_likes: includeLikes, force_all: forceAll }),
+  stopMyTopicsSync: () => api.post('/my_topics/stop', {}),
+  getMyTopicsSyncStatus: () => api.get('/my_topics/sync_status'),
   getByDate: (fromDate, toDate, feedType = null, userId = null) =>
     api.post('/export', { type: 'topics', from_date: fromDate, to_date: toDate, feed_type: feedType, user_ids: userId ? [userId] : null }),
   export: (feedType = null) => api.post('/export/topics', { feed_type: feedType }),

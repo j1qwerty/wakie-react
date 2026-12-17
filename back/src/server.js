@@ -91,6 +91,7 @@ app.get('/status', (req, res) => {
     watch_users_count: watchStats.watched_users,
     watch_activities_count: watchStats.activities,
     watch_sync: tracker.getWatchSyncStatus(),
+    my_topics_sync: tracker.getMyTopicsSyncStatus(),
     fave_events_stats: tracker.getFaveEventStats(),
     notification_unread: notificationStats.unread,
     notification_count: notificationStats.total,
@@ -121,6 +122,7 @@ app.get('/topics', (req, res) => {
     });
     const map = tracker.getCurrentAvatarMap();
     applyAvatarUrls(saved.topics, ['author_id'], map);
+    tracker.enrichTopicsReactions(saved.topics, map);
     const watchMap = tracker.getWatchUsersMap();
     const activeKeywords = tracker.getActiveAlertKeywords();
     const mentionedUsers = tracker.getMentionedUsersMap(saved.topics.map((t) => t.title || ''));
@@ -178,6 +180,7 @@ app.get('/topics', (req, res) => {
 
   const map = tracker.getCurrentAvatarMap();
   applyAvatarUrls(topics, ['author_id'], map);
+  tracker.enrichTopicsReactions(topics, map);
   const watchMap = tracker.getWatchUsersMap();
   const bookmarkMap = tracker.getTopicBookmarkMap();
   const activeKeywords = tracker.getActiveAlertKeywords();
@@ -225,6 +228,7 @@ app.get('/topic', async (req, res) => {
     const map = tracker.getCurrentAvatarMap();
     if (detail.topic) {
       applyAvatarUrl(detail.topic, ['author_id'], map);
+      tracker.enrichTopicsReactions([detail.topic], map);
       const bmMap = tracker.getTopicBookmarkMap();
       const watchMap = tracker.getWatchUsersMap();
       const activeKeywords = tracker.getActiveAlertKeywords();
@@ -1904,6 +1908,29 @@ app.post('/connect', async (req, res) => {
 app.post('/disconnect', (req, res) => {
   tracker.disconnect();
   sendJson(res, { result: 'disconnected' });
+});
+
+app.post('/my_topics/sync_all', async (req, res) => {
+  const { include_comments = true, include_likes = true, force_all = false } = req.body || {};
+  try {
+    const result = await tracker.startMyTopicsFullSync({
+      includeComments: Boolean(include_comments),
+      includeLikes: Boolean(include_likes),
+      forceAll: Boolean(force_all),
+    });
+    sendJson(res, result, result.ok ? 200 : 400);
+  } catch (e) {
+    sendJson(res, { ok: false, error: e.message || 'sync_failed' }, 500);
+  }
+});
+
+app.post('/my_topics/stop', (req, res) => {
+  const status = tracker.stopMyTopicsFullSync();
+  sendJson(res, { ok: true, status });
+});
+
+app.get('/my_topics/sync_status', (req, res) => {
+  sendJson(res, { ok: true, status: tracker.getMyTopicsSyncStatus() });
 });
 
 app.post('/load_older', (req, res) => {

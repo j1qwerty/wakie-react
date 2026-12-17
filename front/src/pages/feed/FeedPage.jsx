@@ -241,11 +241,34 @@ export function FeedPage() {
     }
   };
 
+  const mySync = stats?.my_topics_sync || {};
+  const isMyFullSyncRunning = Boolean(mySync.running);
+  const wasMySyncRunningRef = useRef(false);
+
+  useEffect(() => {
+    if (wasMySyncRunningRef.current && !isMyFullSyncRunning && feedType === 'my') {
+      fetchTopics(false, null, 0);
+    }
+    wasMySyncRunningRef.current = isMyFullSyncRunning;
+  }, [isMyFullSyncRunning, feedType, fetchTopics]);
+
   // Load ALL topics from server by iteratively fetching until no more topics
+  // On My Topics tab: uses backend full+delta sync to load all topics, changed comments & reactions.
   const handleLoadAll = async () => {
     if (!connected) return;
 
-    const feedTypeForLoad = feedType === 'my' ? 'my' : feedType === 'personal' ? 'personal' : null;
+    if (feedType === 'my') {
+      try {
+        await topicsApi.syncAllMyTopics({ includeComments: true, includeLikes: true, forceAll: false });
+        await fetchStatus();
+      } catch (err) {
+        console.error('Failed to start My Topics full sync:', err);
+        setLoadAllProgress(err.message || 'Failed to start full sync');
+      }
+      return;
+    }
+
+    const feedTypeForLoad = feedType === 'personal' ? 'personal' : null;
     if (!feedTypeForLoad) {
       alert('Load All is only available for Personal and My Topics feeds');
       return;
@@ -313,9 +336,15 @@ export function FeedPage() {
     }
   };
 
-  const cancelLoadAll = () => {
+  const cancelLoadAll = async () => {
     loadAllCancelledRef.current = true;
     setLoadAllProgress('Stopping...');
+    if (feedType === 'my' || isMyFullSyncRunning) {
+      try {
+        await topicsApi.stopMyTopicsSync();
+        await fetchStatus();
+      } catch {}
+    }
   };
 
   const handleCreateTopic = async (e) => {
@@ -543,16 +572,16 @@ export function FeedPage() {
             {(feedType === 'personal' || feedType === 'my') && connected && (
               <Button
                 size="sm"
-                variant={loadingAll ? 'danger' : 'secondary'}
-                onClick={loadingAll ? cancelLoadAll : handleLoadAll}
+                variant={(loadingAll || (feedType === 'my' && isMyFullSyncRunning)) ? 'danger' : 'secondary'}
+                onClick={(loadingAll || (feedType === 'my' && isMyFullSyncRunning)) ? cancelLoadAll : handleLoadAll}
               >
-                {loadingAll ? (
+                {(loadingAll || (feedType === 'my' && isMyFullSyncRunning)) ? (
                   <>
                     <span className="inline-block w-3.5 h-3.5 mr-1.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
                     Stop
                   </>
                 ) : (
-                  '⚡ Load All'
+                  feedType === 'my' ? '⚡ Load All + Comments' : '⚡ Load All'
                 )}
               </Button>
             )}
@@ -575,9 +604,13 @@ export function FeedPage() {
             </button>
           </div>
 
-          {(loadAllProgress || fetchStatusMsg) && (
+          {(loadAllProgress || fetchStatusMsg || (feedType === 'my' && isMyFullSyncRunning)) && (
             <span className="text-xs sm:text-sm text-blue-700 font-medium">
-              {loadAllProgress || fetchStatusMsg}
+              {feedType === 'my' && isMyFullSyncRunning
+                ? (mySync.phase === 'topics'
+                    ? `Scanning My Topics (${mySync.topics_scanned || 0} found, page ${mySync.pages_fetched || 0})…`
+                    : `Syncing changed details (${mySync.queue_remaining || 0} left · 💬 ${mySync.comments_synced || 0} · 👍 ${mySync.likes_synced || 0})…`)
+                : (loadAllProgress || fetchStatusMsg)}
             </span>
           )}
           </div>

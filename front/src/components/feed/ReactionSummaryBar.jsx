@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { WAKIE_REACTIONS, getReactionMeta } from '../../utils/reactions';
+import { resolveWakieImageUrl } from '../../services/api';
 
 export function ReactionSummaryBar({
   counters = {},
@@ -9,6 +11,7 @@ export function ReactionSummaryBar({
   connected = false,
   busy = false,
   compact = false,
+  showAvatars = !compact,
   onReact,
   onPreviewAvatar,
   onInspectReactors,
@@ -131,43 +134,94 @@ export function ReactionSummaryBar({
         </button>
       )}
 
-      {!compact && avatars && Object.keys(avatars).length > 0 && (
-        <div className="w-full flex flex-wrap items-center gap-x-3 gap-y-1 mt-1">
-          {Object.entries(avatars).map(([rType, users]) => {
-            if (!Array.isArray(users) || users.length === 0) return null;
-            const meta = getReactionMeta(rType);
-            return (
-              <div key={rType} className="flex items-center">
-                <span className="text-[11px] mr-1">{meta.emoji}</span>
-                <div className="flex -space-x-1.5">
-                  {users.slice(0, 5).map((u, idx) => (
+      {showAvatars && avatars && Object.keys(avatars).length > 0 && (() => {
+        const flat = [];
+        const seen = new Set();
+        for (const [rType, users] of Object.entries(avatars)) {
+          if (!Array.isArray(users) || users.length === 0) continue;
+          const meta = getReactionMeta(rType);
+          for (let idx = 0; idx < users.length; idx++) {
+            const u = users[idx];
+            const dedupKey = `${rType}:${u?.user_id || idx}`;
+            if (seen.has(dedupKey)) continue;
+            seen.add(dedupKey);
+            flat.push({ rType, meta, u, idx });
+          }
+        }
+        if (flat.length === 0) return null;
+        const maxVisible = compact ? 8 : 16;
+        const visible = flat.slice(0, maxVisible);
+        const overflow = flat.length - visible.length;
+
+        return (
+          <div className="w-full flex flex-wrap items-center gap-1.5 mt-1.5">
+            {visible.map(({ rType, meta, u, idx }) => {
+              const rawUrl = u?.url || u?.avatar_url || '';
+              const thumbUrl = rawUrl
+                ? resolveWakieImageUrl(rawUrl).replace('/660.', '/80.')
+                : '';
+              const zoomUrl = rawUrl ? resolveWakieImageUrl(rawUrl) : '';
+              const uid = u?.user_id || '';
+              const displayName = u?.name || '';
+
+              return (
+                <div
+                  key={`${rType}-${uid || idx}`}
+                  className="inline-flex items-center gap-1 pl-1 pr-1.5 py-0.5 rounded-full bg-gray-50 border border-gray-200 text-[11px] text-gray-700"
+                >
+                  <span aria-hidden="true" title={meta.label}>{meta.emoji}</span>
+                  {thumbUrl ? (
                     <img
-                      key={`${rType}-${u.user_id || idx}`}
-                      src={u.url ? u.url.replace('{size}', '80') : 'https://ui-avatars.com/api/?name=U'}
-                      alt="Reactor"
+                      src={thumbUrl}
+                      alt={displayName || 'Reactor'}
                       onClick={(e) => {
-                        if (!u.url || !onPreviewAvatar) return;
+                        if (!zoomUrl || !onPreviewAvatar) return;
+                        e.preventDefault();
                         e.stopPropagation();
                         onPreviewAvatar({
-                          src: u.url.replace('{size}', '660'),
-                          title: `${meta.emoji} ${meta.label} reaction`,
+                          src: zoomUrl,
+                          title: displayName ? `${displayName} — ${meta.emoji} ${meta.label}` : `${meta.emoji} ${meta.label} reaction`,
                           subtitle: '',
                         });
                       }}
-                      className="w-4 h-4 rounded-full ring-1 ring-white object-cover cursor-zoom-in"
+                      className={`w-5 h-5 rounded-full object-cover shrink-0 ${onPreviewAvatar ? 'cursor-zoom-in hover:ring-2 hover:ring-blue-400' : ''}`}
+                      loading="lazy"
                     />
-                  ))}
-                  {users.length > 5 && (
-                    <span className="w-4 h-4 rounded-full ring-1 ring-white bg-gray-100 flex items-center justify-center text-[8px] text-gray-600 font-medium">
-                      +{users.length - 5}
+                  ) : (
+                    <span className="w-5 h-5 rounded-full bg-gray-200 text-gray-600 flex items-center justify-center text-[9px] font-semibold shrink-0">
+                      {(displayName || '?').slice(0, 1).toUpperCase()}
                     </span>
                   )}
+                  {uid ? (
+                    <Link
+                      to={`/users/${uid}`}
+                      onClick={(e) => e.stopPropagation()}
+                      className="font-medium text-gray-800 hover:text-blue-600 hover:underline truncate max-w-[110px]"
+                      title={displayName || `View user ${uid}`}
+                    >
+                      {displayName || uid.slice(-6)}
+                    </Link>
+                  ) : displayName ? (
+                    <span className="font-medium text-gray-800 truncate max-w-[110px]">{displayName}</span>
+                  ) : null}
                 </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
+              );
+            })}
+            {overflow > 0 && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (onInspectReactors) onInspectReactors();
+                }}
+                className="px-2 py-0.5 rounded-full bg-gray-100 border border-gray-200 text-[10px] text-gray-600 font-medium hover:bg-gray-200"
+              >
+                +{overflow} more
+              </button>
+            )}
+          </div>
+        );
+      })()}
     </div>
   );
 }

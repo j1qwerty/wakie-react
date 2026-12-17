@@ -55,6 +55,23 @@ class WakieTracker {
     this.watchTimer = null;
     this.watchSyncBusy = false;
     this._watchSyncPromise = null;
+    this._myTopicSyncQueue = new Map();
+    this._myTopicQueueRunning = false;
+    this.myTopicsSync = {
+      running: false,
+      cancelled: false,
+      phase: 'idle',
+      topics_scanned: 0,
+      pages_fetched: 0,
+      comments_synced: 0,
+      likes_synced: 0,
+      queue_total: 0,
+      queue_remaining: 0,
+      current_topic_id: null,
+      error: null,
+      started_at: null,
+      updated_at: null,
+    };
     this.watchSyncStatus = {
       running: false,
       accountToken: '',
@@ -1490,6 +1507,7 @@ class WakieTracker {
       scheduler: Boolean(this.schedulerBusy),
       watch: Boolean(this.watchSyncBusy),
       chats: Boolean(this.chatsSyncBusy),
+      my_topics: Boolean(this.myTopicsSync?.running || this._myTopicQueueRunning),
     };
     const active = Object.keys(components).filter((key) => components[key]);
     return {
@@ -1760,7 +1778,30 @@ class WakieTracker {
     if (res && res.ok === false) return this._apiError(res);
     const parsed = commentsModule.handleCommentsResponse(this, res, topicId);
     const comments = this.getComments(topicId);
+    if (!lastId && !parsed.has_more) {
+      const accountToken = this.getActiveAccount();
+      if (accountToken) this.db.markTopicCommentsSynced(accountToken, topicId);
+    }
     return { ok: true, ...parsed, comments };
+  }
+
+  async syncAllTopicComments(topicId, { stopCheck = null } = {}) {
+    if (!topicId) return { ok: false, error: 'topic_id_required' };
+    let cursor = null;
+    let pages = 0;
+    const seenCursors = new Set();
+    while (pages < 40) {
+      if (stopCheck && stopCheck()) return { ok: false, stopped: true };
+      const page = await this.fetchCommentsPage(topicId, cursor, 50);
+      if (!page || page.ok === false) return page || { ok: false, error: 'comments_fetch_failed' };
+      pages += 1;
+      if (!page.has_more || !page.next_cursor || seenCursors.has(page.next_cursor)) break;
+      seenCursors.add(page.next_cursor);
+      cursor = page.next_cursor;
+    }
+    const accountToken = this.getActiveAccount();
+    if (accountToken) this.db.markTopicCommentsSynced(accountToken, topicId);
+    return { ok: true, pages };
   }
 
   async fetchLikesListSync(contentId, contentType = 'topic', reactionType = null, limit = 50) {
@@ -1775,10 +1816,178 @@ class WakieTracker {
     const res = await this.apiRequest('like.get_reactions', content);
     if (res && res.ok === false) return this._apiError(res);
     likesModule.handleLikesListResponse(this, res);
+    if ((contentType || 'topic') === 'topic') {
+      const accountToken = this.getActiveAccount();
+      if (accountToken) this.db.markTopicLikesSynced(accountToken, contentId);
+    }
     const likes = (contentType === 'topic_comment')
       ? this.getCommentLikes(contentId)
       : this.getTopicLikes(contentId);
     return { ok: true, likes };
+  }
+
+  getMyTopicsSyncStatus() {
+    return {
+      ...this.myTopicsSync,
+      bg_queue_running: Boolean(this._myTopicQueueRunning),
+      bg_queue_size: this._myTopicSyncQueue.size,
+    };
+  }
+
+  _enqueueMyTopicSync(topicId, { needComments = false, needLikes = false } = {}) {
+    if (!topicId || (!needComments && !needLikes)) return;
+    const prev = this._myTopicSyncQueue.get(topicId) || { needComments: false, needLikes: false };
+    this._myTopicSyncQueue.set(topicId, {
+      needComments: prev.needComments || needComments,
+      needLikes: prev.needLikes || needLikes,
+    });
+    if (!this._myTopicQueueRunning && !this.myTopicsSync.running) {
+      this._drainMyTopicQueue().catch(() => {});
+    }
+  }
+
+  async _drainMyTopicQueue() {
+    if (this._myTopicQueueRunning) return;
+    this._myTopicQueueRunning = true;
+    try {
+      while (this._myTopicSyncQueue.size > 0) {
+        if (!this.isConnected || !this.ws || this.isSyncPaused() || this.myTopicsSync.running) break;
+        const next = this._myTopicSyncQueue.entries().next();
+        if (next.done) break;
+        const [topicId, opts] = next.value;
+        this._myTopicSyncQueue.delete(topicId);
+        try {
+          if (opts.needComments) {
+            await this.syncAllTopicComments(topicId, { stopCheck: () => !this.isConnected || this.isSyncPaused() || this.myTopicsSync.running });
+          }
+          if (opts.needLikes && this.isConnected && !this.isSyncPaused()) {
+            await this.fetchLikesListSync(topicId, 'topic', null, 50);
+          }
+        } catch {}
+        await new Promise((r) => setTimeout(r, Math.max(250, this.getRateLimitMs())));
+      }
+    } finally {
+      this._myTopicQueueRunning = false;
+    }
+  }
+
+  stopMyTopicsFullSync() {
+    if (this.myTopicsSync.running) {
+      this.myTopicsSync.cancelled = true;
+      this.myTopicsSync.phase = 'stopping';
+      this.myTopicsSync.updated_at = new Date().toISOString();
+    }
+    this._myTopicSyncQueue.clear();
+    return this.getMyTopicsSyncStatus();
+  }
+
+  async startMyTopicsFullSync({ includeComments = true, includeLikes = true, forceAll = false } = {}) {
+    const accountToken = this.getActiveAccount();
+    if (!accountToken) return { ok: false, error: 'no_account' };
+    if (!this.isConnected || !this.ws) return { ok: false, error: 'offline', message: 'Connect to Wakie first.' };
+    if (this.myTopicsSync.running) return { ok: true, already_running: true, status: this.getMyTopicsSyncStatus() };
+
+    this.myTopicsSync = {
+      running: true,
+      cancelled: false,
+      phase: 'topics',
+      topics_scanned: 0,
+      pages_fetched: 0,
+      comments_synced: 0,
+      likes_synced: 0,
+      queue_total: 0,
+      queue_remaining: 0,
+      current_topic_id: null,
+      error: null,
+      started_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+
+    const run = (async () => {
+      try {
+        // Ensure we know our selfUserId
+        let userId = this.selfUserId || this.getProfile()?.user_id || '';
+        if (!userId) {
+          const ownRes = await this.apiRequest('user.get_own_profile', {}).catch(() => null);
+          userId = ownRes?.content?.id || ownRes?.content?.user_id || this.selfUserId || '';
+        }
+
+        // Phase 1: Page through all My Topics via feed.get_user_cards
+        const seenCursors = new Set();
+        let lastId = null;
+        while (!this.myTopicsSync.cancelled && this.isConnected && !this.isSyncPaused()) {
+          const content = { direction: 'desc', limit: 50 };
+          if (userId) content.user_id = userId;
+          if (lastId) content.last_id = lastId;
+          const res = await this.apiRequest('feed.get_user_cards', content, 20000);
+          if (!res || res.ok === false) break;
+
+          const items = Array.isArray(res.content)
+            ? res.content
+            : (Array.isArray(res.content?.items) ? res.content.items : []);
+          feedModule.handleMyTopicsResponse(this, res);
+
+          this.myTopicsSync.pages_fetched += 1;
+          this.myTopicsSync.topics_scanned += items.length;
+          this.myTopicsSync.updated_at = new Date().toISOString();
+
+          const last = items[items.length - 1];
+          const nextCursor = last?.id || last?.content?.id || null;
+          if (items.length < 50 || !nextCursor || seenCursors.has(nextCursor)) break;
+          seenCursors.add(nextCursor);
+          lastId = nextCursor;
+          await new Promise((r) => setTimeout(r, Math.max(250, this.getRateLimitMs())));
+        }
+
+        // Phase 2: One-by-one sync for topics whose comment/like counters changed or were never synced
+        if (!this.myTopicsSync.cancelled && this.isConnected && (includeComments || includeLikes)) {
+          this.myTopicsSync.phase = 'details';
+          const targets = this.db.getMyTopicsNeedingSync(accountToken, { forceAll });
+          this.myTopicsSync.queue_total = targets.length;
+          this.myTopicsSync.queue_remaining = targets.length;
+          this.myTopicsSync.updated_at = new Date().toISOString();
+
+          for (let i = 0; i < targets.length; i++) {
+            if (this.myTopicsSync.cancelled || !this.isConnected || this.isSyncPaused()) break;
+            const t = targets[i];
+            this.myTopicsSync.current_topic_id = t.topic_id;
+            this.myTopicsSync.queue_remaining = targets.length - i;
+            this.myTopicsSync.updated_at = new Date().toISOString();
+
+            if (includeComments && t.needComments) {
+              const cRes = await this.syncAllTopicComments(t.topic_id, {
+                stopCheck: () => this.myTopicsSync.cancelled || !this.isConnected || this.isSyncPaused(),
+              }).catch(() => null);
+              if (cRes?.ok) this.myTopicsSync.comments_synced += 1;
+            }
+            if (includeLikes && t.needLikes && !this.myTopicsSync.cancelled && this.isConnected && !this.isSyncPaused()) {
+              const lRes = await this.fetchLikesListSync(t.topic_id, 'topic', null, 50).catch(() => null);
+              if (lRes?.ok) this.myTopicsSync.likes_synced += 1;
+            }
+            await new Promise((r) => setTimeout(r, Math.max(200, this.getRateLimitMs())));
+          }
+          this.myTopicsSync.queue_remaining = 0;
+          this.myTopicsSync.current_topic_id = null;
+        }
+
+        this.myTopicsSync.phase = this.myTopicsSync.cancelled ? 'stopped' : 'done';
+      } catch (e) {
+        this.myTopicsSync.error = e.message || 'my_topics_sync_failed';
+        this.myTopicsSync.phase = 'error';
+      } finally {
+        this.myTopicsSync.running = false;
+        this.myTopicsSync.updated_at = new Date().toISOString();
+      }
+    })();
+
+    this._myTopicsSyncPromise = run;
+    return { ok: true, started: true, status: this.getMyTopicsSyncStatus() };
+  }
+
+  enrichTopicsReactions(topicsList, avatarMap = null) {
+    const accountToken = this.getActiveAccount();
+    if (!accountToken || !Array.isArray(topicsList) || topicsList.length === 0) return topicsList;
+    return this.db.enrichTopicsReactions(accountToken, topicsList, avatarMap || this.getCurrentAvatarMap());
   }
 
   async setReaction(contentId, contentType = 'topic', reactionType = 'thumbs_up') {

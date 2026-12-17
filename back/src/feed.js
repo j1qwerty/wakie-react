@@ -333,7 +333,7 @@ function parseSingleTopic(tracker, topic, feedType = "live") {
     topicsCount = tracker.db.upsertUser(accountToken, aid, aname, age, country, aurl, { inFaves, userObj: mergedAuthor });
   }
 
-  tracker.db.upsertTopic(
+  const upsertMeta = tracker.db.upsertTopic(
     accountToken,
     tid,
     aid,
@@ -358,6 +358,19 @@ function parseSingleTopic(tracker, topic, feedType = "live") {
       myReaction,
       isLiked
     );
+  }
+
+  if (
+    accountToken &&
+    (feedType === 'my' || (aid && tracker.selfUserId && aid === tracker.selfUserId)) &&
+    typeof tracker._enqueueMyTopicSync === 'function' &&
+    !tracker.myTopicsSync?.running &&
+    (upsertMeta?.commentsChanged || upsertMeta?.likesChanged)
+  ) {
+    tracker._enqueueMyTopicSync(tid, {
+      needComments: Boolean(upsertMeta.commentsChanged),
+      needLikes: Boolean(upsertMeta.likesChanged),
+    });
   }
 
   const parsed = {

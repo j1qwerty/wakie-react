@@ -45,6 +45,9 @@ export function TopicCard({ topic, onClick, onFavoriteChange, onWatchChange, onD
   const activeCounters = Object.keys(likesData.counters || {}).length > 0
     ? likesData.counters
     : (topic.reaction_counters || {});
+  const activeAvatars = Object.keys(likesData.avatars || {}).length > 0
+    ? likesData.avatars
+    : (topic.reaction_avatars || {});
   const activeMyReaction = likesData.my_reaction !== undefined ? likesData.my_reaction : (topic.my_reaction || null);
   const activeLikesCount = likesData.count > 0 ? likesData.count : (topic.likes || 0);
   const displayCommentCount = commentCountOverride !== null
@@ -307,9 +310,16 @@ export function TopicCard({ topic, onClick, onFavoriteChange, onWatchChange, onD
                   counters={activeCounters}
                   totalLikes={activeLikesCount}
                   myReaction={activeMyReaction}
+                  avatars={activeAvatars}
                   connected={connected}
                   busy={reactingTopic}
                   compact
+                  showAvatars
+                  onPreviewAvatar={setPreviewImage}
+                  onInspectReactors={() => {
+                    setShowComments(true);
+                    loadLikes(connected);
+                  }}
                   onReact={handleReactTopic}
                 />
 

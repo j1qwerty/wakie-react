@@ -611,6 +611,12 @@ class WakieDB {
       ['is_active', 'INTEGER DEFAULT 1'],
       ['ended_at', 'TEXT']
     ]);
+
+    ensureColumns('topics', [
+      ['synced_comments_count', 'INTEGER'],
+      ['synced_likes_count', 'INTEGER'],
+      ['last_comments_sync_at', 'TEXT']
+    ]);
   }
 
   _createIndices() {
@@ -2359,7 +2365,7 @@ class WakieDB {
     const day = createdAt ? createdAt.slice(0, 10) : now.slice(0, 10);
     const attachmentsJson = JSON.stringify(Array.isArray(attachments) ? attachments : []);
     const existing = this._queryOne(
-      'SELECT topic_id, author_id, title, likes, comments, feed_type FROM topics WHERE topic_id = ? AND account_token = ?',
+      'SELECT topic_id, author_id, title, likes, comments, feed_type, synced_comments_count, synced_likes_count FROM topics WHERE topic_id = ? AND account_token = ?',
       [topicId, accountToken]
     );
 
@@ -2385,6 +2391,18 @@ class WakieDB {
         END
     `, [topicId, accountToken, authorId, authorName, avatarUrl, title, likes, comments, feedType, attachmentsJson, createdAt, now, day, now]);
     const isNew = !existing;
+    const nextLikes = Number(likes) || 0;
+    const nextComments = Number(comments) || 0;
+    const commentsChanged = nextComments > 0 && (
+      existing?.synced_comments_count === null || existing?.synced_comments_count === undefined
+        ? true
+        : nextComments !== Number(existing.synced_comments_count)
+    );
+    const likesChanged = nextLikes > 0 && (
+      existing?.synced_likes_count === null || existing?.synced_likes_count === undefined
+        ? true
+        : nextLikes !== Number(existing.synced_likes_count)
+    );
     if (isNew || feedType === 'live') {
       this._matchKeywordAlertsForTopic(accountToken, {
         topic_id: topicId,
@@ -2396,7 +2414,149 @@ class WakieDB {
         is_read: isNew ? 0 : 1,
       });
     }
-    return { isNew, previous: existing || null };
+    return { isNew, previous: existing || null, commentsChanged, likesChanged };
+  }
+
+  markTopicCommentsSynced(accountToken, topicId) {
+    if (!accountToken || !topicId) return;
+    const now = new Date().toISOString();
+    this._run(
+      'UPDATE topics SET synced_comments_count = comments, last_comments_sync_at = ? WHERE topic_id = ? AND account_token = ?',
+      [now, topicId, accountToken]
+    );
+  }
+
+  markTopicLikesSynced(accountToken, topicId) {
+    if (!accountToken || !topicId) return;
+    this._run(
+      'UPDATE topics SET synced_likes_count = likes WHERE topic_id = ? AND account_token = ?',
+      [topicId, accountToken]
+    );
+  }
+
+  getMyTopicsNeedingSync(accountToken, { forceAll = false } = {}) {
+    if (!accountToken) return [];
+    const rows = this._queryAll(`
+      SELECT topic_id, comments, likes, synced_comments_count, synced_likes_count
+      FROM topics
+      WHERE account_token = ? AND feed_type = 'my'
+      ORDER BY COALESCE(created_at, fetched_at) DESC
+    `, [accountToken]);
+    const list = [];
+    for (const r of rows) {
+      const c = Number(r.comments) || 0;
+      const l = Number(r.likes) || 0;
+      const needComments = forceAll
+        ? c > 0
+        : (c > 0 && (r.synced_comments_count === null || r.synced_comments_count === undefined || Number(r.synced_comments_count) !== c));
+      const needLikes = forceAll
+        ? l > 0
+        : (l > 0 && (r.synced_likes_count === null || r.synced_likes_count === undefined || Number(r.synced_likes_count) !== l));
+      if (needComments || needLikes) {
+        list.push({ topic_id: r.topic_id, needComments, needLikes, comments: c, likes: l });
+      }
+    }
+    return list;
+  }
+
+  enrichTopicsReactions(accountToken, topicsList, avatarMap = {}) {
+    if (!accountToken || !Array.isArray(topicsList) || topicsList.length === 0) return topicsList;
+    const topicIds = [...new Set(topicsList.map((t) => t?.topic_id).filter(Boolean))];
+    if (topicIds.length === 0) return topicsList;
+
+    // 1. Collect all reactor user IDs from like_users table + topic.reaction_avatars
+    const placeholders = topicIds.map(() => '?').join(',');
+    const likeUserRows = this._queryAll(`
+      SELECT content_id, user_id, user_name, reaction_type
+      FROM like_users
+      WHERE account_token = ? AND content_type = 'topic' AND content_id IN (${placeholders})
+    `, [accountToken, ...topicIds]);
+
+    const userIds = new Set();
+    const likeUsersByTopic = new Map();
+    for (const r of likeUserRows) {
+      if (!likeUsersByTopic.has(r.content_id)) likeUsersByTopic.set(r.content_id, []);
+      likeUsersByTopic.get(r.content_id).push(r);
+      if (r.user_id) userIds.add(r.user_id);
+    }
+
+    for (const t of topicsList) {
+      const avMap = t?.reaction_avatars;
+      if (avMap && typeof avMap === 'object') {
+        for (const list of Object.values(avMap)) {
+          if (!Array.isArray(list)) continue;
+          for (const u of list) {
+            if (u?.user_id) userIds.add(u.user_id);
+          }
+        }
+      }
+    }
+
+    const userInfoById = new Map();
+    if (userIds.size > 0) {
+      const uidArr = [...userIds];
+      for (let i = 0; i < uidArr.length; i += 400) {
+        const chunk = uidArr.slice(i, i + 400);
+        const uPlaceholders = chunk.map(() => '?').join(',');
+        const uRows = this._queryAll(`
+          SELECT user_id, name, avatar_url
+          FROM users
+          WHERE account_token = ? AND user_id IN (${uPlaceholders})
+        `, [accountToken, ...chunk]);
+        for (const u of uRows) {
+          userInfoById.set(u.user_id, u);
+        }
+      }
+    }
+
+    for (const t of topicsList) {
+      if (!t || !t.topic_id) continue;
+      const rawAv = t.reaction_avatars && typeof t.reaction_avatars === 'object' ? t.reaction_avatars : {};
+      const luRows = likeUsersByTopic.get(t.topic_id) || [];
+      const luByUid = new Map(luRows.map((r) => [r.user_id, r]));
+      const enriched = {};
+
+      for (const [rType, list] of Object.entries(rawAv)) {
+        if (!Array.isArray(list) || list.length === 0) continue;
+        enriched[rType] = list.map((u) => {
+          const uid = u?.user_id || '';
+          const dbUser = uid ? userInfoById.get(uid) : null;
+          const lu = uid ? luByUid.get(uid) : null;
+          const cachedAv = uid && avatarMap?.[uid]
+            ? (typeof avatarMap[uid] === 'string' ? avatarMap[uid] : (avatarMap[uid].url || avatarMap[uid].avatar_url || ''))
+            : '';
+          const fallbackUrl = typeof u?.url === 'string' ? u.url.replace('{size}', '304') : '';
+          return {
+            ...u,
+            name: (dbUser?.name && dbUser.name !== 'Unknown' ? dbUser.name : '') || lu?.user_name || u?.name || '',
+            url: cachedAv || fallbackUrl || dbUser?.avatar_url || '',
+          };
+        });
+      }
+
+      // Include reactors discovered via like_users even if topic_likes.avatars didn't include all
+      for (const r of luRows) {
+        const rType = r.reaction_type || 'thumbs_up';
+        if (!enriched[rType]) enriched[rType] = [];
+        const existingIdx = enriched[rType].findIndex((x) => x.user_id === r.user_id);
+        const dbUser = userInfoById.get(r.user_id);
+        const cachedAv = avatarMap?.[r.user_id]
+          ? (typeof avatarMap[r.user_id] === 'string' ? avatarMap[r.user_id] : (avatarMap[r.user_id].url || avatarMap[r.user_id].avatar_url || ''))
+          : '';
+        const name = (dbUser?.name && dbUser.name !== 'Unknown' ? dbUser.name : '') || r.user_name || '';
+        const url = cachedAv || dbUser?.avatar_url || '';
+        if (existingIdx >= 0) {
+          if (!enriched[rType][existingIdx].name && name) enriched[rType][existingIdx].name = name;
+          if (!enriched[rType][existingIdx].url && url) enriched[rType][existingIdx].url = url;
+        } else {
+          enriched[rType].push({ user_id: r.user_id, name, url });
+        }
+      }
+
+      t.reaction_avatars = enriched;
+    }
+
+    return topicsList;
   }
 
   _matchKeywordAlertsForTopic(accountToken, topic) {
