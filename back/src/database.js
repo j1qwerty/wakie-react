@@ -305,6 +305,21 @@ class WakieDB {
       )
     `);
 
+    // Topic bookmarks + comment snapshots (ADDON #34)
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS topic_bookmarks (
+        account_token TEXT NOT NULL,
+        topic_id TEXT NOT NULL,
+        note TEXT DEFAULT '',
+        topic_snapshot TEXT,
+        comments_snapshot TEXT,
+        comments_count INTEGER DEFAULT 0,
+        bookmarked_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (account_token, topic_id)
+      )
+    `);
+
     // ==================== Avatar / user picture history ====================
     // One row per distinct picture version a user has been seen with.
     // Files are downloaded asynchronously to back/avatars and served via /avatar_files.
@@ -4376,17 +4391,183 @@ class WakieDB {
     const visitorCount = this._queryOne('SELECT COUNT(*) as count FROM visitors WHERE account_token = ?', [accountToken]);
     const myFavesCount = this._queryOne("SELECT COUNT(*) as count FROM faves WHERE account_token = ? AND direction = 'sent'", [accountToken]);
     const favedMeCount = this._queryOne("SELECT COUNT(*) as count FROM faves WHERE account_token = ? AND direction = 'received'", [accountToken]);
+    const savedTopicsCount = this._queryOne('SELECT COUNT(*) as count FROM topic_bookmarks WHERE account_token = ?', [accountToken]);
 
     return {
       total_topics: totalTopics ? totalTopics.count : 0,
       live_topics: liveCount ? liveCount.count : 0,
       personal_topics: persCount ? persCount.count : 0,
       my_topics: myCount ? myCount.count : 0,
+      saved_topics: savedTopicsCount ? savedTopicsCount.count : 0,
       users_count: usersCount ? usersCount.count : 0,
       stored_visitors: visitorCount ? visitorCount.count : 0,
       my_faves_count: myFavesCount ? myFavesCount.count : 0,
       faved_me_count: favedMeCount ? favedMeCount.count : 0
     };
+  }
+
+  // ==================== Topic Bookmarks / Saved Topics (ADDON #34) ====================
+
+  getTopicBookmarkMap(accountToken) {
+    const map = {};
+    if (!accountToken) return map;
+    const rows = this._queryAll(
+      'SELECT topic_id, bookmarked_at, comments_count FROM topic_bookmarks WHERE account_token = ?',
+      [accountToken]
+    );
+    for (const r of rows) {
+      map[r.topic_id] = {
+        bookmarked_at: r.bookmarked_at || null,
+        snapshot_comments_count: Number(r.comments_count || 0),
+      };
+    }
+    return map;
+  }
+
+  setTopicBookmark(accountToken, topicId, bookmarked, { note = '' } = {}) {
+    if (!accountToken || !topicId) return null;
+    if (!bookmarked) {
+      this._run('DELETE FROM topic_bookmarks WHERE account_token = ? AND topic_id = ?', [accountToken, topicId]);
+      return { topic_id: topicId, bookmarked: false };
+    }
+    const now = new Date().toISOString();
+    const existing = this._queryOne(
+      'SELECT * FROM topic_bookmarks WHERE account_token = ? AND topic_id = ?',
+      [accountToken, topicId]
+    );
+    const liveRow = this._queryOne(`
+      SELECT topics.*, users.topics_found as author_topics, COALESCE(users.is_favorite, 0) as is_favorite,
+        tl.counters as reaction_counters, tl.avatars as reaction_avatars, tl.my_reaction as my_reaction
+      FROM topics
+      LEFT JOIN users ON topics.author_id = users.user_id AND topics.account_token = users.account_token
+      LEFT JOIN topic_likes tl ON topics.topic_id = tl.content_id AND topics.account_token = tl.account_token AND tl.content_type = 'topic'
+      WHERE topics.account_token = ? AND topics.topic_id = ?
+    `, [accountToken, topicId]);
+    const topicObj = liveRow
+      ? this._parseTopicRow(liveRow)
+      : (existing?.topic_snapshot ? (() => { try { return JSON.parse(existing.topic_snapshot); } catch { return null; } })() : null);
+
+    const liveComments = this.getComments(accountToken, topicId);
+    let prevSnapComments = [];
+    if (existing?.comments_snapshot) {
+      try { prevSnapComments = JSON.parse(existing.comments_snapshot) || []; } catch {}
+    }
+    const snapComments = liveComments.length > 0 ? liveComments : prevSnapComments;
+    const bookmarkedAt = existing?.bookmarked_at || now;
+    const cleanNote = note !== undefined && note !== '' ? String(note) : (existing?.note || '');
+
+    this._run(`
+      INSERT INTO topic_bookmarks(
+        account_token, topic_id, note, topic_snapshot, comments_snapshot, comments_count, bookmarked_at, updated_at
+      ) VALUES(?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(account_token, topic_id) DO UPDATE SET
+        note = excluded.note,
+        topic_snapshot = COALESCE(excluded.topic_snapshot, topic_bookmarks.topic_snapshot),
+        comments_snapshot = excluded.comments_snapshot,
+        comments_count = excluded.comments_count,
+        updated_at = excluded.updated_at
+    `, [
+      accountToken,
+      topicId,
+      cleanNote,
+      topicObj ? JSON.stringify(topicObj) : null,
+      JSON.stringify(snapComments),
+      snapComments.length,
+      bookmarkedAt,
+      now,
+    ]);
+    return {
+      topic_id: topicId,
+      bookmarked: true,
+      bookmarked_at: bookmarkedAt,
+      updated_at: now,
+      comments_count: snapComments.length,
+      note: cleanNote,
+    };
+  }
+
+  getTopicBookmarkSnapshot(accountToken, topicId) {
+    if (!accountToken || !topicId) return null;
+    const row = this._queryOne(
+      'SELECT * FROM topic_bookmarks WHERE account_token = ? AND topic_id = ?',
+      [accountToken, topicId]
+    );
+    if (!row) return null;
+    let topicSnapshot = null;
+    let commentsSnapshot = [];
+    try { topicSnapshot = row.topic_snapshot ? JSON.parse(row.topic_snapshot) : null; } catch {}
+    try { commentsSnapshot = row.comments_snapshot ? JSON.parse(row.comments_snapshot) : []; } catch {}
+    return {
+      ...row,
+      topic_snapshot: topicSnapshot,
+      comments_snapshot: Array.isArray(commentsSnapshot) ? commentsSnapshot : [],
+    };
+  }
+
+  getSavedTopics(accountToken, { search = null, sort = 'date_desc', fromDate = null, toDate = null, deletedOnly = false, limit = 100, offset = 0 } = {}) {
+    if (!accountToken) return { topics: [], total: 0 };
+    const rows = this._queryAll(`
+      SELECT tb.*,
+        topics.*, users.topics_found as author_topics, COALESCE(users.is_favorite, 0) as is_favorite,
+        tl.counters as reaction_counters, tl.avatars as reaction_avatars, tl.my_reaction as my_reaction,
+        tb.topic_id AS tb_topic_id, tb.bookmarked_at AS tb_bookmarked_at,
+        tb.comments_count AS tb_comments_count, tb.note AS tb_note,
+        tb.topic_snapshot AS tb_topic_snapshot
+      FROM topic_bookmarks tb
+      LEFT JOIN topics ON tb.topic_id = topics.topic_id AND tb.account_token = topics.account_token
+      LEFT JOIN users ON topics.author_id = users.user_id AND topics.account_token = users.account_token
+      LEFT JOIN topic_likes tl ON tb.topic_id = tl.content_id AND tb.account_token = tl.account_token AND tl.content_type = 'topic'
+      WHERE tb.account_token = ?
+    `, [accountToken]);
+
+    const fromMs = fromDate ? new Date(this._parseTopicDateBound(fromDate, false) || 0).getTime() : null;
+    const toMs = toDate ? new Date(this._parseTopicDateBound(toDate, true) || 0).getTime() : null;
+    const term = typeof search === 'string' ? search.trim().toLowerCase() : '';
+
+    let topics = rows.map((r) => {
+      let base = null;
+      if (r.topic_id) {
+        base = this._parseTopicRow(r);
+      } else if (r.tb_topic_snapshot) {
+        try { base = JSON.parse(r.tb_topic_snapshot); } catch {}
+      }
+      if (!base) {
+        base = { topic_id: r.tb_topic_id, title: '(Saved topic)', author_name: 'Unknown', feed_type: 'saved', likes: 0, comments: 0 };
+      }
+      return {
+        ...base,
+        is_bookmarked: true,
+        bookmarked_at: r.tb_bookmarked_at || null,
+        bookmark_note: r.tb_note || '',
+        snapshot_comments_count: Number(r.tb_comments_count || 0),
+      };
+    }).filter((t) => {
+      if (deletedOnly && !t.deleted) return false;
+      if (term) {
+        const hay = `${t.title || ''} ${t.author_name || ''} ${t.bookmark_note || ''}`.toLowerCase();
+        if (!hay.includes(term)) return false;
+      }
+      if (fromMs || toMs) {
+        const ts = new Date(t.created_at || t.fetched_at || t.bookmarked_at || 0).getTime();
+        if (fromMs && ts < fromMs) return false;
+        if (toMs && ts > toMs) return false;
+      }
+      return true;
+    });
+
+    topics.sort((a, b) => {
+      const ta = new Date(a.created_at || a.fetched_at || a.bookmarked_at || 0).getTime();
+      const tb = new Date(b.created_at || b.fetched_at || b.bookmarked_at || 0).getTime();
+      if (sort === 'date_asc') return ta - tb;
+      if (sort === 'likes_desc') return (b.likes || 0) - (a.likes || 0) || tb - ta;
+      if (sort === 'comments_desc') return (b.comments || 0) - (a.comments || 0) || tb - ta;
+      return tb - ta;
+    });
+
+    const total = topics.length;
+    const lim = Math.max(1, Math.min(Number(limit) || 100, 500));
+    const off = Math.max(0, Number(offset) || 0);
+    return { topics: topics.slice(off, off + lim), total };
   }
 
   deleteTopics(accountToken, feedType) {
@@ -4421,6 +4602,7 @@ class WakieDB {
     this._run('DELETE FROM watch_sessions WHERE account_token = ?', [accountToken]);
     this._run('DELETE FROM watch_users WHERE account_token = ?', [accountToken]);
     this._run('DELETE FROM user_notes WHERE account_token = ?', [accountToken]);
+    this._run('DELETE FROM topic_bookmarks WHERE account_token = ?', [accountToken]);
     this._run('DELETE FROM fave_events WHERE account_token = ?', [accountToken]);
     this._run('DELETE FROM app_accounts WHERE token = ?', [accountToken]);
   }

@@ -75,7 +75,7 @@ Simple / Essential App Basics
 
 High-Value V2 Addons
 33. [done] Global "Stealth Mode" Toggle (Addon): A master switch that blocks all live profile-visit API calls across the app—clicking any user anywhere only opens their local DB card unless you explicitly click the Refresh button.
-34. [inprogress] Topic Bookmarks / Saved Topics (Addon): Bookmark any topic (and snapshot its current comments) into a local "Saved" tab so it never gets lost in the feed.
+34. [done] Topic Bookmarks / Saved Topics (Addon): Bookmark any topic (and snapshot its current comments) into a local "Saved" tab so it never gets lost in the feed.
 35. [pending] Online Pattern / Activity Heatmap (Addon): Since you're already logging last_seen timestamps in your DB, display a simple "Usually active between X–Y" summary on watched users' cards.
 36. [pending] Saved Filter Presets (Addon): Let you save your most-used filter combinations (e.g., "Deleted Topics Only", "Faves + Today") as one-click chips.
 

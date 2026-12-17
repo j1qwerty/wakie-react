@@ -112,7 +112,7 @@ export function FeedPage() {
   const pollNewTopics = useCallback(async () => {
     if (pollBusyRef.current) return;
     if (typeof document !== 'undefined' && document.hidden) return;
-    if (sortBy !== 'date_desc' || fromDate || deletedOnly) return;
+    if (sortBy !== 'date_desc' || fromDate || deletedOnly || feedType === 'saved') return;
     const st = fetchStateRef.current;
     if (st.loading || st.loadingMore || st.loadingAll) return;
 
@@ -359,11 +359,30 @@ export function FeedPage() {
     fetchStatus();
   }, [fetchStatus]);
 
+  const handleBookmarkChange = useCallback((topicId, nextBookmarked, bookmarkMeta) => {
+    setTopics(prev => {
+      if (feedType === 'saved' && !nextBookmarked) {
+        return prev.filter(t => t.topic_id !== topicId);
+      }
+      return prev.map(t => (t.topic_id === topicId ? {
+        ...t,
+        is_bookmarked: Boolean(nextBookmarked),
+        bookmarked_at: bookmarkMeta?.bookmarked_at || t.bookmarked_at || null,
+        snapshot_comments_count: bookmarkMeta?.comments_count ?? t.snapshot_comments_count ?? 0,
+      } : t));
+    });
+    if (feedType === 'saved' && !nextBookmarked) {
+      setTotal(prev => Math.max(0, prev - 1));
+    }
+    fetchStatus();
+  }, [feedType, fetchStatus]);
+
   const feedTabs = [
     { id: 'all', label: 'All', count: stats.total_topics },
     { id: 'live', label: 'Live', count: stats.live_topics },
     { id: 'personal', label: 'Personal & Favs', count: stats.personal_topics },
     { id: 'my', label: 'My Topics', count: stats.my_topics },
+    { id: 'saved', label: '🔖 Saved', count: stats.saved_topics || 0 },
   ];
 
   return (
@@ -609,8 +628,9 @@ export function FeedPage() {
                   key={topic.topic_id}
                   topic={topic}
                   onFavoriteChange={handleFavoriteChange}
-              onWatchChange={handleWatchChange}
+                  onWatchChange={handleWatchChange}
                   onDeleted={handleTopicDeleted}
+                  onBookmarkChange={handleBookmarkChange}
                 />
               ))}
             </div>

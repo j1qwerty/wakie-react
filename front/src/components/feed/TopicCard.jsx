@@ -6,10 +6,12 @@ import { topicsApi, resolveWakieImageUrl } from '../../services/api';
 import { ReactionSummaryBar } from './ReactionSummaryBar';
 import { TopicCommentsModal } from './TopicCommentsModal';
 
-export function TopicCard({ topic, onClick, onFavoriteChange, onWatchChange, onDeleted }) {
+export function TopicCard({ topic, onClick, onFavoriteChange, onWatchChange, onDeleted, onBookmarkChange }) {
   const { connected, stats } = useApp();
   const [locallyDeleted, setLocallyDeleted] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [locallyBookmarked, setLocallyBookmarked] = useState(null);
+  const [bookmarkBusy, setBookmarkBusy] = useState(false);
   const [showComments, setShowComments] = useState(false);
   const [likesData, setLikesData] = useState({
     count: topic.likes || 0,
@@ -27,6 +29,7 @@ export function TopicCard({ topic, onClick, onFavoriteChange, onWatchChange, onD
     ? topic.attachments.map(resolveWakieImageUrl).filter(Boolean)
     : [];
   const isDeleted = Boolean(topic.deleted) || locallyDeleted;
+  const isBookmarked = locallyBookmarked !== null ? locallyBookmarked : Boolean(topic.is_bookmarked);
   const ownUserId = stats?.self_user_id || '';
   const isOwnTopic = topic.feed_type === 'my' || Boolean(ownUserId && topic.author_id === ownUserId);
 
@@ -110,6 +113,23 @@ export function TopicCard({ topic, onClick, onFavoriteChange, onWatchChange, onD
     }
   };
 
+  const handleBookmark = async (e) => {
+    e.stopPropagation();
+    if (bookmarkBusy || !topic.topic_id) return;
+    setBookmarkBusy(true);
+    const nextState = !isBookmarked;
+    try {
+      const res = await topicsApi.setBookmark(topic.topic_id, nextState);
+      const savedBool = Boolean(res?.bookmark?.bookmarked ?? nextState);
+      setLocallyBookmarked(savedBool);
+      if (onBookmarkChange) onBookmarkChange(topic.topic_id, savedBool, res?.bookmark || null);
+    } catch (err) {
+      console.error('Failed to update topic bookmark:', err);
+    } finally {
+      setBookmarkBusy(false);
+    }
+  };
+
   const toggleComments = (e) => {
     if (e) e.stopPropagation();
     if (!showComments) {
@@ -180,6 +200,11 @@ export function TopicCard({ topic, onClick, onFavoriteChange, onWatchChange, onD
               {topic.author_topics > 0 && (
                 <span className="text-xs text-gray-500">{topic.author_topics} posts</span>
               )}
+              {isBookmarked && Number(topic.snapshot_comments_count) > 0 && (
+                <span className="text-[11px] bg-amber-50 text-amber-800 border border-amber-200 px-1.5 py-0.5 rounded">
+                  🔖 Snapshot: {topic.snapshot_comments_count} comments
+                </span>
+              )}
             </div>
 
             <p className="text-gray-700 text-sm line-clamp-3 mb-3">{topic.title}</p>
@@ -241,6 +266,21 @@ export function TopicCard({ topic, onClick, onFavoriteChange, onWatchChange, onD
                   compact
                   onReact={handleReactTopic}
                 />
+
+                <button
+                  type="button"
+                  disabled={bookmarkBusy}
+                  onClick={handleBookmark}
+                  title={isBookmarked ? 'Remove from Saved topics' : 'Bookmark topic & snapshot comments locally'}
+                  className={`flex items-center gap-1 px-2.5 py-1 rounded-full transition-colors border text-xs font-medium cursor-pointer disabled:opacity-50 ${
+                    isBookmarked
+                      ? 'bg-amber-50 border-amber-300 text-amber-800 hover:bg-amber-100'
+                      : 'bg-gray-50 border-gray-200 text-gray-600 hover:bg-gray-100'
+                  }`}
+                >
+                  <span aria-hidden="true">{isBookmarked ? '🔖' : '📑'}</span>
+                  <span>{isBookmarked ? 'Saved' : 'Save'}</span>
+                </button>
 
                 <button
                   type="button"

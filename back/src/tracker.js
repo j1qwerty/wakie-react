@@ -1757,6 +1757,27 @@ class WakieTracker {
     return this.db.getTopicsCount(this.activeAccountToken, feedType, userId, search, options);
   }
 
+  setTopicBookmark(topicId, bookmarked, meta = {}) {
+    const accountToken = this.getActiveAccount();
+    if (!accountToken) return { ok: false, error: 'no_account', message: 'No active account selected.' };
+    if (!topicId) return { ok: false, error: 'topic_id_required', message: 'topic_id required' };
+    const bookmark = this.db.setTopicBookmark(accountToken, topicId, Boolean(bookmarked), meta);
+    const stats = this.db.getStats(accountToken);
+    return { ok: true, bookmark, saved_count: stats.saved_topics || 0 };
+  }
+
+  getSavedTopics(options = {}) {
+    return this.db.getSavedTopics(this.getActiveAccount(), options);
+  }
+
+  getTopicBookmarkMap() {
+    return this.db.getTopicBookmarkMap(this.getActiveAccount());
+  }
+
+  getTopicBookmarkSnapshot(topicId) {
+    return this.db.getTopicBookmarkSnapshot(this.getActiveAccount(), topicId);
+  }
+
   getUsersForApi() {
     return this.db.getAllUsers(this.activeAccountToken);
   }

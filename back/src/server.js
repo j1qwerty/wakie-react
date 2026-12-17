@@ -105,6 +105,28 @@ app.get('/topics', (req, res) => {
     deletedOnly: deleted_only === '1' || deleted_only === 'true',
   };
 
+  if (feed_type === 'saved') {
+    const saved = tracker.getSavedTopics({
+      ...filterOptions,
+      search: search || null,
+      limit: limitVal,
+      offset: offsetVal,
+    });
+    const map = tracker.getCurrentAvatarMap();
+    applyAvatarUrls(saved.topics, ['author_id'], map);
+    const watchMap = tracker.getWatchUsersMap();
+    for (const t of saved.topics) {
+      t.is_watching = Boolean(t.author_id && watchMap[t.author_id]);
+    }
+    return sendJson(res, {
+      topics: saved.topics,
+      total: saved.total,
+      offset: offsetVal,
+      limit: limitVal,
+      has_more: offsetVal + saved.topics.length < saved.total,
+    });
+  }
+
   let topics;
   const total = tracker.getTopicsCount(feed_type || null, user_id || null, search || null, filterOptions);
   let hasMore;
@@ -134,8 +156,15 @@ app.get('/topics', (req, res) => {
   const map = tracker.getCurrentAvatarMap();
   applyAvatarUrls(topics, ['author_id'], map);
   const watchMap = tracker.getWatchUsersMap();
+  const bookmarkMap = tracker.getTopicBookmarkMap();
   for (const t of topics) {
     t.is_watching = Boolean(t.author_id && watchMap[t.author_id]);
+    const bm = bookmarkMap[t.topic_id];
+    t.is_bookmarked = Boolean(bm);
+    if (bm) {
+      t.bookmarked_at = bm.bookmarked_at;
+      t.snapshot_comments_count = bm.snapshot_comments_count;
+    }
   }
 
   sendJson(res, {
@@ -145,6 +174,14 @@ app.get('/topics', (req, res) => {
     limit: limitVal,
     has_more: hasMore
   });
+});
+
+app.post('/topics/bookmark', (req, res) => {
+  const { topic_id, bookmarked, note } = req.body || {};
+  if (!topic_id) return sendJson(res, { error: 'topic_id required' }, 400);
+  const result = tracker.setTopicBookmark(topic_id, bookmarked !== undefined ? bookmarked : true, { note });
+  if (!result.ok) return sendJson(res, result, apiErrorStatus(result));
+  sendJson(res, result);
 });
 
 app.post('/topics/create', async (req, res) => {
@@ -1054,10 +1091,18 @@ app.get('/comments', (req, res) => {
 
   if (!topic_id) return sendJson(res, { error: 'topic_id required' }, 400);
 
-  const comments = tracker.getComments(topic_id);
+  let comments = tracker.getComments(topic_id);
+  let fromSnapshot = false;
+  if (comments.length === 0) {
+    const snap = tracker.getTopicBookmarkSnapshot(topic_id);
+    if (snap && Array.isArray(snap.comments_snapshot) && snap.comments_snapshot.length > 0) {
+      comments = snap.comments_snapshot;
+      fromSnapshot = true;
+    }
+  }
   applyAvatarUrls(comments, ['author_id'], tracker.getCurrentAvatarMap());
 
-  sendJson(res, { comments, self_user_id: tracker.selfUserId || null });
+  sendJson(res, { comments, from_snapshot: fromSnapshot, self_user_id: tracker.selfUserId || null });
 });
 
 app.post('/comments/create', async (req, res) => {

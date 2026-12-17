@@ -91,6 +91,8 @@ export const topicsApi = {
   get: (params = {}) => api.get('/topics', params),
   create: (title, languageCode = 'en') => api.post('/topics/create', { title, language_code: languageCode }),
   remove: (topicId) => api.post('/topics/delete', { topic_id: topicId }),
+  setBookmark: (topicId, bookmarked = true, note = '') =>
+    api.post('/topics/bookmark', { topic_id: topicId, bookmarked: Boolean(bookmarked), note }),
   getComments: (topicId) => api.get('/comments', { topic_id: topicId }),
   loadComments: (topicId, lastId = null, limit = 50, wait = false) =>
     api.post('/load_comments', { topic_id: topicId, last_id: lastId, limit, ...(wait ? { wait: true } : {}) }),

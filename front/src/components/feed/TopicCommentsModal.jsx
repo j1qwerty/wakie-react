@@ -42,6 +42,7 @@ export function TopicCommentsModal({
   const [posting, setPosting] = useState(false);
   const [replyingTo, setReplyingTo] = useState(null);
   const [actionMsg, setActionMsg] = useState(null); // { type: 'ok'|'err', text }
+  const [fromSnapshot, setFromSnapshot] = useState(false);
   const [reactingCommentId, setReactingCommentId] = useState(null);
   const [reactorsModal, setReactorsModal] = useState(null); // { title, users }
   const [moderationReasons, setModerationReasons] = useState([]);
@@ -61,6 +62,7 @@ export function TopicCommentsModal({
     try {
       const dbResp = await topicsApi.getComments(topic.topic_id);
       setCommentsList(dbResp.comments || []);
+      setFromSnapshot(Boolean(dbResp.from_snapshot));
 
       if (connected) {
         const liveResp = await topicsApi.loadComments(topic.topic_id, null, 50, true);
@@ -300,6 +302,12 @@ export function TopicCommentsModal({
             </div>
           </div>
         </div>
+
+        {fromSnapshot && (
+          <div className="mb-2 px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-800">
+            🔖 Viewing archived comment snapshot stored in this bookmark.
+          </div>
+        )}
 
         {actionMsg && (
           <div className={`mb-3 text-xs rounded-lg px-3 py-2 border flex items-center justify-between gap-2 ${
