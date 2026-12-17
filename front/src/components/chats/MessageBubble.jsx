@@ -4,6 +4,7 @@ import { resolveWakieImageUrl } from '../../services/api';
 
 export function MessageBubble({ message, isOwn, showAvatar = true, avatarUrl = '', otherName = 'User' }) {
   const [previewImage, setPreviewImage] = useState(null);
+  const [showEditHistory, setShowEditHistory] = useState(false);
 
   const formatTimestamp = (dateStr, createdTs) => {
     const raw = dateStr || (createdTs ? Number(createdTs) * 1000 : null);
@@ -26,6 +27,9 @@ export function MessageBubble({ message, isOwn, showAvatar = true, avatarUrl = '
 
   const rawText = typeof message.text === 'string' ? message.text : '';
   const displayText = attachments.length > 0 && rawText.trim() === '[Attachment]' ? '' : rawText;
+  const isDeleted = Boolean(message.deleted);
+  const isEdited = Boolean(message.edited);
+  const originalText = message.original_text && message.original_text !== rawText ? message.original_text : '';
 
   return (
     <>
@@ -41,7 +45,7 @@ export function MessageBubble({ message, isOwn, showAvatar = true, avatarUrl = '
               isOwn
                 ? 'bg-blue-500 text-white'
                 : 'bg-gray-100 text-gray-800'
-            }`}
+            } ${isDeleted ? 'ring-2 ring-red-400/80 opacity-90' : ''}`}
           >
             {attachments.length > 0 && (
               <div className={`grid gap-2 ${attachments.length === 1 ? 'grid-cols-1' : 'grid-cols-2'}`}>
@@ -81,10 +85,37 @@ export function MessageBubble({ message, isOwn, showAvatar = true, avatarUrl = '
             {displayText && (
               <p className="text-sm whitespace-pre-wrap break-words">{displayText}</p>
             )}
+
+            {showEditHistory && (originalText || (message.edit_history || []).length > 0) && (
+              <div className={`text-[11px] rounded p-1.5 border ${isOwn ? 'bg-blue-600/60 border-blue-300/50 text-blue-50' : 'bg-white border-gray-200 text-gray-600'}`}>
+                <div className="font-semibold mb-0.5">Original saved text:</div>
+                <div className="whitespace-pre-wrap break-words">{originalText || message.edit_history?.[0]?.text}</div>
+              </div>
+            )}
           </div>
-          <p className={`text-xs text-gray-500 mt-1 ${isOwn ? 'text-right' : ''}`}>
-            {formatTimestamp(message.created_at, message.created_ts)}
-          </p>
+          <div className={`flex items-center gap-1.5 flex-wrap mt-1 ${isOwn ? 'justify-end' : ''}`}>
+            <span className="text-xs text-gray-500">
+              {formatTimestamp(message.created_at, message.created_ts)}
+            </span>
+            {isDeleted && (
+              <span
+                className="px-1.5 py-0.5 rounded bg-red-100 text-red-700 border border-red-200 text-[10px] font-semibold"
+                title={message.deleted_at ? `Deleted (${new Date(message.deleted_at).toLocaleString()}) — kept in local DB` : 'Deleted on server — kept in local DB'}
+              >
+                deleted
+              </span>
+            )}
+            {isEdited && (
+              <button
+                type="button"
+                onClick={() => setShowEditHistory((prev) => !prev)}
+                className="px-1.5 py-0.5 rounded bg-red-50 text-red-700 border border-red-200 text-[10px] font-semibold hover:bg-red-100 cursor-pointer"
+                title="Click to toggle original saved message text"
+              >
+                edited{originalText ? (showEditHistory ? ' ▲' : ' ▼') : ''}
+              </button>
+            )}
+          </div>
         </div>
       </div>
 

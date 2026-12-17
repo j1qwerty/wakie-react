@@ -291,6 +291,12 @@ class WakieTracker {
         likesModule.handleTopicParticipantsUpdated(this, data);
       } else if (action === 'topic.comment.updated' || action === 'comment.updated' || action === 'comment.created' || action === 'topic.comment.created') {
         commentsModule.handleCommentsResponse(this, data);
+      } else if (action === 'topic.comment.removed' || action === 'comment.removed' || action === 'comment.deleted') {
+        commentsModule.handleCommentRemoved(this, data);
+      } else if (action === 'chat.message.created' || action === 'chat.message.updated' || action === 'chat.message.edited') {
+        chatModule.handleChatResponse(this, data);
+      } else if (action === 'chat.message.removed' || action === 'chat.message.deleted') {
+        chatModule.handleMessageRemoved(this, data);
       } else if (action === 'topic.updated') {
         this._handleTopicUpdated(data.content || data);
       }
@@ -329,6 +335,12 @@ class WakieTracker {
         likesModule.handleTopicParticipantsUpdated(this, item);
       } else if (itAction === 'topic.comment.updated' || itAction === 'comment.updated' || itAction === 'comment.created' || itAction === 'topic.comment.created') {
         commentsModule.handleCommentsResponse(this, item);
+      } else if (itAction === 'topic.comment.removed' || itAction === 'comment.removed' || itAction === 'comment.deleted') {
+        commentsModule.handleCommentRemoved(this, item);
+      } else if (itAction === 'chat.message.created' || itAction === 'chat.message.updated' || itAction === 'chat.message.edited') {
+        chatModule.handleChatResponse(this, item);
+      } else if (itAction === 'chat.message.removed' || itAction === 'chat.message.deleted') {
+        chatModule.handleMessageRemoved(this, item);
       } else if (itAction === 'topic.updated') {
         this._handleTopicUpdated(item.content || item);
       } else if (itAction === 'visitor.counter.updated') {

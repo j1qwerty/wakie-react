@@ -104,10 +104,10 @@ function upsertCommentItem(tracker, accountToken, item, fallbackTopicId = null) 
     const topicId = comment.topic_id || fallbackTopicId;
     if (!comment.id || !topicId) return null;
 
-    if (!comment.author && (comment.likes || comment.complaint || comment.text !== undefined || comment.is_available !== undefined)) {
+    if (!comment.author && (comment.likes || comment.complaint || comment.text !== undefined || comment.is_available !== undefined || comment.deleted !== undefined || comment.is_deleted !== undefined)) {
         // Partial push update (e.g. topic.comment.updated)
         tracker.db.updateCommentFromPush(accountToken, comment.id, comment);
-        return null;
+        return { id: comment.id, topicId, createdAt: comment.created || null };
     }
 
     if (!comment.author) return null;
@@ -164,6 +164,8 @@ function upsertCommentItem(tracker, accountToken, item, fallbackTopicId = null) 
             is_hidden_by_owner: Boolean(complaint?.is_hidden_by_owner || comment.is_hidden_by_owner),
             is_deleted_by_moder: Boolean(complaint?.is_deleted_by_moder || comment.is_deleted_by_moder),
             is_available: comment.is_available !== false,
+            deleted: Boolean(comment.deleted || comment.is_deleted || comment.is_available === false),
+            deleted_at: comment.deleted_at || null,
         }
     );
 
@@ -190,7 +192,7 @@ function upsertCommentItem(tracker, accountToken, item, fallbackTopicId = null) 
         });
     }
 
-    return comment.id;
+    return { id: comment.id, topicId, createdAt };
 }
 
 function handleCommentsResponse(tracker, data, fallbackTopicId = null) {
@@ -200,13 +202,40 @@ function handleCommentsResponse(tracker, data, fallbackTopicId = null) {
     const rawItems = extractCommentItems(data.content);
     console.log('[Comments] Handling', rawItems.length, 'comments');
 
+    const windowsByTopic = new Map();
     for (const item of rawItems) {
-        upsertCommentItem(tracker, accountToken, item, fallbackTopicId);
+        const res = upsertCommentItem(tracker, accountToken, item, fallbackTopicId);
+        if (res && res.topicId && res.id) {
+            if (!windowsByTopic.has(res.topicId)) {
+                windowsByTopic.set(res.topicId, { ids: [], minCreated: res.createdAt, maxCreated: res.createdAt });
+            }
+            const win = windowsByTopic.get(res.topicId);
+            win.ids.push(res.id);
+            if (res.createdAt && (!win.minCreated || res.createdAt < win.minCreated)) win.minCreated = res.createdAt;
+            if (res.createdAt && (!win.maxCreated || res.createdAt > win.maxCreated)) win.maxCreated = res.createdAt;
+        }
+    }
+
+    if (tracker.db && typeof tracker.db.markMissingCommentsDeleted === 'function' && (fallbackTopicId || (data.request_id || '').includes('get_list'))) {
+        for (const [tid, win] of windowsByTopic.entries()) {
+            if (win.ids.length >= 2 && win.minCreated && win.maxCreated) {
+                tracker.db.markMissingCommentsDeleted(accountToken, tid, win.ids, win.minCreated, win.maxCreated);
+            }
+        }
     }
 
     const total = typeof data.content?.total === 'number' ? data.content.total : null;
     const next = data.content?.next ?? null;
     return { count: rawItems.length, total, next };
+}
+
+function handleCommentRemoved(tracker, raw) {
+    const accountToken = tracker.getActiveAccount && tracker.getActiveAccount();
+    if (!accountToken || !raw || typeof raw !== 'object') return false;
+    const payload = raw.content && typeof raw.content === 'object' ? raw.content : raw;
+    const commentId = payload.comment_id || payload.id;
+    if (!commentId) return false;
+    return tracker.db.markCommentDeleted(accountToken, String(commentId), payload.deleted_at || null);
 }
 
 function handleRepliesResponse(tracker, data) {
@@ -262,6 +291,7 @@ module.exports = {
     fetchComments,
     fetchReplies,
     handleCommentsResponse,
+    handleCommentRemoved,
     handleRepliesResponse,
     extractCommentItems,
     upsertCommentItem

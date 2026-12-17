@@ -50,6 +50,7 @@ function fetchMessages(tracker, ws, chatId, lastId = null, limit = 50) {
 
 function handleChatResponse(tracker, data) {
   const rawItems = extractItems(data.content);
+  const messageWindowsByChat = new Map();
 
   for (const item of rawItems) {
     if (!item || typeof item !== 'object') continue;
@@ -76,7 +77,25 @@ function handleChatResponse(tracker, data) {
     if (isChat) {
       handleChat(tracker, chatData);
     } else if (isMessage) {
-      handleMessage(tracker, chatData);
+      const saved = handleMessage(tracker, chatData);
+      if (saved && saved.chatId && Number.isFinite(saved.createdTs)) {
+        if (!messageWindowsByChat.has(saved.chatId)) {
+          messageWindowsByChat.set(saved.chatId, { ids: [], minTs: saved.createdTs, maxTs: saved.createdTs });
+        }
+        const win = messageWindowsByChat.get(saved.chatId);
+        win.ids.push(saved.messageId);
+        if (saved.createdTs < win.minTs) win.minTs = saved.createdTs;
+        if (saved.createdTs > win.maxTs) win.maxTs = saved.createdTs;
+      }
+    }
+  }
+
+  const accountToken = tracker.getActiveAccount && tracker.getActiveAccount();
+  if (accountToken && tracker.db && typeof tracker.db.markMissingMessagesDeleted === 'function') {
+    for (const [chatId, win] of messageWindowsByChat.entries()) {
+      if (win.ids.length >= 2) {
+        tracker.db.markMissingMessagesDeleted(accountToken, chatId, win.ids, win.minTs, win.maxTs);
+      }
     }
   }
 }
@@ -178,6 +197,7 @@ function handleMessage(tracker, msg) {
     }
   }
 
+  const isDeleted = Boolean(msg.is_deleted || msg.deleted || msg.is_available === false || msg.removed || msg.deleted_at);
   tracker.db.upsertMessage(
     accountToken,
     messageId,
@@ -186,8 +206,19 @@ function handleMessage(tracker, msg) {
     text,
     created,
     createdTs,
-    attachments
+    attachments,
+    { is_deleted: isDeleted, deleted_at: msg.deleted_at || null }
   );
+  return { messageId, chatId, createdTs };
+}
+
+function handleMessageRemoved(tracker, raw) {
+  const accountToken = tracker.getActiveAccount && tracker.getActiveAccount();
+  if (!accountToken || !raw || typeof raw !== 'object') return false;
+  const payload = raw.content && typeof raw.content === 'object' ? raw.content : raw;
+  const messageId = payload.message_id || payload.id;
+  if (!messageId) return false;
+  return tracker.db.markMessageDeleted(accountToken, String(messageId), payload.deleted_at || null);
 }
 
 function unwrapRecipientUser(recipient) {
@@ -319,5 +350,7 @@ module.exports = {
   fetchChats,
   fetchMessages,
   handleChatResponse,
+  handleMessage,
+  handleMessageRemoved,
   extractPageMeta
 };

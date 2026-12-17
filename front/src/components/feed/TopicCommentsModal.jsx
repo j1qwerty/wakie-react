@@ -49,6 +49,7 @@ export function TopicCommentsModal({
   const [reportReason, setReportReason] = useState('spam');
   const [reportNote, setReportNote] = useState('');
   const [modBusyId, setModBusyId] = useState(null);
+  const [expandedEditIds, setExpandedEditIds] = useState({});
   const [highlightedCommentId, setHighlightedCommentId] = useState(null);
 
   const composerRef = useRef(null);
@@ -371,9 +372,9 @@ export function TopicCommentsModal({
                   <Link to={comment.author_id ? `/users/${comment.author_id}` : '#'} className="shrink-0 mt-1">
                     <Avatar src={comment.avatar_url} name={comment.author_name} size="sm" />
                   </Link>
-                  <div className={`rounded-lg p-3 flex-1 border ${isHidden ? 'bg-amber-50/60 border-amber-200' : 'bg-gray-50 border-gray-100'}`}>
+                  <div className={`rounded-lg p-3 flex-1 border ${comment.deleted ? 'bg-red-50/40 border-red-200' : (isHidden ? 'bg-amber-50/60 border-amber-200' : 'bg-gray-50 border-gray-100')}`}>
                     <div className="flex justify-between items-center gap-2 mb-1 flex-wrap">
-                      <div className="flex items-center gap-1.5 min-w-0">
+                      <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
                         {comment.author_id ? (
                           <Link
                             to={`/users/${comment.author_id}`}
@@ -387,6 +388,24 @@ export function TopicCommentsModal({
                         {isSelfComment && <Badge variant="primary" size="sm">You</Badge>}
                         {comment.is_hidden_by_owner && <Badge variant="warning" size="sm">Hidden by owner</Badge>}
                         {comment.is_deleted_by_moder && <Badge variant="danger" size="sm">Removed by mod</Badge>}
+                        {comment.deleted && !comment.is_deleted_by_moder && (
+                          <span
+                            className="px-1.5 py-0.5 rounded bg-red-100 text-red-700 border border-red-200 text-[10px] font-semibold"
+                            title={comment.deleted_at ? `Deleted (${new Date(comment.deleted_at).toLocaleString()}) — kept in local DB` : 'Deleted on Wakie — kept in local DB'}
+                          >
+                            deleted
+                          </span>
+                        )}
+                        {comment.edited && (
+                          <button
+                            type="button"
+                            onClick={() => setExpandedEditIds((prev) => ({ ...prev, [comment.comment_id]: !prev[comment.comment_id] }))}
+                            className="px-1.5 py-0.5 rounded bg-red-50 text-red-700 border border-red-200 text-[10px] font-semibold hover:bg-red-100 cursor-pointer"
+                            title="Click to inspect original saved comment text"
+                          >
+                            edited{comment.original_text ? (expandedEditIds[comment.comment_id] ? ' ▲' : ' ▼') : ''}
+                          </button>
+                        )}
                       </div>
                       <span className="text-xs text-gray-400">{formatDate(comment.created_at)}</span>
                     </div>
@@ -407,7 +426,14 @@ export function TopicCommentsModal({
                       </button>
                     )}
 
-                    <p className="text-sm text-gray-800 whitespace-pre-wrap break-words">{comment.text}</p>
+                    <p className="text-sm text-gray-800 whitespace-pre-wrap break-words">{comment.text || comment.original_text}</p>
+
+                    {expandedEditIds[comment.comment_id] && (comment.original_text || (comment.edit_history || []).length > 0) && (
+                      <div className="mt-2 p-2 rounded bg-white border border-red-200 text-xs text-gray-600 space-y-1">
+                        <div className="font-semibold text-red-700">Original saved comment:</div>
+                        <div className="whitespace-pre-wrap break-words">{comment.original_text || comment.edit_history?.[0]?.text}</div>
+                      </div>
+                    )}
 
                     <div className="mt-2.5 pt-2 border-t border-gray-200/70 space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">

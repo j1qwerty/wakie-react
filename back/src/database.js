@@ -500,7 +500,13 @@ class WakieDB {
     ]);
 
     ensureColumns('messages', [
-      ['attachments', 'TEXT']
+      ['attachments', 'TEXT'],
+      ['deleted', 'INTEGER DEFAULT 0'],
+      ['deleted_at', 'TEXT'],
+      ['edited', 'INTEGER DEFAULT 0'],
+      ['edited_at', 'TEXT'],
+      ['original_text', 'TEXT'],
+      ['edit_history', 'TEXT']
     ]);
 
     ensureColumns('visitors', [
@@ -519,7 +525,13 @@ class WakieDB {
       ['is_hidden', 'INTEGER DEFAULT 0'],
       ['is_hidden_by_owner', 'INTEGER DEFAULT 0'],
       ['is_deleted_by_moder', 'INTEGER DEFAULT 0'],
-      ['is_available', 'INTEGER DEFAULT 1']
+      ['is_available', 'INTEGER DEFAULT 1'],
+      ['deleted', 'INTEGER DEFAULT 0'],
+      ['deleted_at', 'TEXT'],
+      ['edited', 'INTEGER DEFAULT 0'],
+      ['edited_at', 'TEXT'],
+      ['original_text', 'TEXT'],
+      ['edit_history', 'TEXT']
     ]);
 
     ensureColumns('topic_likes', [
@@ -2494,33 +2506,140 @@ class WakieDB {
     return result ? result.count : 0;
   }
 
-  upsertMessage(accountToken, messageId, chatId, senderId, text, createdAt, createdTs, attachments = []) {
+  _computeTextRetention({ existing = null, nextText = '', isDeleted = false, deletedAt = null, now = new Date().toISOString() }) {
+    const incoming = typeof nextText === 'string' ? nextText : '';
+    const prevText = typeof existing?.text === 'string' ? existing.text : '';
+    let editHistory = [];
+    if (existing?.edit_history) {
+      if (Array.isArray(existing.edit_history)) {
+        editHistory = [...existing.edit_history];
+      } else if (typeof existing.edit_history === 'string') {
+        try {
+          const parsed = JSON.parse(existing.edit_history);
+          if (Array.isArray(parsed)) editHistory = parsed;
+        } catch {}
+      }
+    }
+
+    if (isDeleted) {
+      return {
+        text: prevText || incoming,
+        deleted: 1,
+        deleted_at: existing?.deleted_at || deletedAt || now,
+        edited: existing?.edited ? 1 : 0,
+        edited_at: existing?.edited_at || null,
+        original_text: existing?.original_text || prevText || incoming || null,
+        edit_history: editHistory.length > 0 ? JSON.stringify(editHistory) : (existing?.edit_history || null),
+      };
+    }
+
+    const existingTrimmed = prevText.trim();
+    const incomingTrimmed = incoming.trim();
+    const didEdit = Boolean(existing && existingTrimmed && incomingTrimmed && prevText !== incoming);
+    if (didEdit) {
+      const lastEntry = editHistory[editHistory.length - 1];
+      if (!lastEntry || lastEntry.text !== prevText) {
+        editHistory.push({ text: prevText, changed_at: now });
+      }
+    }
+
+    return {
+      text: incoming || prevText,
+      deleted: existing?.deleted ? 1 : 0,
+      deleted_at: existing?.deleted_at || null,
+      edited: didEdit ? 1 : (existing?.edited ? 1 : 0),
+      edited_at: didEdit ? now : (existing?.edited_at || null),
+      original_text: didEdit ? (existing.original_text || prevText) : (existing?.original_text || null),
+      edit_history: editHistory.length > 0 ? JSON.stringify(editHistory) : (existing?.edit_history || null),
+    };
+  }
+
+  upsertMessage(accountToken, messageId, chatId, senderId, text, createdAt, createdTs, attachments = [], extra = {}) {
     if (!accountToken || !messageId) return;
     const now = new Date().toISOString();
     const day = now.slice(0, 10);
     const attachmentsJson = JSON.stringify(Array.isArray(attachments) ? attachments : []);
+    const existing = this._queryOne(
+      'SELECT * FROM messages WHERE message_id = ? AND account_token = ?',
+      [messageId, accountToken]
+    );
+    const isDeleted = Boolean(extra?.deleted || extra?.is_deleted || extra?.is_available === false || extra?.deleted_at);
+    const ret = this._computeTextRetention({
+      existing,
+      nextText: text,
+      isDeleted,
+      deletedAt: extra?.deleted_at || null,
+      now,
+    });
 
     this._run(`
-      INSERT INTO messages(message_id, account_token, chat_id, sender_id, text, attachments, created_at, created_ts, fetched_date)
-      VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO messages(
+        message_id, account_token, chat_id, sender_id, text, attachments, created_at, created_ts, fetched_date,
+        deleted, deleted_at, edited, edited_at, original_text, edit_history
+      )
+      VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(message_id, account_token) DO UPDATE SET
         text = excluded.text,
         attachments = CASE
           WHEN excluded.attachments IS NOT NULL AND excluded.attachments != '[]' THEN excluded.attachments
           ELSE messages.attachments
-        END
-    `, [messageId, accountToken, chatId, senderId, text, attachmentsJson, createdAt, createdTs, day]);
+        END,
+        deleted = excluded.deleted,
+        deleted_at = COALESCE(messages.deleted_at, excluded.deleted_at),
+        edited = MAX(COALESCE(messages.edited, 0), excluded.edited),
+        edited_at = COALESCE(excluded.edited_at, messages.edited_at),
+        original_text = COALESCE(messages.original_text, excluded.original_text),
+        edit_history = COALESCE(excluded.edit_history, messages.edit_history)
+    `, [
+      messageId, accountToken, chatId, senderId, ret.text, attachmentsJson, createdAt, createdTs, day,
+      ret.deleted, ret.deleted_at, ret.edited, ret.edited_at, ret.original_text, ret.edit_history,
+    ]);
 
     if (senderId && this.isWatchingUser(accountToken, senderId)) {
       this.upsertWatchActivities(accountToken, senderId, [{
         activity_type: 'message',
         object_id: messageId,
-        title: 'Sent a chat message',
-        text: text || (Array.isArray(attachments) && attachments.length ? '[Attachment]' : ''),
+        title: isDeleted ? 'Deleted a chat message' : (ret.edited && !existing?.edited ? 'Edited a chat message' : 'Sent a chat message'),
+        text: ret.text || (Array.isArray(attachments) && attachments.length ? '[Attachment]' : ''),
         activity_at: createdAt || now,
-        metadata: { chat_id: chatId },
+        metadata: { chat_id: chatId, deleted: Boolean(ret.deleted), edited: Boolean(ret.edited) },
       }]);
     }
+  }
+
+  markMessageDeleted(accountToken, messageId, deletedAt = null) {
+    if (!accountToken || !messageId) return false;
+    const now = deletedAt || new Date().toISOString();
+    const existing = this._queryOne(
+      'SELECT message_id, text, original_text, deleted FROM messages WHERE message_id = ? AND account_token = ?',
+      [messageId, accountToken]
+    );
+    if (!existing) return false;
+    this._run(`
+      UPDATE messages
+      SET deleted = 1,
+          deleted_at = COALESCE(deleted_at, ?),
+          original_text = COALESCE(original_text, text)
+      WHERE message_id = ? AND account_token = ?
+    `, [now, messageId, accountToken]);
+    return true;
+  }
+
+  markMissingMessagesDeleted(accountToken, chatId, returnedIds = [], minTs = null, maxTs = null) {
+    if (!accountToken || !chatId || !Number.isFinite(minTs) || !Number.isFinite(maxTs) || minTs >= maxTs) return 0;
+    const idSet = new Set((returnedIds || []).map(String));
+    const existingRows = this._queryAll(
+      'SELECT message_id, deleted FROM messages WHERE account_token = ? AND chat_id = ? AND created_ts > ? AND created_ts < ?',
+      [accountToken, chatId, minTs, maxTs]
+    );
+    const now = new Date().toISOString();
+    let marked = 0;
+    for (const r of existingRows) {
+      if (!r.deleted && !idSet.has(String(r.message_id))) {
+        if (this.markMessageDeleted(accountToken, r.message_id, now)) marked++;
+      }
+    }
+    return marked;
   }
 
   _parseMessageRow(row) {
@@ -2536,7 +2655,23 @@ class WakieDB {
         attachments = [];
       }
     }
-    return { ...row, attachments };
+    let editHistory = [];
+    if (typeof row.edit_history === 'string' && row.edit_history.trim()) {
+      try {
+        const parsed = JSON.parse(row.edit_history);
+        if (Array.isArray(parsed)) editHistory = parsed;
+      } catch {}
+    }
+    return {
+      ...row,
+      attachments,
+      deleted: Boolean(row.deleted),
+      deleted_at: row.deleted_at || null,
+      edited: Boolean(row.edited),
+      edited_at: row.edited_at || null,
+      original_text: row.original_text || null,
+      edit_history: editHistory,
+    };
   }
 
   getMessages(accountToken, chatId, limit = 50, offset = 0, search = null, imagesOnly = false) {
@@ -4240,6 +4375,12 @@ class WakieDB {
   upsertComment(accountToken, commentId, topicId, authorId, authorName, avatarUrl, text, likes, reactionsData, createdAt, extra = {}) {
     if (!accountToken || !commentId || !topicId) return;
 
+    const now = new Date().toISOString();
+    const existing = this._queryOne(
+      'SELECT * FROM comments WHERE comment_id = ? AND account_token = ?',
+      [commentId, accountToken]
+    );
+
     // SQLite doesn't natively support JSON objects, so reactions/quote/complaint are stringified
     const reactionsStr = reactionsData ? JSON.stringify(reactionsData) : '{}';
     const quoteObj = extra.quote && typeof extra.quote === 'object' ? extra.quote : null;
@@ -4252,12 +4393,22 @@ class WakieDB {
     const isHiddenByOwner = extra.is_hidden_by_owner ? 1 : (complaintObj?.is_hidden_by_owner ? 1 : 0);
     const isDeletedByModer = extra.is_deleted_by_moder ? 1 : (complaintObj?.is_deleted_by_moder ? 1 : 0);
     const isAvailable = extra.is_available === false ? 0 : 1;
+    const isDeleted = Boolean(extra.deleted || extra.is_deleted || isDeletedByModer || isAvailable === 0);
+
+    const ret = this._computeTextRetention({
+      existing,
+      nextText: text,
+      isDeleted,
+      deletedAt: extra.deleted_at || null,
+      now,
+    });
 
     this._run(`
       INSERT INTO comments (
         comment_id, account_token, topic_id, author_id, author_name, avatar_url, text, likes, reactions, created_at,
-        quote, quote_id, my_reaction, complaint, is_hidden, is_hidden_by_owner, is_deleted_by_moder, is_available
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        quote, quote_id, my_reaction, complaint, is_hidden, is_hidden_by_owner, is_deleted_by_moder, is_available,
+        deleted, deleted_at, edited, edited_at, original_text, edit_history
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(comment_id, account_token) DO UPDATE SET
         author_name = excluded.author_name,
         avatar_url = excluded.avatar_url,
@@ -4271,10 +4422,17 @@ class WakieDB {
         is_hidden = excluded.is_hidden,
         is_hidden_by_owner = excluded.is_hidden_by_owner,
         is_deleted_by_moder = excluded.is_deleted_by_moder,
-        is_available = excluded.is_available
+        is_available = excluded.is_available,
+        deleted = MAX(COALESCE(comments.deleted, 0), excluded.deleted),
+        deleted_at = COALESCE(comments.deleted_at, excluded.deleted_at),
+        edited = MAX(COALESCE(comments.edited, 0), excluded.edited),
+        edited_at = COALESCE(excluded.edited_at, comments.edited_at),
+        original_text = COALESCE(comments.original_text, excluded.original_text),
+        edit_history = COALESCE(excluded.edit_history, comments.edit_history)
     `, [
-      commentId, accountToken, topicId, authorId, authorName, avatarUrl, text, likes, reactionsStr, createdAt,
-      quoteStr, quoteId, myReaction, complaintStr, isHidden, isHiddenByOwner, isDeletedByModer, isAvailable
+      commentId, accountToken, topicId, authorId, authorName, avatarUrl, ret.text, likes, reactionsStr, createdAt,
+      quoteStr, quoteId, myReaction, complaintStr, isHidden, isHiddenByOwner, isDeletedByModer, isAvailable,
+      ret.deleted, ret.deleted_at, ret.edited, ret.edited_at, ret.original_text, ret.edit_history,
     ]);
   }
 
@@ -4286,6 +4444,7 @@ class WakieDB {
     );
     if (!existing) return false;
 
+    const now = new Date().toISOString();
     const likesObj = updates.likes && typeof updates.likes === 'object' ? updates.likes : null;
     const nextLikes = likesObj ? (Number(likesObj.count) || 0) : existing.likes;
     let nextReactions = existing.reactions;
@@ -4311,20 +4470,66 @@ class WakieDB {
     const nextDeletedByModer = updates.complaint?.is_deleted_by_moder !== undefined
       ? (updates.complaint.is_deleted_by_moder ? 1 : 0)
       : (updates.is_deleted_by_moder !== undefined ? (updates.is_deleted_by_moder ? 1 : 0) : existing.is_deleted_by_moder);
-    const nextText = updates.text !== undefined ? updates.text : existing.text;
     const nextAvailable = updates.is_available !== undefined ? (updates.is_available ? 1 : 0) : existing.is_available;
+    const isDeleted = Boolean(updates.deleted || updates.is_deleted || nextDeletedByModer || nextAvailable === 0);
+
+    const ret = this._computeTextRetention({
+      existing,
+      nextText: updates.text !== undefined ? updates.text : existing.text,
+      isDeleted,
+      deletedAt: updates.deleted_at || null,
+      now,
+    });
 
     this._run(`
       UPDATE comments
       SET text = ?, likes = ?, reactions = ?, my_reaction = ?, complaint = ?,
-          is_hidden = ?, is_hidden_by_owner = ?, is_deleted_by_moder = ?, is_available = ?
+          is_hidden = ?, is_hidden_by_owner = ?, is_deleted_by_moder = ?, is_available = ?,
+          deleted = ?, deleted_at = ?, edited = ?, edited_at = ?, original_text = ?, edit_history = ?
       WHERE account_token = ? AND comment_id = ?
     `, [
-      nextText, nextLikes, nextReactions, nextMyReaction, nextComplaint,
+      ret.text, nextLikes, nextReactions, nextMyReaction, nextComplaint,
       nextHidden, nextHiddenByOwner, nextDeletedByModer, nextAvailable,
+      ret.deleted, ret.deleted_at, ret.edited, ret.edited_at, ret.original_text, ret.edit_history,
       accountToken, commentId
     ]);
     return true;
+  }
+
+  markCommentDeleted(accountToken, commentId, deletedAt = null) {
+    if (!accountToken || !commentId) return false;
+    const now = deletedAt || new Date().toISOString();
+    const existing = this._queryOne(
+      'SELECT comment_id FROM comments WHERE comment_id = ? AND account_token = ?',
+      [commentId, accountToken]
+    );
+    if (!existing) return false;
+    this._run(`
+      UPDATE comments
+      SET deleted = 1,
+          deleted_at = COALESCE(deleted_at, ?),
+          original_text = COALESCE(original_text, text),
+          is_available = 0
+      WHERE comment_id = ? AND account_token = ?
+    `, [now, commentId, accountToken]);
+    return true;
+  }
+
+  markMissingCommentsDeleted(accountToken, topicId, returnedIds = [], minCreatedAt = null, maxCreatedAt = null) {
+    if (!accountToken || !topicId || !minCreatedAt || !maxCreatedAt || minCreatedAt >= maxCreatedAt) return 0;
+    const idSet = new Set((returnedIds || []).map(String));
+    const existingRows = this._queryAll(
+      'SELECT comment_id, deleted FROM comments WHERE account_token = ? AND topic_id = ? AND created_at > ? AND created_at < ?',
+      [accountToken, topicId, minCreatedAt, maxCreatedAt]
+    );
+    const now = new Date().toISOString();
+    let marked = 0;
+    for (const r of existingRows) {
+      if (!r.deleted && !idSet.has(String(r.comment_id))) {
+        if (this.markCommentDeleted(accountToken, r.comment_id, now)) marked++;
+      }
+    }
+    return marked;
   }
 
   getComments(accountToken, topicId) {
@@ -4353,10 +4558,23 @@ class WakieDB {
       } else {
         row.complaint = row.complaint || null;
       }
+      let editHistory = [];
+      if (typeof row.edit_history === 'string' && row.edit_history.trim()) {
+        try {
+          const parsed = JSON.parse(row.edit_history);
+          if (Array.isArray(parsed)) editHistory = parsed;
+        } catch {}
+      }
       row.is_hidden = Boolean(row.is_hidden);
       row.is_hidden_by_owner = Boolean(row.is_hidden_by_owner);
       row.is_deleted_by_moder = Boolean(row.is_deleted_by_moder);
       row.is_available = row.is_available === 0 ? false : true;
+      row.deleted = Boolean(row.deleted || row.is_deleted_by_moder || !row.is_available);
+      row.deleted_at = row.deleted_at || null;
+      row.edited = Boolean(row.edited);
+      row.edited_at = row.edited_at || null;
+      row.original_text = row.original_text || null;
+      row.edit_history = editHistory;
       row.my_reaction = row.my_reaction || null;
       return row;
     });
