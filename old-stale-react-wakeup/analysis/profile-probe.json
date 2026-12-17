@@ -1,0 +1,3212 @@
+{
+  "target": "6b185af52d705a7ce6ec0f22",
+  "startedAt": "2026-12-16T23:14:40.852Z",
+  "login": {
+    "ok": true,
+    "user_id": "608727316d0ef37b19794c8d",
+    "error": null
+  },
+  "results": [
+    {
+      "action": "user.get_profile",
+      "content": {
+        "user_id": "6b185af52d705a7ce6ec0f22"
+      },
+      "type": "response",
+      "ok": false,
+      "request_id": "probe.user.get_profile.1797462883030.3gdlw",
+      "error": "id_missing",
+      "contentKeys": [
+        "message",
+        "error"
+      ],
+      "raw": {
+        "content": {
+          "message": "Field \"id\" is required.",
+          "error": "id_missing"
+        },
+        "ok": false,
+        "type": "response",
+        "request_id": "probe.user.get_profile.1797462883030.3gdlw"
+      }
+    },
+    {
+      "action": "user.get_profile",
+      "content": {
+        "id": "6b185af52d705a7ce6ec0f22"
+      },
+      "type": "response",
+      "ok": true,
+      "request_id": "probe.user.get_profile.1797462883591.afd2t",
+      "error": null,
+      "contentKeys": [
+        "rating",
+        "average_avatar_color",
+        "is_fave_confirmation_needed",
+        "show",
+        "voice_prompt",
+        "is_boost_mode",
+        "shape",
+        "expertise",
+        "timezone",
+        "background_color",
+        "id",
+        "background_image",
+        "stats",
+        "custom_info",
+        "is_bot",
+        "user_languages",
+        "name_hidden",
+        "badge",
+        "status",
+        "is_anon",
+        "in_faves",
+        "company_role",
+        "is_muted",
+        "birthday",
+        "chat_id",
+        "complaints",
+        "avatar_sizes",
+        "is_banned",
+        "is_blocked",
+        "is_private",
+        "minigame",
+        "distance",
+        "about",
+        "is_deleted",
+        "name",
+        "roles",
+        "country",
+        "age",
+        "moderations",
+        "is_chat_allowed",
+        "avatar",
+        "gender",
+        "conf_relation_status",
+        "last_seen"
+      ],
+      "raw": {
+        "content": {
+          "rating": {
+            "count": 0,
+            "value": 0,
+            "talks_to_rating": 10
+          },
+          "average_avatar_color": 10394002,
+          "is_fave_confirmation_needed": false,
+          "show": [],
+          "voice_prompt": null,
+          "is_boost_mode": false,
+          "shape": null,
+          "expertise": "",
+          "timezone": "+05:30",
+          "background_color": 0,
+          "id": "6b185af52d705a7ce6ec0f22",
+          "background_image": null,
+          "stats": {
+            "topics_answered": 0,
+            "topics": 169,
+            "topics_requested": 169,
+            "faves": 11,
+            "clubs": 0,
+            "profile_clubs": 0,
+            "talks": 0,
+            "faved": 8
+          },
+          "custom_info": [],
+          "is_bot": false,
+          "user_languages": [
+            {
+              "is_enabled": true,
+              "code": "en",
+              "title": "English",
+              "level": "native",
+              "title_en": "English",
+              "title_orig": "English"
+            }
+          ],
+          "name_hidden": false,
+          "badge": null,
+          "status": "offline",
+          "is_anon": false,
+          "in_faves": "yes",
+          "company_role": "",
+          "is_muted": false,
+          "birthday": "1997-11-23",
+          "chat_id": null,
+          "complaints": [],
+          "avatar_sizes": [
+            "80",
+            "304",
+            "660"
+          ],
+          "is_banned": false,
+          "is_blocked": false,
+          "is_private": false,
+          "minigame": {
+            "rating": 0,
+            "min_good_rating": 70,
+            "played": 0
+          },
+          "distance": {
+            "distance": 0,
+            "reason": "self_denied"
+          },
+          "about": "floating charge of energy\n\nnew rules ‘27\nno dms ❌\nno calls ❌\nno disrespect ❌",
+          "is_deleted": false,
+          "name": "nunoff",
+          "roles": [
+            "moder_copy_profile"
+          ],
+          "country": null,
+          "age": null,
+          "moderations": {},
+          "is_chat_allowed": false,
+          "avatar": "https://avatars.wak.ie/Z9SELhp1FxePCiAMkTPVJuP5cze2FKWv/{size}.jpg",
+          "gender": "female",
+          "conf_relation_status": "want_to_talk",
+          "last_seen": null
+        },
+        "ok": true,
+        "type": "response",
+        "request_id": "probe.user.get_profile.1797462883591.afd2t"
+      }
+    },
+    {
+      "action": "user.get_user_profile",
+      "content": {
+        "user_id": "6b185af52d705a7ce6ec0f22"
+      },
+      "type": "response",
+      "ok": false,
+      "request_id": "probe.user.get_user_profile.1797462884156.6p8sx",
+      "error": "action_404",
+      "contentKeys": [
+        "message",
+        "error"
+      ],
+      "raw": {
+        "content": {
+          "message": "Action not found.",
+          "error": "action_404"
+        },
+        "ok": false,
+        "type": "response",
+        "request_id": "probe.user.get_user_profile.1797462884156.6p8sx"
+      }
+    },
+    {
+      "action": "user.get_user_profile",
+      "content": {
+        "id": "6b185af52d705a7ce6ec0f22"
+      },
+      "type": "response",
+      "ok": false,
+      "request_id": "probe.user.get_user_profile.1797462884641.d2geq",
+      "error": "action_404",
+      "contentKeys": [
+        "message",
+        "error"
+      ],
+      "raw": {
+        "content": {
+          "message": "Action not found.",
+          "error": "action_404"
+        },
+        "ok": false,
+        "type": "response",
+        "request_id": "probe.user.get_user_profile.1797462884641.d2geq"
+      }
+    },
+    {
+      "action": "user.get_public_profile",
+      "content": {
+        "user_id": "6b185af52d705a7ce6ec0f22"
+      },
+      "type": "response",
+      "ok": false,
+      "request_id": "probe.user.get_public_profile.1797462885242.c0xo2",
+      "error": "action_404",
+      "contentKeys": [
+        "message",
+        "error"
+      ],
+      "raw": {
+        "content": {
+          "message": "Action not found.",
+          "error": "action_404"
+        },
+        "ok": false,
+        "type": "response",
+        "request_id": "probe.user.get_public_profile.1797462885242.c0xo2"
+      }
+    },
+    {
+      "action": "user.get_profile_info",
+      "content": {
+        "user_id": "6b185af52d705a7ce6ec0f22"
+      },
+      "type": "response",
+      "ok": false,
+      "request_id": "probe.user.get_profile_info.1797462885852.s7cyj",
+      "error": "action_404",
+      "contentKeys": [
+        "message",
+        "error"
+      ],
+      "raw": {
+        "content": {
+          "message": "Action not found.",
+          "error": "action_404"
+        },
+        "ok": false,
+        "type": "response",
+        "request_id": "probe.user.get_profile_info.1797462885852.s7cyj"
+      }
+    },
+    {
+      "action": "user.get_info",
+      "content": {
+        "user_id": "6b185af52d705a7ce6ec0f22"
+      },
+      "type": "response",
+      "ok": false,
+      "request_id": "probe.user.get_info.1797462886455.58rv2",
+      "error": "action_404",
+      "contentKeys": [
+        "message",
+        "error"
+      ],
+      "raw": {
+        "content": {
+          "message": "Action not found.",
+          "error": "action_404"
+        },
+        "ok": false,
+        "type": "response",
+        "request_id": "probe.user.get_info.1797462886455.58rv2"
+      }
+    },
+    {
+      "action": "user.get_by_id",
+      "content": {
+        "user_id": "6b185af52d705a7ce6ec0f22"
+      },
+      "type": "response",
+      "ok": false,
+      "request_id": "probe.user.get_by_id.1797462887073.t8xmq",
+      "error": "action_404",
+      "contentKeys": [
+        "message",
+        "error"
+      ],
+      "raw": {
+        "content": {
+          "message": "Action not found.",
+          "error": "action_404"
+        },
+        "ok": false,
+        "type": "response",
+        "request_id": "probe.user.get_by_id.1797462887073.t8xmq"
+      }
+    },
+    {
+      "action": "user.get",
+      "content": {
+        "user_id": "6b185af52d705a7ce6ec0f22"
+      },
+      "type": "response",
+      "ok": false,
+      "request_id": "probe.user.get.1797462887591.leo0z",
+      "error": "action_404",
+      "contentKeys": [
+        "message",
+        "error"
+      ],
+      "raw": {
+        "content": {
+          "message": "Action not found.",
+          "error": "action_404"
+        },
+        "ok": false,
+        "type": "response",
+        "request_id": "probe.user.get.1797462887591.leo0z"
+      }
+    },
+    {
+      "action": "user.get",
+      "content": {
+        "id": "6b185af52d705a7ce6ec0f22"
+      },
+      "type": "response",
+      "ok": false,
+      "request_id": "probe.user.get.1797462888307.jv277",
+      "error": "action_404",
+      "contentKeys": [
+        "message",
+        "error"
+      ],
+      "raw": {
+        "content": {
+          "message": "Action not found.",
+          "error": "action_404"
+        },
+        "ok": false,
+        "type": "response",
+        "request_id": "probe.user.get.1797462888307.jv277"
+      }
+    },
+    {
+      "action": "profile.get",
+      "content": {
+        "user_id": "6b185af52d705a7ce6ec0f22"
+      },
+      "type": "response",
+      "ok": false,
+      "request_id": "probe.profile.get.1797462888926.tu9em",
+      "error": "action_404",
+      "contentKeys": [
+        "message",
+        "error"
+      ],
+      "raw": {
+        "content": {
+          "message": "Action not found.",
+          "error": "action_404"
+        },
+        "ok": false,
+        "type": "response",
+        "request_id": "probe.profile.get.1797462888926.tu9em"
+      }
+    },
+    {
+      "action": "profile.get",
+      "content": {
+        "id": "6b185af52d705a7ce6ec0f22"
+      },
+      "type": "response",
+      "ok": false,
+      "request_id": "probe.profile.get.1797462889535.vuvnk",
+      "error": "action_404",
+      "contentKeys": [
+        "message",
+        "error"
+      ],
+      "raw": {
+        "content": {
+          "message": "Action not found.",
+          "error": "action_404"
+        },
+        "ok": false,
+        "type": "response",
+        "request_id": "probe.profile.get.1797462889535.vuvnk"
+      }
+    },
+    {
+      "action": "user.get_profile_v2",
+      "content": {
+        "user_id": "6b185af52d705a7ce6ec0f22"
+      },
+      "type": "response",
+      "ok": false,
+      "request_id": "probe.user.get_profile_v2.1797462890151.gomol",
+      "error": "action_404",
+      "contentKeys": [
+        "message",
+        "error"
+      ],
+      "raw": {
+        "content": {
+          "message": "Action not found.",
+          "error": "action_404"
+        },
+        "ok": false,
+        "type": "response",
+        "request_id": "probe.user.get_profile_v2.1797462890151.gomol"
+      }
+    },
+    {
+      "action": "user.get_own_profile",
+      "content": {
+        "user_id": "6b185af52d705a7ce6ec0f22"
+      },
+      "type": "response",
+      "ok": true,
+      "request_id": "probe.user.get_own_profile.1797462890869.3j2q9",
+      "error": null,
+      "contentKeys": [
+        "last_boosted_topic_id",
+        "rating",
+        "custom_info",
+        "will_be_deleted",
+        "show",
+        "voice_prompt_record",
+        "voice_prompt",
+        "is_boost_mode",
+        "shape",
+        "expertise",
+        "background_color",
+        "id",
+        "background_image",
+        "stats",
+        "contacts",
+        "average_avatar_color",
+        "is_bot",
+        "user_languages",
+        "params",
+        "badge",
+        "status",
+        "is_anon",
+        "in_faves",
+        "company_role",
+        "tags",
+        "is_muted",
+        "conference_code",
+        "birthday",
+        "chat_id",
+        "avatar_sizes",
+        "is_banned",
+        "is_blocked",
+        "is_private",
+        "minigame",
+        "distance",
+        "about",
+        "is_chat_allowed",
+        "is_deleted",
+        "name",
+        "roles",
+        "settings",
+        "country",
+        "age",
+        "is_perm_banned",
+        "name_hidden",
+        "avatar",
+        "last_boost_updated",
+        "gender",
+        "conf_relation_status",
+        "last_seen"
+      ],
+      "raw": {
+        "content": {
+          "last_boosted_topic_id": "668572c5c1a1151114bbfc93",
+          "rating": {
+            "count": 6,
+            "value": 0,
+            "talks_to_rating": 0
+          },
+          "custom_info": [
+            [
+              {
+                "t": "Sign up date",
+                "v": "April 26, 2021"
+              }
+            ],
+            [
+              {
+                "t": "Calls",
+                "v": 351
+              },
+              {
+                "t": "Topics",
+                "v": 12387
+              }
+            ],
+            [
+              {
+                "t": "Likes given",
+                "v": 321043
+              },
+              {
+                "t": "Likes received",
+                "v": 153654
+              }
+            ],
+            [
+              {
+                "t": "Comments given",
+                "v": 93273
+              },
+              {
+                "t": "Comments received",
+                "v": 45568
+              }
+            ]
+          ],
+          "will_be_deleted": false,
+          "show": [
+            "faves_list",
+            "country",
+            "topics_list",
+            "gifts"
+          ],
+          "voice_prompt_record": {
+            "max_duration": 15000,
+            "is_allowed": false,
+            "denied_reason": "Reach ⭐ 4.0 to add a voice intro"
+          },
+          "voice_prompt": null,
+          "is_boost_mode": false,
+          "shape": null,
+          "expertise": "",
+          "background_color": 0,
+          "id": "608727316d0ef37b19794c8d",
+          "background_image": null,
+          "stats": {
+            "topics_answered": 6,
+            "topics": 12387,
+            "topics_requested": 12608,
+            "faves": 2,
+            "clubs": 2,
+            "profile_clubs": 0,
+            "talks": 8,
+            "faved": 839
+          },
+          "contacts": [
+            {
+              "is_verified": true,
+              "type": "phone",
+              "value": "916394848987"
+            },
+            {
+              "is_verified": true,
+              "type": "email",
+              "value": "du18ck@gmail.com"
+            },
+            {
+              "is_verified": true,
+              "type": "google",
+              "value": "Orange Saturday"
+            }
+          ],
+          "average_avatar_color": 9074288,
+          "is_bot": false,
+          "user_languages": [
+            {
+              "is_enabled": true,
+              "code": "hi",
+              "title": "Hindi",
+              "level": "native",
+              "title_en": "Hindi",
+              "title_orig": "हिन्दी, हिंदी"
+            },
+            {
+              "is_enabled": true,
+              "code": "en",
+              "title": "English",
+              "level": "speak",
+              "title_en": "English",
+              "title_orig": "English"
+            }
+          ],
+          "params": {
+            "community_guidelines_url": "https://wakie.zendesk.com/hc/articles/360037206993",
+            "clubs_available": true,
+            "topic_preselected_language": "en",
+            "hangup_disabled_timeout": 30,
+            "mastermind_guidelines_url": "https://wakie.zendesk.com/hc/en-us/articles/360037179754",
+            "show_in_profile_available": true,
+            "dark_mode_available": true,
+            "chat_blocked_users": 4,
+            "topics_countries_available": true,
+            "muted_users": 0,
+            "ai_bot_request_url": "https://form.typeform.com/to/UBom69QH#u=608727316d0ef37b19794c8d",
+            "current_country": {
+              "flag": "https://s3-us-west-1.amazonaws.com/wizdom-static/countries/flag_in_big.png",
+              "a2": "IN",
+              "title": "India"
+            },
+            "allow_edit_name_after": "2027-01-04T13:40:44Z",
+            "faq_url": "https://wakie.zendesk.com/hc/en-us/categories/360002429054",
+            "antispam_enabled_available": true,
+            "is_open_chats_available": false,
+            "allow_edit_gender": false,
+            "blocked_users": 3,
+            "mod_apply_url": "https://form.typeform.com/to/MKgoXDIs#u=608727316d0ef37b19794c8d",
+            "is_minigame_first_ui": false,
+            "directcall_available": true,
+            "filter_18_available": true,
+            "log_max_size_bytes": 10485760,
+            "log_tags": [
+              "calls",
+              "ws"
+            ],
+            "carousel_queue_size": 100,
+            "excluded_featured_friends": 0,
+            "blocked_users_available": true,
+            "allow_chat_available": true,
+            "log_delivery_format": "manual"
+          },
+          "badge": {
+            "is_premium": false,
+            "url": "https://static.wak.ie/badges/pigeon/{color}_{size}.png?v=1",
+            "id": "6218c2c4fb1e33ae6ef0292c",
+            "caption": "Make friends, not war"
+          },
+          "status": "offline",
+          "is_anon": false,
+          "in_faves": "no",
+          "company_role": "",
+          "tags": [],
+          "is_muted": false,
+          "conference_code": null,
+          "birthday": "1931-12-17",
+          "chat_id": null,
+          "avatar_sizes": [
+            "80",
+            "304",
+            "660"
+          ],
+          "is_banned": false,
+          "is_blocked": false,
+          "is_private": false,
+          "minigame": {
+            "rating": 0,
+            "min_good_rating": 70,
+            "played": 0
+          },
+          "distance": {
+            "distance": 0,
+            "reason": null
+          },
+          "about": "Active and in my senseless shitposting era once again 🎣🪨",
+          "is_chat_allowed": true,
+          "is_deleted": false,
+          "name": "Ephemeral Echo 🧴",
+          "roles": [
+            "moder_copy_profile"
+          ],
+          "settings": {
+            "show_online": "nobody",
+            "feed_filter": {
+              "rating": [],
+              "gender": "any",
+              "countries": {
+                "list": [],
+                "select_type": "all",
+                "is_planet_earth": true
+              }
+            },
+            "topics_countries": {
+              "only": {
+                "a2": "IN",
+                "title": "India"
+              },
+              "selected": "none",
+              "excepts": []
+            },
+            "default_voice_mode": "disabled",
+            "show_in_profile": [
+              "faves_list",
+              "country",
+              "topics_list",
+              "gifts"
+            ],
+            "show_location_to_others": false,
+            "default_feed_speed": "normal",
+            "antispam": true,
+            "startup_screen": "feed",
+            "directcall": "allowed",
+            "allow_chat": [
+              "after_minigames",
+              "faves"
+            ],
+            "show_actions": true,
+            "gifts_hidden": false,
+            "mention": "everyone",
+            "private": false,
+            "show_18_topics": true,
+            "push_signal": "default",
+            "wakie_is_free_because_of_me": null,
+            "chat_topic_reply": "everyone",
+            "default_topic_type": "text"
+          },
+          "country": {
+            "a2": "IN",
+            "title": "India"
+          },
+          "age": 94,
+          "is_perm_banned": false,
+          "name_hidden": false,
+          "avatar": "https://avatars.wak.ie/Tr0jyeVRpRklEbCr9Gkf5cCdiJzLzhzf/{size}.jpg",
+          "last_boost_updated": "2024-07-03T15:48:26Z",
+          "gender": "male",
+          "conf_relation_status": "want_to_talk",
+          "last_seen": null
+        },
+        "ok": true,
+        "type": "response",
+        "request_id": "probe.user.get_own_profile.1797462890869.3j2q9"
+      }
+    },
+    {
+      "action": "feed.get_user_cards",
+      "content": {
+        "user_id": "6b185af52d705a7ce6ec0f22",
+        "direction": "desc",
+        "limit": 5
+      },
+      "type": "response",
+      "ok": false,
+      "request_id": "probe.feed.get_user_cards.1797462891486.pabi0",
+      "error": "user_denied",
+      "contentKeys": [
+        "message",
+        "error"
+      ],
+      "raw": {
+        "content": {
+          "message": "You can’t open this list due to user's privacy settings.",
+          "error": "user_denied"
+        },
+        "ok": false,
+        "type": "response",
+        "request_id": "probe.feed.get_user_cards.1797462891486.pabi0"
+      }
+    },
+    {
+      "action": "faves.get_faves_list",
+      "content": {
+        "user_id": "6b185af52d705a7ce6ec0f22",
+        "direction": "desc",
+        "limit": 5
+      },
+      "type": "response",
+      "ok": false,
+      "request_id": "probe.faves.get_faves_list.1797462892086.ld9mp",
+      "error": "access_forbidden",
+      "contentKeys": [
+        "message",
+        "error"
+      ],
+      "raw": {
+        "content": {
+          "message": "Access denied.",
+          "error": "access_forbidden"
+        },
+        "ok": false,
+        "type": "response",
+        "request_id": "probe.faves.get_faves_list.1797462892086.ld9mp"
+      }
+    },
+    {
+      "action": "faves.get_faved_list",
+      "content": {
+        "user_id": "6b185af52d705a7ce6ec0f22",
+        "direction": "desc",
+        "limit": 5
+      },
+      "type": "response",
+      "ok": false,
+      "request_id": "probe.faves.get_faved_list.1797462892804.nxkeo",
+      "error": "access_forbidden",
+      "contentKeys": [
+        "message",
+        "error"
+      ],
+      "raw": {
+        "content": {
+          "message": "Access denied.",
+          "error": "access_forbidden"
+        },
+        "ok": false,
+        "type": "response",
+        "request_id": "probe.faves.get_faved_list.1797462892804.nxkeo"
+      }
+    },
+    {
+      "action": "club.get_unified_clubs_list",
+      "content": {
+        "user_id": "6b185af52d705a7ce6ec0f22",
+        "direction": "desc",
+        "limit": 5
+      },
+      "type": "response",
+      "ok": true,
+      "request_id": "probe.club.get_unified_clubs_list.1797462893527.e5qc5",
+      "error": null,
+      "contentKeys": "[array:57]",
+      "raw": {
+        "content": [
+          {
+            "sort_order": 1,
+            "id": "661acb21ac6e824d0d7e0511",
+            "highlight_topics": false,
+            "category": "my_club",
+            "stats": {
+              "favers": 0,
+              "members": 4
+            },
+            "title": "✊🏻 𝐆𝐚𝐧𝐠, 𝐖𝐚𝐤𝐢𝐞 𝐁𝐫𝐚𝐯𝐞𝐡𝐞𝐚𝐫𝐭𝐬 🦾",
+            "air_participants": 0,
+            "question": "Why do you want to join?",
+            "is_air_started": false,
+            "can_be_promoted": null,
+            "type": "private",
+            "promotion_target": null,
+            "updated": "2024-10-30T03:30:07Z",
+            "owner_name": "HumbleBee 🫳🏼🐝😨",
+            "description": "Unity Gang!\n\nSystem fix kar denge! 🦾",
+            "rules": "1. Be transparent with members. No Goofy or hideous stuffs.\n2. Bros before Crows, Ladies before Daddys.",
+            "air_speakers": 0,
+            "new_topics": 11,
+            "user_club": {
+              "status": "member_accepted",
+              "ability": {
+                "can_superinvite": false
+              },
+              "roles": [
+                "member"
+              ],
+              "settings": {
+                "notify_new_topic": true,
+                "notify_new_chat": false,
+                "notify_live_talks": true
+              },
+              "club_id": "661acb21ac6e824d0d7e0511",
+              "joined": "2024-04-13T18:27:20Z",
+              "answer": null,
+              "is_blocked": false,
+              "inviter": null,
+              "id": "661acdf9c1a11508e09c83b6"
+            },
+            "language": {
+              "title_orig": "हिन्दी, हिंदी",
+              "is_special": false,
+              "code": "hi",
+              "title_en": "Hindi",
+              "title": "Hindi"
+            },
+            "created": "2024-04-13T18:12:49Z",
+            "url": "https://wakie.com/club/661acb21ac6e824d0d7e0511",
+            "avatars": [],
+            "avatar": "https://club-avatars.wak.ie/WiNsJyDSh3ZqWl81kRMPAcf2GieHOL2a/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "620a0f0e6d0ef35c0d51e37b",
+            "highlight_topics": false,
+            "category": "my_club",
+            "stats": {
+              "favers": 0,
+              "members": 2
+            },
+            "title": "kiss my asss",
+            "air_participants": 0,
+            "question": "",
+            "is_air_started": false,
+            "can_be_promoted": null,
+            "type": "private",
+            "promotion_target": null,
+            "updated": "2022-05-03T21:59:28Z",
+            "owner_name": "Tunnu",
+            "description": "Najxjsmalapzkx",
+            "rules": "",
+            "air_speakers": 0,
+            "new_topics": 0,
+            "user_club": {
+              "status": "member_accepted",
+              "ability": {
+                "can_superinvite": true
+              },
+              "roles": [
+                "member",
+                "admin"
+              ],
+              "settings": {
+                "notify_new_topic": true,
+                "notify_new_chat": false,
+                "notify_live_talks": true
+              },
+              "club_id": "620a0f0e6d0ef35c0d51e37b",
+              "joined": "2022-02-14T08:14:45Z",
+              "answer": null,
+              "is_blocked": false,
+              "inviter": null,
+              "id": "620a0f206d0ef35c0d51e47c"
+            },
+            "language": {
+              "title_orig": "English",
+              "is_special": false,
+              "code": "en",
+              "title_en": "English",
+              "title": "English"
+            },
+            "created": "2022-02-14T08:13:02Z",
+            "url": "https://wakie.com/club/620a0f0e6d0ef35c0d51e37b",
+            "avatars": [],
+            "avatar": null,
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "6a77fdfd46c0cd7fe3f34d40",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 49
+            },
+            "title": "The Brutal Truth.",
+            "air_participants": 0,
+            "question": "Bakchod ho ?",
+            "is_air_started": false,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2026-08-09T04:11:41Z",
+            "owner_name": "𝐉𝐢𝐯𝐢𝐤𝐚",
+            "description": "Not here to please, not here to pretend. Say what you mean, mean what you say. No fake smiles, no sugarcoating, no unnecessary drama. Brutal truth, real conversations, and respect without filters.",
+            "rules": "1- Speak your truth. Own your words.\n2- Say what you mean , not what gets the most likes.\n3- Nobody is here to compete over appearance.\n4- If you wouldn't say it to someone's face , don't say it here. \n5-  Respect people, challenge ideas , accept reality.",
+            "air_speakers": 0,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "हिन्दी, हिंदी",
+              "is_special": false,
+              "code": "hi",
+              "title_en": "Hindi",
+              "title": "Hindi"
+            },
+            "created": "2026-08-09T04:11:41Z",
+            "url": "https://wakie.com/club/6a77fdfd46c0cd7fe3f34d40",
+            "avatars": [],
+            "avatar": "https://club-avatars.wak.ie/H41n2D882zFDTOnFE4aQTEmjblandWck/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "6b1e4cd546c0cdaac33d208f",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 21
+            },
+            "title": "The Frenatus Affair 🎀",
+            "air_participants": 0,
+            "question": "Do you respect your mother ?",
+            "is_air_started": false,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2026-12-13T07:44:21Z",
+            "owner_name": "𓆈𝘊𝘳𝘶𝘯𝘤𝘩𝘺 𝘤𝘩𝘪𝘱𝘬𝘢𝘭𝘪",
+            "description": "Who reads the bio anyway?",
+            "rules": "1. Toxic drama gets an instant virtual kick—leave the soap operas at the door.\n2. Asking Caramel to speak on air is strictly illegal under club law.\n3. When the leader’s mic is off, someone step up and play substitute host like your life depends on it.\n4. Nobody read the bio anyway, so just show up, laugh, and keep the chaos alive.🙅🏻‍♀️😈🫥🎀",
+            "air_speakers": 0,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "English",
+              "is_special": false,
+              "code": "en",
+              "title_en": "English",
+              "title": "English"
+            },
+            "created": "2026-12-13T07:44:21Z",
+            "url": "https://wakie.com/club/6b1e4cd546c0cdaac33d208f",
+            "avatars": [],
+            "avatar": "https://club-avatars.wak.ie/Z79b016WQXJj67cZzI6cPEf7W6tueRnI/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "6b1fa6c12d705aa78ee593cd",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 18
+            },
+            "title": "Dhumchutad 11",
+            "air_participants": 0,
+            "question": "",
+            "is_air_started": false,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2026-12-14T08:20:17Z",
+            "owner_name": "clumsy",
+            "description": "Anyone who wants to be",
+            "rules": "",
+            "air_speakers": 0,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "English",
+              "is_special": false,
+              "code": "en",
+              "title_en": "English",
+              "title": "English"
+            },
+            "created": "2026-12-14T08:20:17Z",
+            "url": "https://wakie.com/club/6b1fa6c12d705aa78ee593cd",
+            "avatars": [],
+            "avatar": "https://club-avatars.wak.ie/jndxmIzZKHuTTyE4kZqnUxbp2gKlfMBO/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "6953a11c8bd667e293fcbe0d",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 24
+            },
+            "title": "ʜɪᴅᴅᴇɴ ᴛʀᴇᴀꜱᴜʀᴇ ❤️‍🔥",
+            "air_participants": 0,
+            "question": "Before the year comes to a close, what heartfelt note would you share with someone who stood by you this year?",
+            "is_air_started": false,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2025-12-30T09:53:32Z",
+            "owner_name": "Amazing Parker 🕸️",
+            "description": "Life isn't built on shallow waters. \nBehind the modern polish and high-energy moments lies a deeper, unfiltered reality—the kind most people scroll right past. Everyone wants the treasure but very few are willing to drop the map, trust their gut and simply chase the vibe. \nHidden Treasure: Showcase your hidden powers⚡",
+            "rules": "(1) ZERO TOLERANCE FOR HATE SPEECH \n Any discrimination based on race, gender, sexual orientation, religion, language or nationality will result in an immediate revocation.\n\n(2) CABIN CREW \n Non-active members will be revoked.\n\n(3) CONFIDENTIALITY \n Do not bring private disputes publicly on club. Admins are not your babysitters. \n\n(4) HEALTHY ENVIRONMENT \n Do not post explicit, violent, criticising or sexually suggestive content. \n\n(5) ENCYCLOPEDIA \nAvoid dumping encyclopedic text walls or turning the chat into a database. Outside links are not permitted.\n \n(6) BOUNDARIES \n• Non-Vegetarian (food) talks are NOT allowed!\n• Flooding the chat with repetitive messages, emojis or promotions is strictly prohibited.",
+            "air_speakers": 0,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "हिन्दी, हिंदी",
+              "is_special": false,
+              "code": "hi",
+              "title_en": "Hindi",
+              "title": "Hindi"
+            },
+            "created": "2025-12-30T09:53:32Z",
+            "url": "https://wakie.com/club/6953a11c8bd667e293fcbe0d",
+            "avatars": [],
+            "avatar": "https://club-avatars.wak.ie/cBD7OW5ciaDugtnA1dXuj05VbXCiz9ld/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "6b17fd2c8bd667b759d40cc5",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 54
+            },
+            "title": "donotPMO",
+            "air_participants": 0,
+            "question": "BrojswriteSHITidgaf",
+            "is_air_started": false,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2026-12-08T12:50:52Z",
+            "owner_name": "IDONfwu",
+            "description": "ifucan'tSYBAU\nI'mgivingSPACEtoMYSPACEBARcuzeveryoneneedssomespace:3",
+            "rules": "Noplacetogoonbbg🩷\nUgettingSLIMED\nGocrazy",
+            "air_speakers": 0,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "English",
+              "is_special": false,
+              "code": "en",
+              "title_en": "English",
+              "title": "English"
+            },
+            "created": "2026-12-08T12:50:52Z",
+            "url": "https://wakie.com/club/6b17fd2c8bd667b759d40cc5",
+            "avatars": [],
+            "avatar": "https://club-avatars.wak.ie/v4MdmQTZ2aEsPAfrnR7DC4F8nBy9ksAQ/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "6aecd98fa114e724aa1564b9",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 26
+            },
+            "title": "🅼𝙢𝙝𝙝𝙝 𝙞 𝙙𝙤𝙣'𝙩 𝙠𝙣𝙤𝙬!!",
+            "air_participants": 0,
+            "question": "How are you doing today?",
+            "is_air_started": false,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2026-11-05T19:31:27Z",
+            "owner_name": "Inaya💫🎀",
+            "description": "\"You are welcome, i guess?✨\"\n\n★A little bit of everything, a whole lot of nonsense. Enter at your own risk.\n★No rules, just vibes, laughs and questionable conversations.\n★Certified yapaholics with zero shame and unlimited drama.\n★Where chaos feels like home.\n★Serious about having fun, unserious about everything else.\n★Collecting laughs, not expectations.",
+            "rules": "🎀 CLUB RULES 🎀\n\n1. Respect every member. No bullying or harassment.\n\n2. Keep conversations light and fun.\n\n3. No personal fights, hate speech or unnecessary drama.\n\n4. Respect everyone's privacy and boundaries.\n\n5. No discrimination or offensive jokes. \n\n\n\nParticipate, have fun and spread positivity!\n♡ Remember: Respect everyone, hurt nobody and keep the vibes alive! 🫶🏻\nStay sweet, stay respectful and keep the chaos wholesome! 🧸💗",
+            "air_speakers": 0,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "English",
+              "is_special": false,
+              "code": "en",
+              "title_en": "English",
+              "title": "English"
+            },
+            "created": "2026-11-05T19:31:27Z",
+            "url": "https://wakie.com/club/6aecd98fa114e724aa1564b9",
+            "avatars": [],
+            "avatar": "https://club-avatars.wak.ie/Ur0h60msPlmz1mbW2xhb3hJafTcBKF71/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "6929ea2a9f88936207241168",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 11
+            },
+            "title": "𝐌𝐀𝐆𝐈𝐂-𝐀𝐋  𝘛𝘢𝘳𝘨𝘦𝘵 🎯",
+            "air_participants": 0,
+            "question": "What's the spell? (Hint- Read club rules carefully)",
+            "is_air_started": false,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2025-11-28T18:30:02Z",
+            "owner_name": "𝐕𝐀𝐑𝐓𝐀𝐌𝐀𝐍 👑",
+            "description": "𝐌𝐀𝐆𝐈𝐂-𝐀𝐋 Target 🎯 is a quiet, focused space where members come together to get things done. Obliviate everything else and Focus on the Target. No talking, no noise—just pure concentration. Everyone works on their own tasks, but the shared energy keeps you motivated and accountable. Enter, settle in, and let the silence help you do your best work.",
+            "rules": "Rules\n\nNo Talking — This is a silent zone. Communicate only through text if needed.\n\nNo Noise — Keep devices on silent; no calls, no voice notes.\n\nStay Focused — Work only on your chosen task during the session.\n\nBe Present — Avoid multitasking, scrolling, or unrelated activities.\n\nRespect the Space — Keep the atmosphere calm, clean, and distraction-free.Spell is 'Imperio' \n\nJoin on Time — Enter quietly and avoid interrupting ongoing focus sessions.",
+            "air_speakers": 0,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "English",
+              "is_special": false,
+              "code": "en",
+              "title_en": "English",
+              "title": "English"
+            },
+            "created": "2025-11-28T18:30:02Z",
+            "url": "https://wakie.com/club/6929ea2a9f88936207241168",
+            "avatars": [],
+            "avatar": "https://club-avatars.wak.ie/QrSM5NkHg7GyOESC6b3YaQr5QQhfx1Cb/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "6aa7a143eef030a044bd27e0",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 47
+            },
+            "title": "👑 MERI MARZI — OUR RULES, OUR LIFE! 👑",
+            "air_participants": 0,
+            "question": "One word that describes you ?",
+            "is_air_started": false,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2026-09-14T07:24:51Z",
+            "owner_name": "𝐊𝐡𝐰𝐚𝐚𝐛 ❥",
+            "description": "VIRTUAL BAITHAK ❣️ \n\n🐵🐒🦍🦧🐶🐕🦮🐕‍🦺🐩🐺🦊🦝🐱🐈🐈‍⬛🦁🐯🐅🐆🐴🫎🫏🐎🦄🦓🦌🦬🐮🐂🐃🐄🐷🐖🐗🐽🐏🐑🐐🐪🐫🦙🦒🐘🦣🦏🦛🐭🐁🐀🐹🐰🐇🐿🦫🦔🦇🦡🐾🦃🐔🐓🐣🐤🐥🐦🐧🕊🦅🦆🦢🦉🦤🪶🦩🦚🦜🪽🐦‍⬛🪿🐦‍🔥🐸🐊🐢🦎🐍🐲🐉🦕🦖🐳🐋🐬🦭🐟🐠🐡🦈🐙🦀🦞🦐🦑🐚🪸🪼🐌🦋🐛🐜🐝🪲🐞",
+            "rules": "✧ Be kind & respectful.\n✧ No hate, harassment, or personal attacks.\n✧ Keep conversations relevant.\n✧ Avoid unnecessary drama.\n✧ Stay active & spread good vibes.\n✧ Inactive members will be removed.\n✧ Respect everyone's privacy.",
+            "air_speakers": 0,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "English",
+              "is_special": false,
+              "code": "en",
+              "title_en": "English",
+              "title": "English"
+            },
+            "created": "2026-09-14T07:24:51Z",
+            "url": "https://wakie.com/club/6aa7a143eef030a044bd27e0",
+            "avatars": [],
+            "avatar": "https://club-avatars.wak.ie/uJKmKsCfgTjKfjpnjhA3WA1afuyH7iw1/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "68a95c3fa114e7ca87200bfd",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 18
+            },
+            "title": ".🫶🏻.  𝐌𝐀𝐆𝐈𝐂-𝐀𝐋  𝙏𝙖𝙡𝙠𝙨✨",
+            "air_participants": 0,
+            "question": "What's the spell? (Hint-Read the rules)",
+            "is_air_started": false,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2025-08-23T06:14:23Z",
+            "owner_name": "𝐕𝐀𝐑𝐓𝐀𝐌𝐀𝐍 👑",
+            "description": "𝐌𝐀𝐆𝐈𝐂-𝐀𝐋 Conversations Ahead ✨\n\nRespect the Circle → Listen as much as you speak; every voice is valuable.\n\nStay Kind → No negativity, no rudeness—just warmth, wit, and wonder.\n\nQuality Conversations → Not about spamming words, but sharing thoughts/ideas that matter.\n\nKeep it Cozy → Personal chats, fun banter, deep thoughts—all are welcome, as long as they feel real and respectful.\n\nRespect Mysteries → What’s shared here stays here. Privacy makes bonds stronger.\n\nBalance of Fun & Depth → From silly riddles to life talks, everything has a place under our magic sky. Spell to unlock these gates is 'Sonorus'\n\nActive Participation → The more you sprinkle your words here, the more alive the club feels.\n\n🪄 Why MAGIC-AL Talks Exists\n\nBecause MAGIC isn’t just in games—it’s in the talks that connect us, the laughter we share, and the ideas that light up nights. ✨",
+            "rules": "",
+            "air_speakers": 0,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "हिन्दी, हिंदी",
+              "is_special": false,
+              "code": "hi",
+              "title_en": "Hindi",
+              "title": "Hindi"
+            },
+            "created": "2025-08-23T06:14:23Z",
+            "url": "https://wakie.com/club/68a95c3fa114e7ca87200bfd",
+            "avatars": [],
+            "avatar": "https://club-avatars.wak.ie/MoRkEV9GdRT6zApYXOrUR6pDJBcyODlf/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "682e99b88bd66739a0882dec",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 18
+            },
+            "title": "ℂℍ𝕀𝕋ℝ𝔸ℍ𝔸𝔸ℝ 🎹🎤🎼🎵🎶",
+            "air_participants": 0,
+            "question": "Be Respectful and Kind 🙏 ( Achi zaban nhi apki To Buri Zaban le kr yaha n aayein 😊) [**Your request will be confirmed only if you remain active and consistent in the club; otherwise, it may be revoked later.**]",
+            "is_air_started": false,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2025-05-22T03:27:52Z",
+            "owner_name": "💖QUESTION❓🌸",
+            "description": "Kya Gane abhi bhi apke Dil ka Sukoon Hai ?\nTo Aayein aur Dil khol kar Gayein 🎤",
+            "rules": "1. Don't Be RUDE to anyone.\n2. Speak Politely.\n3. No religious & political debate here.\n4.Do not abuse.\n5. Talk with everyone equally.\n6. U can sing or just simply listen whatever u prefer that's completely fine.\n7. Do not mock anyone here.\n8. Inactive members will be revoked from here.",
+            "air_speakers": 0,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "हिन्दी, हिंदी",
+              "is_special": false,
+              "code": "hi",
+              "title_en": "Hindi",
+              "title": "Hindi"
+            },
+            "created": "2025-05-22T03:27:52Z",
+            "url": "https://wakie.com/club/682e99b88bd66739a0882dec",
+            "avatars": [],
+            "avatar": "https://club-avatars.wak.ie/xJLsGXi5QVEkdnSHt9O7T8I9yFIuC2Tr/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "6b0bb1a1a389bb16a5804df5",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 58
+            },
+            "title": "dur reh",
+            "air_participants": 5,
+            "question": "What do you stay away from? and Why should people stay away from you?",
+            "is_air_started": true,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2026-11-29T05:01:21Z",
+            "owner_name": "Mohit",
+            "description": "Stay close to the people, दूर from the bullshit.",
+            "rules": "1. Dur Reh, but don’t disappear. Lurking is allowed, but if you never speak, we’ll assume you’re a government spy.\n2. Freedom of speech, restriction of bakwaas. Say what you want, but don’t confuse being loud with being interesting.\n3. No unsolicited flirting. This is a club, not your matrimonial audition. Thirst is not a personality trait.\n4. Respect is mandatory. Roast the argument, not the person. We do comedy here, not character assassination.\n5. No personal attacks. If your comeback needs someone’s personal information, you have already lost the argument.\n6. Don’t be a notification terrorist. One message is a conversation. Twenty messages are a cry for help.\n7. No unsolicited promotions. We’re here for conversations, not your startup, crypto scheme, or motivational pyramid.\n8. Keep the drama inside the discussion. If you bring outside beef into the club, bring enough for everyone or leave it outside.\n9. Voice chats are not a private podcast. Let others speak. Your microphone is not a hereditary throne.\n10. The admin is not your personal customer care. Complaints are welcome. Complaints about complaints will be reviewed by the Department of Dur Reh.\n11. No screenshots without consent. What happens in Dur Reh stays in Dur Reh. We’re a club, not a press conference.\n12. Final rule: Dur Reh from toxicity. Be funny, be weird, be yourself. Just don’t make someone regret joining.",
+            "air_speakers": 4,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "English",
+              "is_special": false,
+              "code": "en",
+              "title_en": "English",
+              "title": "English"
+            },
+            "created": "2026-11-29T05:01:21Z",
+            "url": "https://wakie.com/club/6b0bb1a1a389bb16a5804df5",
+            "avatars": [
+              "https://avatars.wak.ie/rVQcfP9hw7bK3rGpZOg7Y0iQ6OIorUgm/{size}.jpg",
+              "https://avatars.wak.ie/HRHZBSIYZ6bVdcETRoQrZXolpPnTggPv/{size}.jpg",
+              "https://avatars.wak.ie/mH2s6h9jiuqRMvzn2CJg40XAjjo2ZdWd/{size}.jpg",
+              "https://avatars.wak.ie/t98fwPsnFVHpJmGrl8ULtpKP5MWBwU76/{size}.jpg"
+            ],
+            "avatar": "https://club-avatars.wak.ie/kN5po8EhgDkSRwjGQbdTOwnD2SbJoA9m/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "6aec68be8b1e4e01737694b1",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 25
+            },
+            "title": "Virtual library",
+            "air_participants": 0,
+            "question": "Are you really serious about your future?",
+            "is_air_started": false,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2026-11-05T11:30:06Z",
+            "owner_name": "𝒎𝒆𝒕𝒂𝒏𝒐𝒊𝒂",
+            "description": "Hey . 📚 Welcome to Our Wakie Study Club\nI created this club with one simple purpose: to make our time on Wakie more productive and meaningful. Let's turn our time here into something that actually helps us grow.\n📌 How it works:\n\n1. Start the timer whenever you sit down to study. Be honest with your study hours because, at the end of the day, your future is real, and you're accountable for it.\n2.. Take breaks whenever you need them.If you want to chat or chill on Wakie, simply pause your timer. Once you're done, come back and resume studying.\n3. Track your progress honestly. This way, we can motivate each other and get an idea of the competition among us.\n\n🌱 What else can we do here?\nLet's make this a healthy and productive study community where we can:\n- Discuss study-related topics and clear each other's doubts.\n- Share and discuss current affairs.\n- Conduct quizzes and GK sessions.\n- Exchange useful resources and study strategies.\n- Motivate each other on unproductive days.\n\nRemember, this isn't about competing to see who studies the longest. It's about building consistency, discipline and growing together.\nLet's make Wakie more than just a place to pass time. Let's make it a place where we build our future, one study session at a time. ❤️📖",
+            "rules": "",
+            "air_speakers": 0,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "English",
+              "is_special": false,
+              "code": "en",
+              "title_en": "English",
+              "title": "English"
+            },
+            "created": "2026-11-05T11:30:06Z",
+            "url": "https://wakie.com/club/6aec68be8b1e4e01737694b1",
+            "avatars": [],
+            "avatar": "https://club-avatars.wak.ie/594AqLbY8b6l8xOHhTVgIQceLBkV1Yx1/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "6ab72d01eef030dcfaa84021",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 24
+            },
+            "title": "𝐆𝐮𝐧𝐠𝐢 𝐆𝐮𝐝𝐝𝐢𝐲𝐚 𝐆𝐚𝐧𝐠",
+            "air_participants": 0,
+            "question": "If you could plan a date straight out of your imagination, what would it look like?",
+            "is_air_started": false,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2026-09-26T02:25:05Z",
+            "owner_name": "Inaya💫🎀",
+            "description": "Welcome to Gungi Guddiya Gang 🎀🖤\nWhere the dolls are cute, the attitude is loud, and the mouths are permanently on mute 🤐❌\n💅 Zero boring conversations\n👀 Maximum side-eye\n🧸 Cute faces, questionable decisions\n🖕 Respectfully disrespectful\n🎀 No explanations. No apologies. Just vibes.\nEnter at your own risk, Guddiya.\nWe may be silent, but our expressions speak fluent “girl, be serious.” 😭",
+            "rules": "Rule #1: Don't kill the vibe.\nRule #2: Don't take the dolls too seriously.\nRule #3: If you can't handle the sass, exit through the tiny doll door. 🚪🧸",
+            "air_speakers": 0,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "हिन्दी, हिंदी",
+              "is_special": false,
+              "code": "hi",
+              "title_en": "Hindi",
+              "title": "Hindi"
+            },
+            "created": "2026-09-26T02:25:05Z",
+            "url": "https://wakie.com/club/6ab72d01eef030dcfaa84021",
+            "avatars": [],
+            "avatar": "https://club-avatars.wak.ie/3SVm0EJ8cigTPvGCC7guTBCZJL5tjwpS/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "692407f3eef030b50cec677d",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 17
+            },
+            "title": ".🫶🏻. 𝐌𝐀𝐆𝐈𝐂-𝐀𝐋  𝙏𝙪𝙣𝙚𝙨  🪩 ‎ ‎ ‎",
+            "air_participants": 0,
+            "question": "What's the spell? (Hint-Read the rules)",
+            "is_air_started": false,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2025-11-24T07:23:31Z",
+            "owner_name": "𝐕𝐀𝐑𝐓𝐀𝐌𝐀𝐍 👑",
+            "description": "🎶 𝐌𝐀𝐆𝐈𝐂-𝐀𝐋 Tunes — Let the Music Play✨\n\nWhere words rest and melodies rise.\nThis is a circle for souls who feel music deeper than conversation.\n\nOnly Vibes, Only Volume →No talking, no chatter—here, songs do all the speaking.\n\nRespect the Rhythm → Every track shared carries emotion. Treat each one with the same care you give to your own.\n\nPure Sound Space → No spam, no noise—just curated songs, sound journeys, and mood-setting melodies.\n\nMember Melodies Only →Only members can share suggestions or recommendations; this keeps the playlist meaningful.\n\nHarmony Over Hype →Whether it’s calm lo-fi, electric beats, or heartbreaking ghazals—every genre has a home as long as it carries feeling.\n\nStay Anonymous, Stay Free → Music reveals enough; privacy stays protected.\n\nActive Beats →The more you listen and share, the richer the club’s soundscape becomes.Spell to unlock the gates: “cantis”\n\n 🪄 Why 𝐌𝐀𝐆𝐈𝐂-𝐀𝐋 Tunes Exists\n\nBecause sometimes…\ntalking isn’t needed—only the right song is.\nA space where emotions play in stereo, connections happen without words, and nights glow brighter with the right tune. ✨",
+            "rules": "",
+            "air_speakers": 0,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "English",
+              "is_special": false,
+              "code": "en",
+              "title_en": "English",
+              "title": "English"
+            },
+            "created": "2025-11-24T07:23:31Z",
+            "url": "https://wakie.com/club/692407f3eef030b50cec677d",
+            "avatars": [],
+            "avatar": "https://club-avatars.wak.ie/1HOqU3pGZuUtMPV7RNcdwjTw34n4sZEw/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "6aceed35a6143789b022aac0",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 29
+            },
+            "title": "Oceann",
+            "air_participants": 0,
+            "question": "",
+            "is_air_started": false,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2026-10-14T02:47:17Z",
+            "owner_name": "Lizz",
+            "description": "Introvert leader😴☃️. Every wakie users are my brother and sister 👀.",
+            "rules": "What's the use of rules when it's bound to change. Pardon my English",
+            "air_speakers": 0,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "English",
+              "is_special": false,
+              "code": "en",
+              "title_en": "English",
+              "title": "English"
+            },
+            "created": "2026-10-14T02:47:17Z",
+            "url": "https://wakie.com/club/6aceed35a6143789b022aac0",
+            "avatars": [],
+            "avatar": "https://club-avatars.wak.ie/oknTNiqM0hPPRLD8jRIgBzJuxDcLyfWx/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "6b025bd9a114e721c2f1e6de",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 32
+            },
+            "title": "༒ 𝙏𝙃𝙀 𝙌𝙐𝙄𝙀𝙏 𝙎𝙏𝙊𝙍𝙈 ༒",
+            "air_participants": 0,
+            "question": "What's your biggest talent?",
+            "is_air_started": false,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2026-11-22T03:04:57Z",
+            "owner_name": "𝑻𝑹𝑰𝑺𝑯𝑨 🎀",
+            "description": "A silent world with powerful souls, deep thoughts, bold vibes and unspoken stories. 🖤🌪️",
+            "rules": "Respect every member. No disrespect or personal attacks.\nNo fights, drama, toxicity or unnecessary arguments.\nNo spamming or irrelevant messages.\nRespect everyone's privacy and personal boundaries.\nNo inappropriate content or unwanted DMs.\nRespect admins, moderators and club decisions.\nKeep it classy, keep it peaceful. 🖤\n\n༺ Stay Royal. Stay Respectful. Stay\nUnforgettable. ༻ 🖤",
+            "air_speakers": 0,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "हिन्दी, हिंदी",
+              "is_special": false,
+              "code": "hi",
+              "title_en": "Hindi",
+              "title": "Hindi"
+            },
+            "created": "2026-11-22T03:04:57Z",
+            "url": "https://wakie.com/club/6b025bd9a114e721c2f1e6de",
+            "avatars": [],
+            "avatar": "https://club-avatars.wak.ie/D1clXywcjACNuAVjtVAOxTMMtJBCAUEV/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "6a73f024537b7d13b66c52f7",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 11
+            },
+            "title": "🎤🎸𝗚𝗮𝗼 𝘆𝗮𝗮𝘄𝗿 🇵🇰🇮🇳",
+            "air_participants": 3,
+            "question": "Do you want to talk or sing?",
+            "is_air_started": true,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2026-08-06T02:23:32Z",
+            "owner_name": "𝐒𝐭𝐚𝐫 🌟",
+            "description": "Anyone can talk or sing in this club.",
+            "rules": "• Anyone can talk 🗣\n\n• Anyone can sing 🎤\n\n• Anyone can sing with guitar 🎸",
+            "air_speakers": 1,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "English",
+              "is_special": false,
+              "code": "en",
+              "title_en": "English",
+              "title": "English"
+            },
+            "created": "2026-08-06T02:23:32Z",
+            "url": "https://wakie.com/club/6a73f024537b7d13b66c52f7",
+            "avatars": [
+              "https://avatars.wak.ie/OVYDTyzas0fpYZPvnrXGG5RpcvtX2qFf/{size}.jpg"
+            ],
+            "avatar": "https://club-avatars.wak.ie/sWF87CP52OU1HapPbNKQ3qD1y5UXIkgQ/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "6a9d9bf09f8893d620e77271",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 29
+            },
+            "title": "𓆩𝐑𝐞𝐝 𝐍𝐨𝐢𝐫𓆪 ❤️‍🔥",
+            "air_participants": 0,
+            "question": "",
+            "is_air_started": false,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2026-09-06T16:59:28Z",
+            "owner_name": "Meow...🐾",
+            "description": "𓆩♡𓆪 RED noir 𓆩♡𓆪\n\nA little corner for chaotic minds & chill souls. 🪩☁️\nCome for the random talks, stay for the unexpected friendships. 😭🤝🏻\n\nNo forced vibes, no boring rules — just late-night yapping, inside jokes, deep talks, silly conversations & good energy. ✨\n\nBe real. Be respectful. Bring your vibe.\nThe rest? Let the chaos do its thing. 🫶🏻\n\n✦ talk • laugh • yap • connect • repeat ✦",
+            "rules": "🌷 red noir— CLUB RULES 🌷\n\n📌 Mandatory Rule:\nOnly members with a profile picture (PFP) will be allowed on air. No PFP, no mic. Please make sure your PFP is set before joining the air. 🎙️\n\n1. 🤍 Respect everyone — no bullying, hate or personal attacks.\n2. 🚫 No harassment, inappropriate behaviour or uncomfortable DMs.\n3. 🗣️ Keep conversations friendly & fun; different opinions are okay.\n4. 🔒 Respect everyone's privacy — don't share anyone's personal info.\n5. 🚫 No spam, self-promotion or unnecessary drama.\n6. 🫶🏻 Make everyone feel welcome — new members deserve respect too.\n7. ⚠️ If something feels wrong, report it to the club admin/moderator.\n8. ✨ Most important: Have fun, be yourself & keep the vibe positive!\n\nBreak the rules = warning → moderation/action when necessary.",
+            "air_speakers": 0,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "English",
+              "is_special": false,
+              "code": "en",
+              "title_en": "English",
+              "title": "English"
+            },
+            "created": "2026-09-06T16:59:28Z",
+            "url": "https://wakie.com/club/6a9d9bf09f8893d620e77271",
+            "avatars": [],
+            "avatar": "https://club-avatars.wak.ie/0Tpu9XoKHbzUAZM98wHdupJINGeRK9X2/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "678a8027ac6e824546b6a654",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 72
+            },
+            "title": "ɢʜᴀʀ✨",
+            "air_participants": 0,
+            "question": "\"सर्वेषां स्वागतं सुस्वागतम्।\" [ Request will not be accepted immediately, dont ask regarding that. Come for few days, observe and get involved.Also, people who are active on abusive clubs, do not send requests. Your request will never get accepted ]",
+            "is_air_started": false,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2025-01-17T16:07:03Z",
+            "owner_name": "ᴛᴇʀᴀ.ᴋɪꜱꜱᴀ🖤",
+            "description": "वसुधैव कुटुम्बकम्✨\n\n\" (Vasudhaiva Kutumbakam) – \"The world is one family.\" ♥️ \n\nघर\nजहाँ एक कोने में धूप\nऔर एक कोने में छाँव आती है,\nअक्सर परेशानियाँ कुछ समय के लिए टल जाती हैं,\nपुरानी यादें जब फिर ताज़ा हो जाती हैं,\nऔर जहाँ नींद बड़ी सुकून भरी आती है।",
+            "rules": "I'm firm believer of this thing :- \n\n\"लहजे बयां कर देते हैं,\nपरवरिश हुई है या सिर्फ, पाले गए हो \"\n\nSo rather than me setting rules for anything, YOU should know them very well...!\n\nThis place is all about the comfort and it's for limited people with lot of stories to share with each other or just with me, all those stories which we usually can't share with anyone.\n\nEven if you dont have anything to talk about but still wanna feel heard, this place is for you. Just come and stay silent, we will hear whatever you are trying to convey through your silence.\n\n\"GHAR\" holds meaning and not mean people!\n\nEk baar chorke jao toh, ghar bikhar jata hain, darwaze band hojate hain!!! Dobara nahi khulenge ✨️\n\nStrictly, No Ɓitching \nStay blessed and happy ❤️",
+            "air_speakers": 0,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "हिन्दी, हिंदी",
+              "is_special": false,
+              "code": "hi",
+              "title_en": "Hindi",
+              "title": "Hindi"
+            },
+            "created": "2025-01-17T16:07:03Z",
+            "url": "https://wakie.com/club/678a8027ac6e824546b6a654",
+            "avatars": [],
+            "avatar": "https://club-avatars.wak.ie/i2S7dYGWNzfs1pie6q8z9MWBXMhLhU2k/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "6ab8dcf4a114e7f80d5a1fb1",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 61
+            },
+            "title": "𓆩✩𝓣𝓱𝓮 𝓣𝓻𝓪𝓿𝓮𝓵𝓵𝓮𝓻𝓼✩𓆪",
+            "air_participants": 0,
+            "question": "",
+            "is_air_started": false,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2026-09-27T09:08:04Z",
+            "owner_name": "Evannn",
+            "description": "Welcome to “The Travellers”, the only online club where doing the absolute least is not just accepted, it’s celebrated. This is a safe space for professional procrastinators, overthinkers, and those who treat naps as a personality trait. Come for the vibes, stay because you forgot why you joined in the first place.",
+            "rules": "🔪 Club Rules (but like... chill ones)\n1.No drama, only Dalai Lama energy\nIf you bring negative vibes, we reserve the right to mute you... and manifest your WiFi outage.\n\n2.Overthinking is encouraged, replying is optional\nLeft someone on read for 3 days? That’s not ghosting, that’s the Serial Chiller way.\n\n3.Memes are valid communication\nIf you can’t say it with words, say it with a cat in a cowboy hat.\n\n4.All time zones welcome, especially the ones where it’s always 4:20 am\nWe don't care when you're online, as long as you're vibing.\n\n5.Bring your weird\nNo one here is normal, and if you are... we'll probably fix that.\n\n6.If a member remains inactive in the club for a long time then it will be revoked.",
+            "air_speakers": 0,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "हिन्दी, हिंदी",
+              "is_special": false,
+              "code": "hi",
+              "title_en": "Hindi",
+              "title": "Hindi"
+            },
+            "created": "2026-09-27T09:08:04Z",
+            "url": "https://wakie.com/club/6ab8dcf4a114e7f80d5a1fb1",
+            "avatars": [],
+            "avatar": "https://club-avatars.wak.ie/RRxoTQHzHJ4Zos1GCDttAeALAs8ORqxi/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "674f8309bb73fcb7dee74261",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 73
+            },
+            "title": "Pahado Ke Peeche Ki Duniya ✨🏔️",
+            "air_participants": 0,
+            "question": "Kya aapko Khamoshi mei aitraaz to nai?",
+            "is_air_started": false,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2024-12-03T22:15:37Z",
+            "owner_name": "✨𝘈𝘮𝘰𝘳 𝘍𝘢𝘵𝘪✨",
+            "description": "When I look at the distant mountains, I wonder what it would be like there, if anyone has ever gone there. These\nclouds that descend and touch the mountains foreheads have a message. That someone must be alone there, but with a beautiful feeling, this feeling is complete. \n\nWhen I look at the distant mountains, I wonder what it would be like there, if anyone has ever gone there.\n\nKya pahaado ke us paar bhi ek duniyaa hain?\nKya yeh veeraani yaha har zarroo mein hain.\nKya koi kisi lailaa ke liye ab bhi Qais bana hain?\nKya koi lailaa ab waakai lailaa hain.\nKya yeh nadi uske kadam Chumm ke aaati hain?\nKya koi hain waha, Jo mujhe dekh raha hain.\nKya durr kisi ne mera naam liyaa hain\nKya kisi ne Safed chaadar mein phir koi Rubaai kahi \nKya woh falak pahaado ka maatha Chum rahe hain \nKya yeh nadi ab kisi durr samandar mein jaa milegi Ya meri tarah kahi, rukhegi, tadpegi ya tarsegi \nYeh viraaani bhi koi veerani hain bhala Ke andhere hi jab sukoon bann gaye mera!\n\nWaadiyo ki veeraniya hi sahi\nHaalaat mere bhi kashmir se hain\n-Wajid Shaikh",
+            "rules": "1. No unnecessary seriousness. We are here for good vibes and questionable humour.\n\n2. Respect everyone. Masti allowed, disrespect isn’t.\n\n3. No judging anyone’s music taste. Even if it’s questionable. 🤭\n\n4. Good music, bad jokes and random conversations are highly encouraged.\n\n5. Share your happiness, laughter, songs and dukh-dard without worry. Sometimes Strangers can be the best ones to rely on.\n\n7. No ego trips. The mountains are high enough already.\n\n8. Leave your negativity at the foothills.\n\n9. Above all, be kind, be silly and make memories. And NO GAALI. \n\nClub Motto: Pahadon ke peeche hain, duniya ki tension se pare hain! 🏔️❤️",
+            "air_speakers": 0,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "हिन्दी, हिंदी",
+              "is_special": false,
+              "code": "hi",
+              "title_en": "Hindi",
+              "title": "Hindi"
+            },
+            "created": "2024-12-03T22:15:37Z",
+            "url": "https://wakie.com/club/674f8309bb73fcb7dee74261",
+            "avatars": [],
+            "avatar": "https://club-avatars.wak.ie/ajjknvUpX2uwKLnhnFxfP6TXsCDpTE28/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "6b087d2fa614376c338925e9",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 17
+            },
+            "title": "Naadaan Parindey 2027 🙌",
+            "air_participants": 0,
+            "question": "Why are you here? 🤷‍♂️",
+            "is_air_started": false,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2026-11-26T18:40:47Z",
+            "owner_name": "Tushar",
+            "description": "Everyone is welcome.\nJust maintain the decorum.\nDon't disrespect 🙌\nHave fun",
+            "rules": "",
+            "air_speakers": 0,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "English",
+              "is_special": false,
+              "code": "en",
+              "title_en": "English",
+              "title": "English"
+            },
+            "created": "2026-11-26T18:40:47Z",
+            "url": "https://wakie.com/club/6b087d2fa614376c338925e9",
+            "avatars": [],
+            "avatar": "https://club-avatars.wak.ie/qPmDu7l6gXGvqPTkZGk7Be06X16vrVVH/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "6af315089f8893ee2a74fea9",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 36
+            },
+            "title": "Trial & Execution 🪓",
+            "air_participants": 0,
+            "question": "Can we sexualize normalising?",
+            "is_air_started": false,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2026-11-10T12:58:48Z",
+            "owner_name": "Cult Member 🫎",
+            "description": "No pretentious intellectuals‼️",
+            "rules": "No fake personalities, borrowed opinions or desperate attempts to look cool.",
+            "air_speakers": 0,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "हिन्दी, हिंदी",
+              "is_special": false,
+              "code": "hi",
+              "title_en": "Hindi",
+              "title": "Hindi"
+            },
+            "created": "2026-11-10T12:58:48Z",
+            "url": "https://wakie.com/club/6af315089f8893ee2a74fea9",
+            "avatars": [],
+            "avatar": "https://club-avatars.wak.ie/BeQEGAe0cSoHPPC2mcnhIl2Przv77UZ6/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "6892e8e046c0cdc1a8e56027",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 144
+            },
+            "title": "🦋🧿 𝑰𝒏𝒕𝒓𝒐~𝑽𝒆𝒓𝒔𝒆 🧿🦋",
+            "air_participants": 0,
+            "question": "Enter if you're interesting enough… stay if you can handle the vibe. ☠️",
+            "is_air_started": false,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2025-08-06T05:32:16Z",
+            "owner_name": "𝓘𝓷𝓽𝓻𝓸𝓼𝓹𝓮𝓬𝓽𝓲𝓸𝓷 🦋🧿",
+            "description": "🦋🧿 𝑰𝒏𝒕𝒓𝒐~𝑽𝒆𝒓𝒔𝒆 🧿🦋 \n“Decency is not about being perfect; it’s about knowing how to treat people right.” 🤍\n\n🌍 𝐖𝐄𝐋𝐂𝐎𝐌𝐄 𝐓𝐎 🦋🧿 𝑰𝒏𝒕𝒓𝒐~𝑽𝒆𝒓𝒔𝒆 🧿🦋!\n\nThis club is more than just a name; it's a reflection of our values. A space for people who believe that respect is attractive, kindness is strength, and good conversations are better than unnecessary drama. 🕊️\n\nHere, we welcome different personalities, opinions, cultures, and perspectives, but we stand united by one simple principle: Treat others the way you wish to be treated.\n\nLet's create a community where everyone feels respected, heard, safe, and free to be themselves without fear of judgment.\n\nBecause class isn't about status, attitude, or how loudly you speak. It's about your character, your conduct, and the respect you show others. 🌿\n\n━━━━━━━━━━━━━━━━━━\n\n🌸 𝐎𝐔𝐑 𝐏𝐑𝐎𝐌𝐈𝐒𝐄\n\nWe don't expect everyone to think alike. We expect everyone to respect one another.\n\nWe don't promise a drama-free world, but we promise to do our best to handle disagreements with maturity.\n\nWe don't measure people by their popularity, looks, status, or number of friends. We value their character, honesty, and behavior.\n\n✨ Be kind. Be genuine. Be respectful. Be decent.\n\nBecause in a world where you can be anything, choose to be someone who makes others feel respected.",
+            "rules": "📜 𝐑𝐔𝐋𝐄𝐒 & 𝐑𝐄𝐆𝐔𝐋𝐀𝐓𝐈𝐎𝐍𝐒 \n\n🚨 ZERO TOLERANCE FOR ABUSIVE LANGUAGE 🚨\n\n1. Abusing, using foul language, insulting, or passing offensive remarks towards any member is strictly prohibited.\n\n2. Personal attacks, vulgar comments, disrespectful jokes, or deliberately hurting someone's feelings will not be tolerated.\n\n3. Disagreements are natural, but please express your opinions respectfully. Having a difference of opinion does not give anyone the right to abuse others.\n\n4. No targeting, bullying, threatening, or provoking members through abusive words, either publicly or privately within club activities.\n\n5. Anyone found violating this rule will receive a warning. Repeated or serious violations may result in immediate removal from the club without further notice.\n\n6. Respect is mandatory for everyone, regardless of gender, age, status, or personal differences.\n\nRemember: Being decent is not about being silent; it's about knowing how to express yourself without disrespecting others.\n\nWe are here to build a respectful, comfortable and positive community. Let's keep the conversations decent and the environment peaceful. 🤝❤️\n\n\n🤍 𝐅𝐎𝐑 𝐄𝐕𝐄𝐑𝐘 𝐌𝐄𝐌𝐁𝐄𝐑\n\n1. Respect comes first. Treat everyone with dignity, regardless of gender, age, background, or opinions.\n2. No harassment or bullying. Personal attacks, body shaming, threats, hate speech, and targeted humiliation are not welcome.\n3. Keep it decent. No sexually inappropriate behavior, vulgar harassment, or unwanted advances. Respect personal boundaries.\n4. No unnecessary drama. Avoid public fights, personal grudges, gossip, and attempts to divide the community.\n5. Respect privacy. Never share anyone's private messages, personal information, or voice-room conversations without their consent.\n6. Disagree respectfully. Different opinions are welcome; disrespect and deliberate provocation are not.\n7. No spamming or promotions. Don't flood the club with repetitive messages, unsolicited advertisements, or irrelevant content.\n8. Respect the team. Follow reasonable moderation decisions and raise concerns calmly and privately.\n9. No misuse of authority. Every member deserves fairness. Popularity, friendships, and personal preferences must not determine how people are treated.\n10. Enjoy responsibly. Participate, connect, laugh, share, and make memories while keeping the space welcoming for everyone.\n\n🛡️ 𝐅𝐎𝐑 𝐀𝐃𝐌𝐈𝐍𝐒 & 𝐂𝐋𝐔𝐁 𝐋𝐄𝐀𝐃𝐄𝐑𝐒\n\n1. Lead by example. An admin should represent the values the club stands for.\n2. Be fair and unbiased. No favoritism, personal grudges, or misuse of administrative powers.\n3. Listen before judging. Give members a reasonable opportunity to explain their side before taking action.\n4. Maintain peace. Handle disputes calmly, discreetly, and respectfully instead of escalating them.\n5. Protect members' dignity. Correct behavior without insulting, humiliating, or publicly shaming anyone.\n6. Keep information confidential. Never misuse private complaints or sensitive conversations.\n7. Use authority responsibly. Warnings, restrictions, or removals should be proportionate to the behavior and the club's rules.\n8. Be active and approachable. Help members feel included, answer genuine concerns, and encourage healthy participation.\n9. No power games. Admin status is a responsibility, not a license to control, intimidate, or disrespect others.\n10. Be accountable. Admins are also expected to follow the rules. If an admin acts unfairly, members should have a respectful way to report it.\n\n⚖️ 𝐂𝐎𝐍𝐒𝐄𝐐𝐔𝐄𝐍𝐂𝐄𝐒 𝐎𝐅 𝐌𝐈𝐒𝐂𝐎𝐍𝐃𝐔𝐂𝐓\n\nDepending on the seriousness and frequency of the violation:\n• First instance — Friendly reminder or warning.\n• Repeated violations — Formal warning or temporary restriction.\n• Serious misconduct — Immediate escalation or removal from the club.\n• Abuse of admin privileges — Review of the admin's role and possible removal.\n\nSerious harassment, threats, or privacy violations may warrant immediate action. All decisions should be fair, proportionate, and consistent with Wakie's platform rules.\n\n━━━━━━━━━━━━━━━━━━",
+            "air_speakers": 0,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "English",
+              "is_special": false,
+              "code": "en",
+              "title_en": "English",
+              "title": "English"
+            },
+            "created": "2025-08-06T05:32:16Z",
+            "url": "https://wakie.com/club/6892e8e046c0cdc1a8e56027",
+            "avatars": [],
+            "avatar": "https://club-avatars.wak.ie/a2YgMuyfxuIW8RQeTC6MPw00iPGkFD6e/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "6ae0f6a09f8893e1ec7c2440",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 29
+            },
+            "title": "National Sarcasm Society 😼",
+            "air_participants": 0,
+            "question": "Why should we let another disappointment join?",
+            "is_air_started": false,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2026-10-27T19:08:16Z",
+            "owner_name": "Evannn",
+            "description": "National Sarcasm Society: Like we care",
+            "rules": "1: Your opinion has been noted, filed, and immediately shredded.\n2: If we look like we're listening, please assume we are planning our escape.\n3: Sincerity is strictly prohibited. Violators will be mocked mercilessly.\n4: If you ask a stupid question, prepare for a masterpiece of a fictional answer.\n5: Please keep your enthusiasm to yourself we’re allergic.",
+            "air_speakers": 0,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "हिन्दी, हिंदी",
+              "is_special": false,
+              "code": "hi",
+              "title_en": "Hindi",
+              "title": "Hindi"
+            },
+            "created": "2026-10-27T19:08:16Z",
+            "url": "https://wakie.com/club/6ae0f6a09f8893e1ec7c2440",
+            "avatars": [],
+            "avatar": "https://club-avatars.wak.ie/S6jOZSLpcMgmkOAc1MhjwGDLJF7Afg6B/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "6590f41a128a2c3c3986d51f",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 409
+            },
+            "title": "11:11 trippin 🛸👽",
+            "air_participants": 8,
+            "question": "What are you escaping from?",
+            "is_air_started": true,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2023-12-31T04:54:50Z",
+            "owner_name": "Infigypsyflysoulpsyflywayne 🛸👽",
+            "description": "🌿 High Vibes Only 🌞\nA chill circle of open minds, hazy nights, and good energy. We’re here for the laughs, the deep convos, the spontaneous playlists, and the kind of peace only good herb and better company can bring. No drama, no pressure — just a cloud of calm where everyone’s welcome to spark up and vibe out. ✌️💨",
+            "rules": "🌬️ Group Rules – Chill Vibes & Respect Zone 🌿\n\t1.\tVibes First – We’re here to laugh, chill, and float on good energy. Bring positivity, leave the drama at the door.\n\t\n2.\tDark Jokes Allowed – Humor can get twisted, and that’s okay — just know your crowd. No hate, racism, or anything that punches down.\n\t\n3.\tRespect Is Non-Negotiable – Everyone here is equal. No bullying, personal attacks, or disrespect — we’re not about that.\n\t\n4.\tNo Pressure, Just Flow – No one’s forced to talk, respond, or vibe every day. This is a safe space, not a timeline.\n\t\n5.\tZero Tolerance for Hate – Anything discriminatory, bigoted, or intentionally harmful = instant exit. We keep it clean even when it’s dirty.\n\t\n6.\tDon’t Kill the Vibe – If it’s bringing bad energy, leave it out. We’re here to elevate, not agitate.\n\t\n7.\tMemes, Music, and Madness Welcome – Share what makes you laugh or trip out — just no spam or NSFW overload.\n\n\t8. Keep It Confidential – What’s said in the circle stays in the circle. Trust builds the bond.\n\n\t9. Be Real. Be You. – No fake personas, just authentic vibes. Weird is welcome, as long as it’s respectful.",
+            "air_speakers": 6,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "English",
+              "is_special": false,
+              "code": "en",
+              "title_en": "English",
+              "title": "English"
+            },
+            "created": "2023-12-31T04:54:50Z",
+            "url": "https://wakie.com/club/6590f41a128a2c3c3986d51f",
+            "avatars": [
+              "https://avatars.wak.ie/jo8DPOV5FsPtxMNbIWZp8jiCDsf68HUQ/{size}.jpg",
+              "https://avatars.wak.ie/FRFTBOtTMlM5cJ7VvUNWyGo3nhp6enWu/{size}.jpg",
+              "https://avatars.wak.ie/YjxilM6jinrj4BuBLB1CevkdA0tkCtSk/{size}.jpg",
+              "https://avatars.wak.ie/kYRu57FNo0EQv9lBMhl8g9vjyXtqXWhT/{size}.jpg"
+            ],
+            "avatar": "https://club-avatars.wak.ie/MinmqxSyOUs72pzpZWaee3az9wqOgFu6/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "6aca5df8a114e7b701ca6f82",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 12
+            },
+            "title": "Dil toh pagal hai 🤡",
+            "air_participants": 0,
+            "question": "Will you talk or will you sing?",
+            "is_air_started": false,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2026-10-10T15:47:04Z",
+            "owner_name": "𝐒𝐭𝐚𝐫 🌟",
+            "description": "Anyone can talk or sing here.",
+            "rules": "● Anyone can talk.\n\n● Anyone can sing.",
+            "air_speakers": 0,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "हिन्दी, हिंदी",
+              "is_special": false,
+              "code": "hi",
+              "title_en": "Hindi",
+              "title": "Hindi"
+            },
+            "created": "2026-10-10T15:47:04Z",
+            "url": "https://wakie.com/club/6aca5df8a114e7b701ca6f82",
+            "avatars": [],
+            "avatar": "https://club-avatars.wak.ie/gFpbktM7hRsq1YR7AE4TUdKtpkd6sS6d/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "69e75cf646c0cd4b4d930d62",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 57
+            },
+            "title": "Decent Conversationss",
+            "air_participants": 0,
+            "question": "Kyun hi Join karna hai tumhe ye Boring Club 😒😏 ? (Only speakers are welcome 😏)",
+            "is_air_started": false,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2026-04-21T11:18:14Z",
+            "owner_name": "Gaurav Gupta",
+            "description": "\"Welcome to The Most Boring Club on Wakie 😌😇\"\n\nFor Only 25+ (restrictions are diluted if somebody is not of age but mature enough to talk)\n\nJust Casual Talk with Complete Decency\n\nNo Gaali, No Stalking (not a single abusive word)\n\nNo Political Or Religious Discussion (any kind of, not evan a single use of word) 👎\n\nLeechers and Laundiyabaj are not allowed",
+            "rules": "",
+            "air_speakers": 0,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "हिन्दी, हिंदी",
+              "is_special": false,
+              "code": "hi",
+              "title_en": "Hindi",
+              "title": "Hindi"
+            },
+            "created": "2026-04-21T11:18:14Z",
+            "url": "https://wakie.com/club/69e75cf646c0cd4b4d930d62",
+            "avatars": [],
+            "avatar": "https://club-avatars.wak.ie/P7vSKuL7SqEFqOOJk5kNWFQpup8hEXNh/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "6b1fa3a546c0cdabc90f4626",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 15
+            },
+            "title": "𝐀𝐑𝐎𝐔𝐍𝐃 𝐔𝐒 ✨",
+            "air_participants": 0,
+            "question": "Are you happy being alone ?",
+            "is_air_started": false,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2026-12-14T08:07:01Z",
+            "owner_name": "𝙳𝚒𝚕",
+            "description": "✨ 𝐀𝐑𝐎𝐔𝐍𝐃 𝐔𝐒 🌍\n\nA little corner of the world where strangers become friends.\n\nDifferent countries, different cultures, different stories — but one place to connect.\n\nCome to talk, laugh, share music, exchange thoughts and make genuine friendships.\n\n❤️ Respect Everyone\n🌍 All Countries Welcome\n🤝 No Judgement, No Hate\n✨ Just Friendship & Good Vibes\n\nYour country doesn't matter. Your vibe does!",
+            "rules": "Come with a good vibe, leave your ego outside. Everyone deserves respect here.🌻",
+            "air_speakers": 0,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "हिन्दी, हिंदी",
+              "is_special": false,
+              "code": "hi",
+              "title_en": "Hindi",
+              "title": "Hindi"
+            },
+            "created": "2026-12-14T08:07:01Z",
+            "url": "https://wakie.com/club/6b1fa3a546c0cdabc90f4626",
+            "avatars": [],
+            "avatar": "https://club-avatars.wak.ie/3jaCUDyACUUhHlfNKWgaMY5Tgis3u608/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "6b1754aeeef030b846422820",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 71
+            },
+            "title": "The Knowledge Seeker",
+            "air_participants": 0,
+            "question": "🎖️ CLUB COMMITMENT🎖\n\nHave you carefully read, understood, and agreed to Abide by All 🏅10 Golden Rules🏅of the Club?",
+            "is_air_started": false,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2026-12-08T00:51:58Z",
+            "owner_name": "Mr.Fox",
+            "description": "🌍 UNIVERSAL BROTHERHOOD🌍\nOne Humanity, One Truth.\nOne Standard for All.\n\nWhat if You Could Explore Four Different Perspectives before Deciding How To Lead Your Life?\n\nWe Bring you Four Doors🚪 To Explore:\n4   Answers 📚\nTo Your One Question.❓️\n\n1st Door🚪\nEshwar & Bhagwan's\nSanatan perspective. \nThe Oldest Great Vedic Religion\n\n2nd Door 🚪\n Father & Jesus( Peace be upon him)\nChristian perspective. \nThe Largest Religion \n\n3rd Door🚪\nAllah & Prophet's(Peace upon Them)\nIslamic perspective.\nThe Latest Growing Religion\n\n4th Door 🚪\nUnknown — Only Science \nA perspective guided by scientific inquiry and evidence.\n\n______________《》______________\n\nHave you Ever Seriously Asked\nYourself  Just 3 QUESTION. \n\n 1)The Journey Begins With One Question: What is your ultimate destination?\n\n 2) Where Are You Ultimately Heading?\n● Moksha / Afterlife / Barzakh.\n● Swarg / Heaven / Jannah .\n● Narak / Hell  / Dozakh .\n● Do you believe there is nothing Beyond this life.\n\n3) Have You Ever Stepped Beyond Your familiar beliefs, explored different perspectives, questioned your own convictions, and sincerely reflected on what awaits you after death?\n\n_____________《》____________\n\n✨️Our Mission ✨️\n\nWe are Not Here to Force a Belief, we are Not here to Declare one Door is superior . Or Not here to decide your Destiny \n\nWe are here To Let You \nExplore All Four Perspectives.\n While you Use your:\n● Reason to Understand.\n● Logic to Evaluate.\n● Faith to Explore spiritual possibilities.\n● Critical Thinking to challenge Assumptions.\n\nAnd make ur choice with free will.\n\n🧠The brain of Club 🧠\nWe are here to Encourage you to Explore life's biggest questions, understand different perspectives,\n\n❤️ The Heart of club ❤️\nDistinguish right from wrong, and develop the wisdom to govern your own life.\n\n⏳️The Final Judgment ⏳️\n\nYour Life. \nYour Choices. \nYour Consequences.\nYour Endgame.\n\nFOUR PERSPECTIVES.\nONE HUMANITY. \nONE TRUTH.\n\nWelcome to Universal Brotherhood.🤗",
+            "rules": "🎖10 GOLDEN RULES🎖\nOF UNIVERSAL BROTHERHOOD \nCLUB\n\nRule 1 🏅\nTry Sharing Your Blessings :\nBefore seeking knowledge, the Leader and Admins Request members to share their blessings of life, wisdom, and valuable experiences of Your with the club. It would be an honour for the Leader, Admins, and fellow members to learn from your journey and insights.\n\nRule 2. 🏅\nMembership and Admission:\nJoining requires prior approval from the Club Leader. Interested individuals must first have a conversation with the Leader to get their membership request approved. Once admitted, members must follow the club rules and enjoy all rights and privileges of membership.\n\nRule 3.🏅\nCommitment To Respect Every Faith :\nAll religions, beliefs, and perspectives must be respected. Religious hatred, insults, and discrimination are strictly prohibited. Every member must coexist peacefully with people of different faiths, even when they disagree with their beliefs.\n\nRule 4.🏅\nMaintain a Positive & Open Mindset\nFirst, listen to understand, not merely to question or challenge. Then apply reason, logic, knowledge, faith, and critical thinking. Ask questions without fear, remain open to different perspectives, and always be willing to learn, understand, and reconsider your own views.\n\nRule 5.🏅\n Thoughtful Responses to Seekers:\nRepresentatives of any Door ( Religion) may take adequate time to consider and formulate their answers to seekers' questions. Responses should be thoughtful, respectful, and carefully worded to avoid hurting religious sentiments, misunderstandings, or unnecessary conflicts within the club.\n\nRule 6.🏅\nUnderstand Leader 's Spot Rules :\nFollow the instructions and decisions of the club Leader and Admin's to maintain discipline, harmony, and order. Avoid unnecessary chaos, discussions that spreads hate , or target a community or controversial topics that may hurt others' religious or personal sentiments. Every discussion should take place within the boundaries of mutual respect and the club's Guidelines.\n\nRule 7🏅\nUse Freedom of Expression Responsibly:\nDo not misuse the freedom to text in the club or during 1-on-1 discussions. Comments intended to spread hate, disrespect others, or provoke reactions will be removed by the Leader or Admins. Repeated violations may result in removal from the club. \n\nRule 8🏅\nNo Personal Attacks:\nEither on text or on speakers \nListen to different perspectives, accept disagreements, and never force beliefs on anyone. Challenge ideas with arguments, not individuals with insults. No ego battles or disrespect. \n\nRule 9.🏅\nHumanity Above Hatred:\nAvoid Generalise your Statements\nUnderstand ❤️Heart and 🧠 brain of Club in description. Our purpose is learning, understanding, and becoming better human beings. Peace, respect, and unity come first.\n\nRule 10.🏅\n Rituals or Religious Ceremonies:\nAny rituals, ceremonies, or acts of worship belonging to Any Door shall Not be conducted in this club. This club is exclusively dedicated to sharing knowledge, intellectual discussions, fact-based Statements, and meaningful exchanges of ideas. However Scriptural verses from the scriptures of any religion may be shared and discussed, provided they are relevant to the club's topics. The purpose must be to encourage understanding, critical thinking, learning, and the pursuit of knowledge towards Wisdom —not to promote rituals or religious practices.\n\n\nRemember🌹✨️\nA Freedom of discussion comes with a responsibility to maintain peace\nWe are here to seek understanding, not to spread hatred.",
+            "air_speakers": 0,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "English",
+              "is_special": false,
+              "code": "en",
+              "title_en": "English",
+              "title": "English"
+            },
+            "created": "2026-12-08T00:51:58Z",
+            "url": "https://wakie.com/club/6b1754aeeef030b846422820",
+            "avatars": [],
+            "avatar": "https://club-avatars.wak.ie/GsxfE8lRaosrtzNlAFjOLULfPEBgsSTE/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "6b000e32537b7d22aca53866",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 218
+            },
+            "title": "Selectivelyy Semi-Permeable",
+            "air_participants": 0,
+            "question": "",
+            "is_air_started": false,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2026-11-20T09:09:06Z",
+            "owner_name": "Kallu Pahalwaan",
+            "description": "A bunch of unpaid therapists and professional troublemakers.",
+            "rules": "",
+            "air_speakers": 0,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "हिन्दी, हिंदी",
+              "is_special": false,
+              "code": "hi",
+              "title_en": "Hindi",
+              "title": "Hindi"
+            },
+            "created": "2026-11-20T09:09:06Z",
+            "url": "https://wakie.com/club/6b000e32537b7d22aca53866",
+            "avatars": [],
+            "avatar": "https://club-avatars.wak.ie/4wcXgMGsvmElaTzlj7cmkxzbjbapxBaN/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "6aff3dcda61437fed92bf647",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 17
+            },
+            "title": "Testo",
+            "air_participants": 0,
+            "question": "",
+            "is_air_started": false,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2026-11-19T18:19:57Z",
+            "owner_name": "𝐏𝐄𝐀𝐃𝐎",
+            "description": "Molesters in the house baby………",
+            "rules": "",
+            "air_speakers": 0,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "English",
+              "is_special": false,
+              "code": "en",
+              "title_en": "English",
+              "title": "English"
+            },
+            "created": "2026-11-19T18:19:57Z",
+            "url": "https://wakie.com/club/6aff3dcda61437fed92bf647",
+            "avatars": [],
+            "avatar": "https://club-avatars.wak.ie/9g5U7jM4YUwPI0VDxvluUiMlIj3YOtFu/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "6797d751c1a115f322bcc191",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 72
+            },
+            "title": "𝑴𝒆𝒓𝒂𝒌𝒊 ✨",
+            "air_participants": 0,
+            "question": "What drew you to Meraki✨?",
+            "is_air_started": false,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2025-01-27T18:58:25Z",
+            "owner_name": "𝔹𝕝𝕒𝕔𝕜 ℙ𝕖𝕒𝕣𝕝 ❤︎",
+            "description": "Welcome to Meraki! ✨\n\nMeraki means to do something with soul, we believe in pouring our heart and soul into everything we do.\n\nLife is serious enough. Let’s make this little corner happier!\nFriends, fun, conversations and positive energy. \nDifferent people, different stories, one happy place.",
+            "rules": "❤️ Let’s keep Meraki a happy and peaceful place. Respect everyone, be kind with your words, and treat others the way you’d like to be treated. No abusing, bullying, insulting, hate or unnecessary drama. Respect everyone’s opinions, privacy and feelings.\n\nWe’re here to make friends, laugh and enjoy good conversations. Spread love, not negativity. Let’s make everyone feel welcome! ✨",
+            "air_speakers": 0,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "English",
+              "is_special": false,
+              "code": "en",
+              "title_en": "English",
+              "title": "English"
+            },
+            "created": "2025-01-27T18:58:25Z",
+            "url": "https://wakie.com/club/6797d751c1a115f322bcc191",
+            "avatars": [],
+            "avatar": "https://club-avatars.wak.ie/AC9k5xHlmYfYvPdnpaIVjml4NajeqtVn/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "6b17f25346c0cd385a362e82",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 63
+            },
+            "title": "𝒜 𝐿𝒾𝓉𝓉𝓁𝑒 𝐸𝓁𝓈𝑒𝓌𝒽𝑒𝓇𝑒 🥂",
+            "air_participants": 0,
+            "question": "If your ex was a food….what food would they be?😭",
+            "is_air_started": false,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2026-12-08T12:04:35Z",
+            "owner_name": "𝘉𝘭𝘰𝘰𝘮𝘪𝘦🌸",
+            "description": "A little world away from the world ♡",
+            "rules": "🖤 Club Rules\n1.Respect everyone. Basic human decency is mandatory.\n2.Respect personal boundaries and privacy.\n3.No bullying, harassment or unnecessary drama.\n4.No unsolicited flirting or inappropriate behaviour.\n5.No spamming or attention-seeking.\n6.Respect differences and opinions.\n7.Keep private conversations confidential.\n8.leaders decisions is final.",
+            "air_speakers": 0,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "हिन्दी, हिंदी",
+              "is_special": false,
+              "code": "hi",
+              "title_en": "Hindi",
+              "title": "Hindi"
+            },
+            "created": "2026-12-08T12:04:35Z",
+            "url": "https://wakie.com/club/6b17f25346c0cd385a362e82",
+            "avatars": [],
+            "avatar": "https://club-avatars.wak.ie/8pCnKNrKUmrejvEIUrCpeUaMKFZNzUjP/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "6ae4fccc8b1e4ed58f95d6ae",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 155
+            },
+            "title": "Off the Record",
+            "air_participants": 5,
+            "question": "What track defines your frequency when the rest of the world goes quiet?",
+            "is_air_started": true,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2026-10-30T20:23:40Z",
+            "owner_name": "SilverFox",
+            "description": "Tied to the music, bound by the vibe.",
+            "rules": "",
+            "air_speakers": 1,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "English",
+              "is_special": false,
+              "code": "en",
+              "title_en": "English",
+              "title": "English"
+            },
+            "created": "2026-10-30T20:23:40Z",
+            "url": "https://wakie.com/club/6ae4fccc8b1e4ed58f95d6ae",
+            "avatars": [
+              "https://avatars.wak.ie/gd4vfWHEWAwSdy8gHpiyfZ86cis1nusb/{size}.jpg"
+            ],
+            "avatar": "https://club-avatars.wak.ie/hs7L9chwrsM7NLMQCSG6kfdkm4B4HEwv/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "6ae8e7bb9f8893d48a46855d",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 256
+            },
+            "title": "Only Meditation",
+            "air_participants": 7,
+            "question": "Wanna meditate?",
+            "is_air_started": true,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2026-11-02T19:42:51Z",
+            "owner_name": "Kenn",
+            "description": "📍Do meditation, avoid medication.\n\nMeditation basically forces you to sit in total silence with your own chaotic thoughts so you can magically achieve the real you.\n\n🔺🔺🔺🔺🔺🔺🔺🔺🔺🔺🔺🔺🔺\n\n📍What it does : \n\nPrefrontal Thickness: It thickens the gray matter in your brain's executive suite, helping you plan your day with elite precision before entirely wasting it.\n\nBlood Pressure Drop: It activates the parasympathetic nervous system, lowering your heart rate so you can remain perfectly calm while your boss passive-aggressively critiques your performance.\n\nThe \"Witness\" State: You learn to observe your thoughts without reacting, meaning you can watch a bad idea enter your mind, agree it is a bad idea, and then do it anyway.\n\nPain Resiliency: It alters how your brain processes physical discomfort, allowing you to tolerate a cramped leg muscle while convincing yourself you are achieving enlightenment.\n\nInsomnia Cure: You trade your midnight spiral about that embarrassing thing you said in 2012 for the privilege of passing out early and waking up to the exact same life.\n\nAttention Hoarding: It trains your brain to focus on a single breath, which is incredibly useful for the three seconds before you check your phone again.\n\nEgo Dissolution: You briefly experience the profound realization that \"you\" do not exist, only to immediately brag to your friends about how spiritual you have become.\n\nCellular Longevity: It protects your telomeres to theoretically slow down aging, ensuring you live much longer to endure even more meditation sessions.",
+            "rules": "",
+            "air_speakers": 4,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "English",
+              "is_special": false,
+              "code": "en",
+              "title_en": "English",
+              "title": "English"
+            },
+            "created": "2026-11-02T19:42:51Z",
+            "url": "https://wakie.com/club/6ae8e7bb9f8893d48a46855d",
+            "avatars": [
+              "https://avatars.wak.ie/N0d5JZ1ApG8YD3a0u9QeQUp5Cmt9woBZ/{size}.jpg",
+              "https://avatars.wak.ie/JTDKqVLH3PTgW6BbwbhIJz5xeBSQWMSk/{size}.jpg",
+              "https://avatars.wak.ie/0xIjdCV9Jg2RM3uNCgYljlG1n2IcHwNx/{size}.jpg",
+              "https://avatars.wak.ie/0YM11Nj9eKsTj4I9sn5ACjE7suCAWzVd/{size}.jpg"
+            ],
+            "avatar": "https://club-avatars.wak.ie/ypPg8wU9imGsy5wE2n2S0BQQrsxqyql6/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "6a59ea8e8b1e4e7925589dbf",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 174
+            },
+            "title": "\"𝓚𝓸𝓯𝓯𝓮𝓮'𝓼☕𝓒𝓪𝓯𝓮\"",
+            "air_participants": 0,
+            "question": "Koffee friends only...",
+            "is_air_started": false,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2026-07-17T08:40:46Z",
+            "owner_name": "\"𝒦ℴ𝒻𝒻ℯℯ\"",
+            "description": "\"𝓝𝓸𝓻𝓶𝓪𝓵 𝓲𝓼 𝓫𝓸𝓪𝓻𝓲𝓷𝓰 𝔀𝓮 𝓹𝓻𝓮𝓯𝓮𝓻 𝓜𝓪𝓭𝓷𝓮𝓼𝓼.\"",
+            "rules": "",
+            "air_speakers": 0,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "हिन्दी, हिंदी",
+              "is_special": false,
+              "code": "hi",
+              "title_en": "Hindi",
+              "title": "Hindi"
+            },
+            "created": "2026-07-17T08:40:46Z",
+            "url": "https://wakie.com/club/6a59ea8e8b1e4e7925589dbf",
+            "avatars": [],
+            "avatar": "https://club-avatars.wak.ie/Y67o9Ik3SiCctO7yRVsvstVC9i4LPct1/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "6ae8bd9c46c0cde7c1336525",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 126
+            },
+            "title": "🗿 𝙱𝚊𝚔𝚌𝚑𝚘𝚍𝚒𝚜𝚝𝚊𝚗 🔥",
+            "air_participants": 0,
+            "question": "Aaye ho toh seh paoge? 😈🔥",
+            "is_air_started": false,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2026-11-02T16:43:08Z",
+            "owner_name": "𝐋𝐀𝐀𝐋 𝐌𝐈𝐑𝐂𝐇𝐈🌶️",
+            "description": "🗿 𝙰𝚊𝚢𝚎 𝚑𝚘, 𝚝𝚘𝚑 𝚜𝚎𝚑𝚗𝚊 𝚑𝚘𝚐𝚊. 🔥",
+            "rules": "🗿🔥 𝙱𝚊𝚔𝚌𝚑𝚘𝚍𝚒𝚜𝚝𝚊𝚗\n\n𝟶𝟷. 😂 𝘽𝙖𝙠𝙘𝙝𝙤𝙙𝙞 𝙐𝙣𝙡𝙞𝙢𝙞𝙩𝙚𝙙\n𝘚𝘦𝘳𝘪𝘰𝘶𝘴 𝘳𝘦𝘩𝘯𝘢 𝘩𝘢𝘪 𝘵𝘰𝘩 𝘸𝘳𝘰𝘯𝘨 𝘢𝘥𝘥𝘳𝘦𝘴𝘴 𝘱𝘦 𝘢𝘢𝘺𝘦 𝘩𝘰.\n\n𝟶𝟸. 🔥 𝙍𝙤𝙖𝙨𝙩 𝙎𝙖𝙗𝙠𝙞 𝙃𝙤𝙜𝙞\n𝘈𝘱𝘯𝘪 𝘣𝘢𝘢𝘳𝘪 𝘱𝘦 𝘷𝘪𝘤𝘵𝘪𝘮 𝘤𝘢𝘳𝘥 𝘨𝘩𝘢𝘳 𝘱𝘦 𝘤𝘩𝘩𝘰𝘥𝘯𝘢.\n\n𝟶𝟹. 😏 𝙉𝙖𝙪𝙜𝙝𝙩𝙮 𝙏𝙖𝙡𝙠𝙨 𝘼𝙡𝙡𝙤𝙬𝙚𝙙\n𝘔𝘢𝘴𝘵𝘪 𝘤𝘩𝘢𝘭𝘦𝘨𝘪, 𝘣𝘰𝘶𝘯𝘥𝘢𝘳𝘪𝘦𝘴 𝘵𝘰𝘥𝘯𝘢 𝘯𝘢𝘩𝘪.\n\n𝟶𝟺. 🚫 𝙉𝙤 𝙃𝙖𝙩𝙚, 𝙉𝙤 𝙃𝙖𝙧𝙖𝙨𝙨𝙢𝙚𝙣𝙩\n𝘙𝘰𝘢𝘴𝘵 𝘬𝘢𝘳𝘰, 𝘬𝘪𝘴𝘪 𝘬𝘰 𝘨𝘦𝘯𝘶𝘪𝘯𝘦𝘭𝘺 𝘵𝘢𝘳𝘨𝘦𝘵 𝘮𝘢𝘵 𝘬𝘢𝘳𝘰.\n\n𝟶𝟻. 👑 𝘼𝙙𝙢𝙞𝙣 𝙁𝙞𝙣𝙖𝙡\n𝘔𝘶𝘵𝘦, 𝘬𝘪𝘤𝘬 𝘺𝘢 𝘣𝘢𝘯 — 𝘥𝘦𝘮𝘰𝘤𝘳𝘢𝘤𝘺 𝘺𝘢𝘩𝘢𝘯 𝘭𝘪𝘮𝘪𝘵𝘦𝘥 𝘦𝘥𝘪𝘵𝘪𝘰𝘯 𝘩𝘢𝘪. 💀",
+            "air_speakers": 0,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "English",
+              "is_special": false,
+              "code": "en",
+              "title_en": "English",
+              "title": "English"
+            },
+            "created": "2026-11-02T16:43:08Z",
+            "url": "https://wakie.com/club/6ae8bd9c46c0cde7c1336525",
+            "avatars": [],
+            "avatar": "https://club-avatars.wak.ie/an0aM0wZIFU01LRBPdr9HsgjMwYqV5Dp/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "6b0457c39f8893f9f5531b00",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 31
+            },
+            "title": "Study with Happy Soul 📚📚🙂",
+            "air_participants": 0,
+            "question": "",
+            "is_air_started": false,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2026-11-23T15:12:03Z",
+            "owner_name": "Happy soul",
+            "description": "Welcome to the Study With Me Club\nA dedicated, distraction-free space for students and learners to stay accountable, build consistency, and reach their goals together.\n\nTo maintain a productive environment for everyone, please follow these core rules:\n\n1. Audio & Mic Discipline\n\nStrict Mute Policy: Keep your microphone muted during active study blocks. Unmuted mics with background noise will be muted by moderators without warning.\nBreak-Time Conversations: Save introductions, questions, and casual chats for scheduled breaks or the first and last 5 minutes of the session.\nClean Audio: When unmuted during breaks, ensure you are in a quiet space—no eating, loud music, or background TV.\n\n2. Session Flow & Accountability\n\nFollow the Timer: Sessions run on structured focus intervals (e.g., Pomodoro 50/10 or 25/5). Please respect the host’s pacing and announcements.\nSet Your Intentions: Briefly share your study goal at the start of the session and check in on your progress during breaks to build mutual accountability.\nRespect Late Joins: If you join mid-session, enter silently on mute and wait until the break to introduce yourself.\n\n3. Community Standards & Safety \n\nStudy-Only Zone: This club is strictly for focus and productivity—not dating, flirting, or casual hanging out. Unsolicited DMs to members are prohibited.\nMutual Respect: Treat every member with kindness regardless of their age, background, or what they are studying. Zero tolerance for toxicity, judgment, or harassment.\nNo Spam or Promotions: Do not share external links, invite links to other clubs, or self-promotions without moderator approval.\n\nEnforcement: First-time minor disruptions receive a reminder or mute. Repeated violations or disrespectful behavior will result in immediate removal from the room and club.\n\nGrab your notes, mute your mic, and let’s get to work!",
+            "rules": "📌 Study with a Happy Soul — Session Rules (50-Min Slots)\n\n• Start & End: Drop your Study/WFH target at the start of the slot, and update your progress after the 50 minutes end. ⏱️📚\n• Mics & Chat: Keep your mic muted if on air. Zero talking or unnecessary comments during the 50-minute session. 🎙️🚫\n• Strictly No Flirting: Flirting or distracting messages will lead to immediate removal and membership revocation. ❌🚨\n• New Listeners (How to Join): Wait patiently! We only add sincere members through two paths:\n\n1. Show consistency and good behavior as a listener for 3 days, OR\n2. Answer clearly why you want to join our club along with what you are preparing for or working on—genuine answers will be approved. 📝✨",
+            "air_speakers": 0,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "English",
+              "is_special": false,
+              "code": "en",
+              "title_en": "English",
+              "title": "English"
+            },
+            "created": "2026-11-23T15:12:03Z",
+            "url": "https://wakie.com/club/6b0457c39f8893f9f5531b00",
+            "avatars": [],
+            "avatar": "https://club-avatars.wak.ie/ZkN5UiVPygSA9ggUy980n68xxDuChMTN/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "6b0da4509f88932706eece1c",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 39
+            },
+            "title": "The Curious Mind ☄️",
+            "air_participants": 0,
+            "question": "",
+            "is_air_started": false,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2026-11-30T16:29:04Z",
+            "owner_name": "Sunflower 🌻",
+            "description": "A place for curious minds, wild thoughts, deep conversations, and questions without limits. Think freely, question everything, and never stop wondering. 🧠✨",
+            "rules": "1.Think before you speak. Rare skill, we know.\n2.Stupid questions are welcome. Stupid attitudes aren't.\n\n3.Respect opinions, even the ones that hurt your brain.\n\n4.No drama, we're curious, not unemployed.",
+            "air_speakers": 0,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "English",
+              "is_special": false,
+              "code": "en",
+              "title_en": "English",
+              "title": "English"
+            },
+            "created": "2026-11-30T16:29:04Z",
+            "url": "https://wakie.com/club/6b0da4509f88932706eece1c",
+            "avatars": [],
+            "avatar": "https://club-avatars.wak.ie/wpQvIbpeQUjjNSSm4pYD2TkshNCYtLHF/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "6a70cbf9a114e76432869e16",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 49
+            },
+            "title": "𝖣𝗲𝗵𝙖𝘁𝗶 G𝙖𝗻𝗀 ✌🏻",
+            "air_participants": 3,
+            "question": "Favorite dish ? And song !",
+            "is_air_started": true,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2026-08-03T17:12:25Z",
+            "owner_name": "P A N T H E R",
+            "description": "💀Welcome to DEHAATI GANG 💀\n\nThe official headquarters of besura singing, bhayanak bakwaas, and questionable life decisions. 🎤😂\n\nAao gaao, chill karo, bakchodi karo, aur naye dost banao. Chahe sur mile ya na mile, confidence full hona chahiye.\n\n⚠️ Rules?\n• Tameez bahar chhod aana.\n• Drama allowed nahi, bakchodi unlimited.\n• Judge mat karo...\n\nSabki singing equally dangerous hai. 😭🎶\n\nWarning:\n\nJoin at your own risk.\n\nYou may leave with a bigger playlist, zero sleep, and a few new idiots to call friends. 🍻🔥",
+            "rules": "",
+            "air_speakers": 3,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "English",
+              "is_special": false,
+              "code": "en",
+              "title_en": "English",
+              "title": "English"
+            },
+            "created": "2026-08-03T17:12:25Z",
+            "url": "https://wakie.com/club/6a70cbf9a114e76432869e16",
+            "avatars": [
+              "https://avatars.wak.ie/NMDaCzMPrQkSQKMKFMhtl60hJlEpGIml/{size}.jpg",
+              "https://avatars.wak.ie/6kKHUrm8PwLbp9l2dOVT0dy5KumdR1Ph/{size}.jpg",
+              "https://avatars.wak.ie/yN7F78Fus4QEzFnvst6tqp3jouKjJMa4/{size}.jpg"
+            ],
+            "avatar": "https://club-avatars.wak.ie/gpxZgu05NA2EcyBeXBIOLxTxcnI56sDk/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "6ac1fd98537b7d0ef3a64e89",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 145
+            },
+            "title": "Beautifully unsorted ✨ 🪷",
+            "air_participants": 0,
+            "question": "Tea or coffee?",
+            "is_air_started": false,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2026-10-04T07:17:44Z",
+            "owner_name": "𝒎𝒆𝒕𝒂𝒏𝒐𝒊𝒂",
+            "description": "🌷 A Little Introduction to Our Club!\n\nThe primary purpose of this club is to have fun, meaningful and sometimes random discussions about different things — society, philosophy, psychology, life, relationships, mental health, current affairs and pretty much anything that makes us think! 🧠✨\nAnd yes, sometimes we'll take a break from all that intellectual energy and play some games, have fun and be a little silly. 😂\nBut we have a few tiny ground rules:\n🌼 No outside gossip.\n🌼 No unnecessary drama.\n🌼 Respect everyone's opinions, even when we disagree.\n🌼 Let's keep the space friendly, safe and comfortable for everyone.\n\nWant kalesh? Sorry, not allowed here. 😭\nWant meaningful debates? Always welcome!\nWant to play games? Absolutely!\nWant to share random thoughts? Please do!\n\nLet's make this a little corner where we learn, laugh, disagree respectfully and grow together. No drama, just good conversations and good vibes. 🌻💗\n💥\n🪩\n💤\n🫥\n.jo gaali dega usko revoke kr dungi ..n uske baad offend na hona ..if gaali me control nhi then member na bne..if member bn gaye ho to gaali nhi doge ...fight Krna hai kro but gaali nhi ...\nClearly bol di hu .\n\nKoi kisika dushman ho .. doesn't mean ki mai mere club me aane na du ..jbtak es club me koi prblm create nhi karega tbtak it's ok ..\n\nDhanyabbaaad",
+            "rules": "Pehle thora baat kre fir club me add kra jayega ..\nNo gaali . especially dada dadi Nana Nani  maa behen baap Bhai wife and pati k gaali nhi chalegi ..",
+            "air_speakers": 0,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "English",
+              "is_special": false,
+              "code": "en",
+              "title_en": "English",
+              "title": "English"
+            },
+            "created": "2026-10-04T07:17:44Z",
+            "url": "https://wakie.com/club/6ac1fd98537b7d0ef3a64e89",
+            "avatars": [],
+            "avatar": "https://club-avatars.wak.ie/XmCE1gRq5NvIgK6Gd6YpgkYPfI7T7MYz/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "647085e46cb5163185f3b813",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 19
+            },
+            "title": "EHIPASSIKO\nCome. See. Experience.🧘",
+            "air_participants": 0,
+            "question": "",
+            "is_air_started": false,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2023-05-26T10:11:48Z",
+            "owner_name": "Tortuga🤦🏽‍♀️",
+            "description": "\"As the moon waxes and wanes, so too does all that arises... fleeting like mist.\nIn the stillness of upekkhā, the wise one neither clings nor rejects...only watches,\nknowing deeply: This too shall pass.\"🧘🧘🧘",
+            "rules": "1. Come, see & share.\nShare your meditation experiences, insights, Dhamma thoughts, questions, books, quotes, or anything that deepens awareness.\n\n\n2. Experience, don't preach.\nEhipassiko means “Come and see.” Share what you have experienced rather than telling others what they must believe.\n\n\n3. Be respectful to your fellow hoo-mans 🐥\nDifferent experiences, beliefs and perspectives are welcome. No judging, mocking or forcing opinions.\n\n4. Observe before you react. 👀\nA little practice of Sati → Samatā: pause, observe, then respond.\n\n5. Keep it confidential. 🤫\nPersonal experiences shared in the circle stay within the circle.\n\n\n6. No spiritual competition. 😄\nNo “my meditation is deeper than yours,” no enlightenment rankings, and absolutely no “I became an Arhant yesterday.” 😂\n\n\n7. Keep discussions Dhamma-oriented.\nPhilosophy, psychology, science, meditation, literature and relevant life experiences are welcome when they help us understand ourselves and reality more clearly.\n\n\n8. Maximum 20 members.\nSmall circle, deeper conversation. 🌿\n\n9. Everyone gets space.\nListen as much as you speak. No one should have to fight for a seat in the conversation or for a moment of silence. 😌\n\n\n10. The golden rule: Ehipassiko.\nDon't blindly believe. Don't blindly reject. Come. Observe. Experience. Understand. 🪷\n\n🪷\n“Come as you are.\nSee what is.\nExperience directly.\nLeave with a little more paññā🪷",
+            "air_speakers": 0,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "English",
+              "is_special": false,
+              "code": "en",
+              "title_en": "English",
+              "title": "English"
+            },
+            "created": "2023-05-26T10:11:48Z",
+            "url": "https://wakie.com/club/647085e46cb5163185f3b813",
+            "avatars": [],
+            "avatar": "https://club-avatars.wak.ie/Cq7rl6eMVacwhQbR0421DpG85oFzVZuM/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "69b44f648bd6672b498f0f3d",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 72
+            },
+            "title": "𝐏𝐫𝐢𝐯𝐚𝐭𝐞 𝐂𝐥𝐮𝐛",
+            "air_participants": 0,
+            "question": "Code word batao?",
+            "is_air_started": false,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2026-03-13T17:54:44Z",
+            "owner_name": "Ɓυɳ 🍔",
+            "description": "Waise bhi kon padhta hai description.",
+            "rules": "Traffic rules toh follow karte nahi ho\nIss club ke rules kya hi follow karoge.",
+            "air_speakers": 0,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "English",
+              "is_special": false,
+              "code": "en",
+              "title_en": "English",
+              "title": "English"
+            },
+            "created": "2026-03-13T17:54:44Z",
+            "url": "https://wakie.com/club/69b44f648bd6672b498f0f3d",
+            "avatars": [],
+            "avatar": "https://club-avatars.wak.ie/mbmmb5tpovNX6eVxwGwXG1dDMWeYQoBc/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "6a775f872d705a688e84c218",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 145
+            },
+            "title": "Unsupervised Humans 😂",
+            "air_participants": 2,
+            "question": "",
+            "is_air_started": true,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2026-08-08T16:55:35Z",
+            "owner_name": "Ryan !",
+            "description": "Welcome to Unsupervised Humans \n\nA place for random conversations, questionable humour, crazy thoughts, spontaneous friendships, and beautifully chaotic minds.\n\nNo scripts, no expectations, no boring formalities. Just good vibes, unfiltered banter, laughter, and meeting interesting strangers who might become your favourite people.\n\nCome as you are. Leave with a story. 🤝",
+            "rules": "THE UNOFFICIAL RULEBOOK \n\n1. Respect Everyone – Be funny, not offensive. No personal attacks or bullying.\n\n2. No Judgement Zone – Weird thoughts and random conversations are welcome.\n\n3. Keep It Fun – Good humour, playful roasting and friendly banter encouraged.\n\n4. No Unwanted DMs – Respect people’s privacy and boundaries.\n\n5. No Spam – Avoid promotions, flooding and repetitive messages.\n\n6. No Drama Factory – Leave unnecessary fights and toxicity outside.\n\n7. Be Yourself – No fake personalities, just genuine humans.\n\n8. Admins Have the Final Say – Don’t make them regret being responsible adults. 😂\n\nGolden Rule: We’re unsupervised, not uncivilised. Have fun, be kind and keep the chaos wholesome! 🥂",
+            "air_speakers": 1,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "English",
+              "is_special": false,
+              "code": "en",
+              "title_en": "English",
+              "title": "English"
+            },
+            "created": "2026-08-08T16:55:35Z",
+            "url": "https://wakie.com/club/6a775f872d705a688e84c218",
+            "avatars": [
+              "https://avatars.wak.ie/a9hBcMQ7v1vxIbCLrzQEhZZUWragZ9EX/{size}.jpg"
+            ],
+            "avatar": "https://club-avatars.wak.ie/ESP3izZh1UeMkRhaC1mqq5W4zpy29nEZ/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "6aba264f46c0cd4dbd116152",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 99
+            },
+            "title": "The Backbenchers 😄🧿",
+            "air_participants": 0,
+            "question": "",
+            "is_air_started": false,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2026-09-28T08:33:19Z",
+            "owner_name": "TotalChaos🙃",
+            "description": "🎮 THE BACKBENCHERS 🧿😄🥳✨\n\nQuality over quantity.\nWe’re building a community, not collecting members.\n\n🎙️ ENTRY REQUIREMENT\n• Speak on air before requesting membership. Silent requests may be ignored.\n• Admins should accept requests only from people they personally know or can confidently vouch for.\n\n📜 CLUB RULES\n\n1️⃣ Respect Everyone\nTreat members, admins & leader with respect. No insulting, mocking, humiliating, bullying, flirting, or deliberately putting anyone down.\n\n2️⃣ Keep It Clean\nNo abusive, obscene, sexual, vulgar, derogatory, offensive, inappropriate, or unwanted remarks/content. Avoid unnecessary slang as well.\n\n3️⃣ No Personal Attacks\nDisagreements are okay; disrespect isn't. Debate the topic, not the person. Respect everyone's boundaries, preferences & comfort levels.\n\n4️⃣ No Unnecessary Drama\nDon't provoke, target, harass, create conflicts, or bring unnecessary negativity into the club.\n\n5️⃣ Respect Boundaries\nDo not flirt with members or make comments that may make someone uncomfortable. If someone asks you to stop a conversation or behaviour, respect their request.\n\n6️⃣ Contribute, Don’t Just Exist\nShare meaningful conversations, experiences, hobbies, knowledge, games, memes & good vibes. Inactivity may result in removal.\n\n7️⃣ Respect Reports & Moderation\nReported comments/topics may be reviewed and removed if they violate the rules. Admins should inform the concerned user when appropriate. Please respect moderation decisions.\n\n8️⃣ Rules Apply to Everyone\nMembers, admins & the leader are equally responsible for maintaining the club’s standards. Nobody gets a free pass.\n\n9️⃣ Use Common Sense\nIf something is clearly inappropriate, disrespectful, offensive, or unnecessary, don't post it simply because it isn't specifically listed here.\n\n⚠️ MEMBERSHIP MAY BE REVOKED\nFor breaking rules, abusive/sexual/inappropriate behaviour, personal attacks, disrespecting others, repeatedly ignoring moderation, or making the club uncomfortable for others.\n\n❤️ BOTTOM LINE\nBe respectful. Be genuine. Participate. Have fun.\n\nWe all come from different backgrounds, so a little respect and consideration goes a long way.\n\nRespect first. Good conversations follow. 🤝\n\nIf you cannot treat people with basic respect and decency, this club isn't for you.\n\nThank you & have fun! 🙏🏻😊",
+            "rules": "",
+            "air_speakers": 0,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "English",
+              "is_special": false,
+              "code": "en",
+              "title_en": "English",
+              "title": "English"
+            },
+            "created": "2026-09-28T08:33:19Z",
+            "url": "https://wakie.com/club/6aba264f46c0cd4dbd116152",
+            "avatars": [],
+            "avatar": "https://club-avatars.wak.ie/1pXE9FG5SzmJmf7nB7xy8sNWHcuZsy2l/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "6acce002a114e7e945adabd0",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 100
+            },
+            "title": "༺𓂃 ࣪˖ ִֶָ 𝑻𝒉𝒆 𝑺𝒊𝒍𝒆𝒏𝒕 𝑯𝒂𝒗𝒆𝒏 ࣪˖ ִֶָ𓂃༻",
+            "air_participants": 0,
+            "question": "Why do you want to join the club?",
+            "is_air_started": false,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2026-10-12T13:26:26Z",
+            "owner_name": "𖤐⃟ 𝐋𝐈𝐘𝐀𝐍𝐀 🦋",
+            "description": "🫶🏻 ━━━ 𝑾𝑬𝑳𝑪𝑶𝑴𝑬 𝑻𝑶 ━━━ 🫶🏻\n༺ 𝑻𝒉𝒆 𝑺𝒊𝒍𝒆𝒏𝒕 𝑯𝒂𝒗𝒆𝒏 ༻",
+            "rules": "1. Respect Everyone— No insults, bullying, or rude behaviour.\n2. No 18+ Content— Keep the club safe and decent.\n3. Use Decent Language — No hate speech or offensive words.\n4. Respect Privacy — Never share personal or sensitive information.\n5. No Unwanted Promotion— No advertising without permission.\n6. Follow Club Rules — Respect admins decisions.\n7. Spread Positivity— Avoid negativity, arguments, and fights.\n\n🕊️ Keep it peaceful, respectful, and full of positive vibes.🤍 uh",
+            "air_speakers": 0,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "हिन्दी, हिंदी",
+              "is_special": false,
+              "code": "hi",
+              "title_en": "Hindi",
+              "title": "Hindi"
+            },
+            "created": "2026-10-12T13:26:26Z",
+            "url": "https://wakie.com/club/6acce002a114e7e945adabd0",
+            "avatars": [],
+            "avatar": "https://club-avatars.wak.ie/PQA97UTD8hVUesOODiG7272Cf9bZ9VEz/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "6b1629b88b1e4e6624177510",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 39
+            },
+            "title": "webley🕸️",
+            "air_participants": 0,
+            "question": "wanna weave in?",
+            "is_air_started": false,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2026-12-07T03:36:24Z",
+            "owner_name": "spider🕷️🕸️",
+            "description": "m a k i n g  w e b s",
+            "rules": "",
+            "air_speakers": 0,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "हिन्दी, हिंदी",
+              "is_special": false,
+              "code": "hi",
+              "title_en": "Hindi",
+              "title": "Hindi"
+            },
+            "created": "2026-12-07T03:36:24Z",
+            "url": "https://wakie.com/club/6b1629b88b1e4e6624177510",
+            "avatars": [],
+            "avatar": "https://club-avatars.wak.ie/dsgZZSZPTziYtY8Eccpyif9MvjUc5opG/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "6b208969537b7d64b52bd690",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 13
+            },
+            "title": "🅒🅞🅞🅛🅚🅘🅓🅢",
+            "air_participants": 0,
+            "question": "",
+            "is_air_started": false,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2026-12-15T00:27:21Z",
+            "owner_name": "Nonchalant",
+            "description": "A place to chill, connect, vibe, and have fun. Good music, cool people, late-night talks, and zero drama. Just pure vibes and unforgettable memories. 🌙✨",
+            "rules": "",
+            "air_speakers": 0,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "English",
+              "is_special": false,
+              "code": "en",
+              "title_en": "English",
+              "title": "English"
+            },
+            "created": "2026-12-15T00:27:21Z",
+            "url": "https://wakie.com/club/6b208969537b7d64b52bd690",
+            "avatars": [],
+            "avatar": "https://club-avatars.wak.ie/EmZb07UoJ57pR3SJH1xpfW4NsMuwQLNN/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "6ae8a2ceeef030076fff5448",
+            "highlight_topics": false,
+            "category": "popular",
+            "stats": {
+              "favers": 0,
+              "members": 65
+            },
+            "title": "Mediocres' space",
+            "air_participants": 0,
+            "question": "Do you consider yourself an achiever, a mediocre, or a whiner (loser)?",
+            "is_air_started": false,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2026-11-02T14:48:46Z",
+            "owner_name": "Not Your Aditi🍪",
+            "description": "This is a club for all. Somewhere in our lives, we have all been mediocre at least once (or maybe all the time).\n\nAttention mostly goes to achievers or whiners. But what about the people who struggle, try to achieve a goal, yet somehow never seem to be good enough? This is your space.\n\nCome here, share stories from your life. Not just about your mediocrity, but also about that one thing you've always wanted to share with someone but never could.",
+            "rules": "They don't necessarily have to be rules, but a few are mandatory:\n\n1. Be respectful, especially when someone is sharing their stories or emotions.\n2. Be sarcastic (very much appreciated).\n3. Bohot zyada aukaat hai aapki toh kripya apne andar hi rakhiye aur club se door rahiye.\n4. Being real would be appreciated. 🙏🏻🙏🏻\n5. Most important one, any kind of disrespect towards women will not be tolerated",
+            "air_speakers": 0,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "हिन्दी, हिंदी",
+              "is_special": false,
+              "code": "hi",
+              "title_en": "Hindi",
+              "title": "Hindi"
+            },
+            "created": "2026-11-02T14:48:46Z",
+            "url": "https://wakie.com/club/6ae8a2ceeef030076fff5448",
+            "avatars": [],
+            "avatar": "https://club-avatars.wak.ie/aBhSlHSUQJFXL2AN3sZlAeR2tlZrPVdx/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "6590f41a128a2c3c3986d51f",
+            "highlight_topics": false,
+            "category": "on_air",
+            "stats": {
+              "favers": 0,
+              "members": 409
+            },
+            "title": "11:11 trippin 🛸👽",
+            "air_participants": 8,
+            "question": "What are you escaping from?",
+            "is_air_started": true,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2023-12-31T04:54:50Z",
+            "owner_name": "Infigypsyflysoulpsyflywayne 🛸👽",
+            "description": "🌿 High Vibes Only 🌞\nA chill circle of open minds, hazy nights, and good energy. We’re here for the laughs, the deep convos, the spontaneous playlists, and the kind of peace only good herb and better company can bring. No drama, no pressure — just a cloud of calm where everyone’s welcome to spark up and vibe out. ✌️💨",
+            "rules": "🌬️ Group Rules – Chill Vibes & Respect Zone 🌿\n\t1.\tVibes First – We’re here to laugh, chill, and float on good energy. Bring positivity, leave the drama at the door.\n\t\n2.\tDark Jokes Allowed – Humor can get twisted, and that’s okay — just know your crowd. No hate, racism, or anything that punches down.\n\t\n3.\tRespect Is Non-Negotiable – Everyone here is equal. No bullying, personal attacks, or disrespect — we’re not about that.\n\t\n4.\tNo Pressure, Just Flow – No one’s forced to talk, respond, or vibe every day. This is a safe space, not a timeline.\n\t\n5.\tZero Tolerance for Hate – Anything discriminatory, bigoted, or intentionally harmful = instant exit. We keep it clean even when it’s dirty.\n\t\n6.\tDon’t Kill the Vibe – If it’s bringing bad energy, leave it out. We’re here to elevate, not agitate.\n\t\n7.\tMemes, Music, and Madness Welcome – Share what makes you laugh or trip out — just no spam or NSFW overload.\n\n\t8. Keep It Confidential – What’s said in the circle stays in the circle. Trust builds the bond.\n\n\t9. Be Real. Be You. – No fake personas, just authentic vibes. Weird is welcome, as long as it’s respectful.",
+            "air_speakers": 6,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "English",
+              "is_special": false,
+              "code": "en",
+              "title_en": "English",
+              "title": "English"
+            },
+            "created": "2023-12-31T04:54:50Z",
+            "url": "https://wakie.com/club/6590f41a128a2c3c3986d51f",
+            "avatars": [
+              "https://avatars.wak.ie/jo8DPOV5FsPtxMNbIWZp8jiCDsf68HUQ/{size}.jpg",
+              "https://avatars.wak.ie/FRFTBOtTMlM5cJ7VvUNWyGo3nhp6enWu/{size}.jpg",
+              "https://avatars.wak.ie/YjxilM6jinrj4BuBLB1CevkdA0tkCtSk/{size}.jpg",
+              "https://avatars.wak.ie/kYRu57FNo0EQv9lBMhl8g9vjyXtqXWhT/{size}.jpg"
+            ],
+            "avatar": "https://club-avatars.wak.ie/MinmqxSyOUs72pzpZWaee3az9wqOgFu6/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "68b3f1d646c0cd3de1d6c2da",
+            "highlight_topics": false,
+            "category": "on_air",
+            "stats": {
+              "favers": 0,
+              "members": 951
+            },
+            "title": "🫃🏻 തന്തയും മക്കളും 👨🏻‍🍼",
+            "air_participants": 8,
+            "question": "ചായയിൽ ബിസ്കറ്റ് മുക്കുമ്പോൾ അത് മുറിഞ്ഞു വീഴാറുണ്ടോ? ☕🍪💔🤔",
+            "is_air_started": true,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2025-08-31T06:55:18Z",
+            "owner_name": "𝐙𝐀𝐍𝐓𝐀",
+            "description": "🎬 \"നമുക്ക് ചോദിക്കാനും പറയാനും ഇവിടെ ആരും ഇല്ലേ?\" 📢🥺 എന്ന് ചോദിക്കുന്നവർക്കായി ee club സമർപ്പിക്കുന്നു. ✨\n\n🫂 വായടക്കാൻ അറിയാത്ത ചുങ്കുകൾക്കും 🗣️🐒, പാരമ്പര്യമായി നാണം മാനം ഉളിപ്പ് ഉറപ്പ് ഒറ്റപൈതൃകം എന്നിവ ഇല്ലാത്തവരുടെ Fake IDs നും vare ഞങ്ങളുടെ ഹാർദ്ദവമായ സ്വാഗതം! 🌚🤝\n\n😵‍💫 കിളി പോയവരുടെ സ്വർഗം ആണ് ഈ ക്ലബ്‌. 🦜💨\n\n⚡ തലക്ക് ഷോർട്ട് സർക്യൂട്ട് പിടിച്ചിട്ട് 🔌, \"പേര് ചോദിച്ചാൽ മഴ പെയ്തില്ല\" എന്ന് മറുപടി പറയുന്നവരുടെ കേന്ദ്ര ബിന്ദു ആണ് ഈ ക്ലബ്‌. 🌧️🤡\n\n💥 തള്ളിസ്റ്റുകളുടെയും ആവശ്യത്തിന് തള്ളാൻ അറിയാത്തവരുടെയും മെയിൻ ആകർഷണം ആണ് ഈ ക്ലബ്‌. 🚜🚀\n\n🤦‍♂️ കല്യാണം കഴിക്കാത്തവരുടെയും, കഴിച്ചതിൽ പശ്ചാത്തപിക്കുന്നവരുടെയും ഔദ്യോഗിക സംഗമവേദിയാണ് ഈ ക്ലബ്‌ . 💆‍♂️💔\n\n📵 റേഞ്ച് ഇല്ലാത്ത കാട്ടിൽ ഇരുന്ന് മൈക്ക് ഓൺ ആക്കി \"ഹലോ ഹലോ കേൾക്കാമോ?\" എന്ന് മാത്രം ചോദിക്കുന്നവർക്ക് ഇവിടെ പ്രത്യേക വാർഡ് ഒരുക്കിയിട്ടുണ്ട്. 🌳🚑\n\n🎫 എല്ലാവരും കൂടെ ചിരിച്ചു കളിച്ചു ഇരിക്കുമ്പോൾ, ഒരു കാര്യവുമില്ലാതെ ലോക തോൽവികളെ പറ്റി സംസാരിച്ച് മറ്റുള്ളവരുടെ മൂഡ് കളയുന്ന 'ശോകം സ്റ്റാറുകൾക്ക്' ഇവിടെ വി.ഐ.പി സീറ്റ് ലഭ്യമാണ്. 🎻🥲👑\n\n⏳ ആലോചിച്ചു നിൽക്കാൻ സമയമില്ല. വന്നാൽ നിങ്ങൾക്ക് കൊള്ളാം, ഇല്ലെങ്കിൽ ഞങ്ങൾക്ക് കൊള്ളാം! തെന്നി അടിച്ചു വീഴാതെ ഓടി വരു സുഹൃത്തുക്കളെ 🏃‍♂️💨",
+            "rules": "എന്തേലും കാണിക്ക്. 🏌🤸🤼🤾\nകൂടിപ്പോയാൽ ഒരു റിവൊക് മെഡൽ.",
+            "air_speakers": 4,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "മലയാളം",
+              "is_special": false,
+              "code": "ml",
+              "title_en": "Malayalam",
+              "title": "Malayalam"
+            },
+            "created": "2025-08-31T06:55:18Z",
+            "url": "https://wakie.com/club/68b3f1d646c0cd3de1d6c2da",
+            "avatars": [
+              "https://avatars.wak.ie/GVLbGytgoGU6qRHkWKfvwyFF4pmXo3fB/{size}.jpg",
+              "https://avatars.wak.ie/CctMMz2e1Jz6LgSCmZyV52jzp0DkY7oO/{size}.jpg",
+              "https://avatars.wak.ie/IG2nBtGZnsVFQ2LsxPfxBuoXKPkdiBK4/{size}.jpg",
+              "https://avatars.wak.ie/BVPSdLvdOJDizErmvtuZvjHumvesTBwb/{size}.jpg"
+            ],
+            "avatar": "https://club-avatars.wak.ie/GnAEuBOvV6h303oZf5wRZdh9XwH4yL5t/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "6ae8e7bb9f8893d48a46855d",
+            "highlight_topics": false,
+            "category": "on_air",
+            "stats": {
+              "favers": 0,
+              "members": 256
+            },
+            "title": "Only Meditation",
+            "air_participants": 7,
+            "question": "Wanna meditate?",
+            "is_air_started": true,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2026-11-02T19:42:51Z",
+            "owner_name": "Kenn",
+            "description": "📍Do meditation, avoid medication.\n\nMeditation basically forces you to sit in total silence with your own chaotic thoughts so you can magically achieve the real you.\n\n🔺🔺🔺🔺🔺🔺🔺🔺🔺🔺🔺🔺🔺\n\n📍What it does : \n\nPrefrontal Thickness: It thickens the gray matter in your brain's executive suite, helping you plan your day with elite precision before entirely wasting it.\n\nBlood Pressure Drop: It activates the parasympathetic nervous system, lowering your heart rate so you can remain perfectly calm while your boss passive-aggressively critiques your performance.\n\nThe \"Witness\" State: You learn to observe your thoughts without reacting, meaning you can watch a bad idea enter your mind, agree it is a bad idea, and then do it anyway.\n\nPain Resiliency: It alters how your brain processes physical discomfort, allowing you to tolerate a cramped leg muscle while convincing yourself you are achieving enlightenment.\n\nInsomnia Cure: You trade your midnight spiral about that embarrassing thing you said in 2012 for the privilege of passing out early and waking up to the exact same life.\n\nAttention Hoarding: It trains your brain to focus on a single breath, which is incredibly useful for the three seconds before you check your phone again.\n\nEgo Dissolution: You briefly experience the profound realization that \"you\" do not exist, only to immediately brag to your friends about how spiritual you have become.\n\nCellular Longevity: It protects your telomeres to theoretically slow down aging, ensuring you live much longer to endure even more meditation sessions.",
+            "rules": "",
+            "air_speakers": 4,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "English",
+              "is_special": false,
+              "code": "en",
+              "title_en": "English",
+              "title": "English"
+            },
+            "created": "2026-11-02T19:42:51Z",
+            "url": "https://wakie.com/club/6ae8e7bb9f8893d48a46855d",
+            "avatars": [
+              "https://avatars.wak.ie/N0d5JZ1ApG8YD3a0u9QeQUp5Cmt9woBZ/{size}.jpg",
+              "https://avatars.wak.ie/JTDKqVLH3PTgW6BbwbhIJz5xeBSQWMSk/{size}.jpg",
+              "https://avatars.wak.ie/0xIjdCV9Jg2RM3uNCgYljlG1n2IcHwNx/{size}.jpg",
+              "https://avatars.wak.ie/0YM11Nj9eKsTj4I9sn5ACjE7suCAWzVd/{size}.jpg"
+            ],
+            "avatar": "https://club-avatars.wak.ie/ypPg8wU9imGsy5wE2n2S0BQQrsxqyql6/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "69dcf3608bd6679143aea9ce",
+            "highlight_topics": false,
+            "category": "on_air",
+            "stats": {
+              "favers": 0,
+              "members": 783
+            },
+            "title": "PREDATREUS",
+            "air_participants": 7,
+            "question": "Kela khanay wale request na karein.",
+            "is_air_started": true,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2026-04-13T13:45:04Z",
+            "owner_name": "PR3D4TOR",
+            "description": "Poora Paiii Ayeee💀",
+            "rules": "No Rules..\nEnjoy crow kids!\nYahan Plato khelna sakhti se mana hai",
+            "air_speakers": 5,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "اردو",
+              "is_special": false,
+              "code": "ur",
+              "title_en": "Urdu",
+              "title": "Urdu"
+            },
+            "created": "2026-04-13T13:45:04Z",
+            "url": "https://wakie.com/club/69dcf3608bd6679143aea9ce",
+            "avatars": [
+              "https://avatars.wak.ie/iDfc2Wgw9pRJjyYC7FVGNXpWoRRDxJlh/{size}.jpg",
+              "https://avatars.wak.ie/Lei1Lw4lwEPA9PSpBw148pzzTADgh5AZ/{size}.jpg",
+              "https://avatars.wak.ie/pR1jCdnYeIqj8yRd7um7Vg2P2sJpulEF/{size}.jpg",
+              "https://avatars.wak.ie/ElXwukxCqq40NIJatnVacPIYSrwdVZBJ/{size}.jpg"
+            ],
+            "avatar": "https://club-avatars.wak.ie/f7H8EXyzGdU3DPtcZ8lWyHKBLveQcza5/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "6b213b8ba389bbfc85d4ffa0",
+            "highlight_topics": false,
+            "category": "on_air",
+            "stats": {
+              "favers": 0,
+              "members": 41
+            },
+            "title": "𝗕𝗿𝗼𝗸𝗲 𝗦𝘁𝘂𝗱𝗶𝗼",
+            "air_participants": 6,
+            "question": "What's a song that perfectly describes your personality? and why?",
+            "is_air_started": true,
+            "can_be_promoted": null,
+            "type": "public",
+            "promotion_target": null,
+            "updated": "2026-12-15T13:07:23Z",
+            "owner_name": "ֶָ֢",
+            "description": "A place where music helps you heal, express yourself, and feel less alone. No pressure, no judgment\njust good music, good people, and good vibes. 🤍🎶🎶",
+            "rules": "1️⃣ Be kind. Treat everyone with respect and empathy.\n\n2️⃣ No hate or bullying. This is a safe space for everyone.\n\n3️⃣ Keep the vibe positive. Music, meaningful conversations, and support are always welcome.\n\n4️⃣ Respect different tastes. Everyone connects with different music \nno judging.\n\n5️⃣ Give people space. Not everyone wants to talk all the time, and that's okay.\n\n6️⃣ Enjoy the moment. Be yourself, discover new music, and help make this a peaceful community.\n\n7️⃣ No one will be added to club again if once leader or admin revoked 'em.",
+            "air_speakers": 1,
+            "new_topics": 0,
+            "user_club": null,
+            "language": {
+              "title_orig": "English",
+              "is_special": false,
+              "code": "en",
+              "title_en": "English",
+              "title": "English"
+            },
+            "created": "2026-12-15T13:07:23Z",
+            "url": "https://wakie.com/club/6b213b8ba389bbfc85d4ffa0",
+            "avatars": [
+              "https://avatars.wak.ie/mHhiboO3gOxUtXsxdy1omWWDa8Jz4lvf/{size}.jpg"
+            ],
+            "avatar": "https://club-avatars.wak.ie/MgBAJJPyMDOgzfWd88DKsMuujTHoBFtO/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          }
+        ],
+        "ok": true,
+        "type": "response",
+        "request_id": "probe.club.get_unified_clubs_list.1797462893527.e5qc5"
+      }
+    },
+    {
+      "action": "club.get_user_clubs_list",
+      "content": {
+        "user_id": "6b185af52d705a7ce6ec0f22",
+        "direction": "desc",
+        "limit": 5
+      },
+      "type": "response",
+      "ok": true,
+      "request_id": "probe.club.get_user_clubs_list.1797462895069.nc1es",
+      "error": null,
+      "contentKeys": "[array:2]",
+      "raw": {
+        "content": [
+          {
+            "sort_order": 1,
+            "id": "661acb21ac6e824d0d7e0511",
+            "highlight_topics": false,
+            "stats": {
+              "favers": 0,
+              "members": 4
+            },
+            "title": "✊🏻 𝐆𝐚𝐧𝐠, 𝐖𝐚𝐤𝐢𝐞 𝐁𝐫𝐚𝐯𝐞𝐡𝐞𝐚𝐫𝐭𝐬 🦾",
+            "air_participants": 0,
+            "question": "Why do you want to join?",
+            "is_air_started": false,
+            "can_be_promoted": null,
+            "type": "private",
+            "promotion_target": null,
+            "updated": "2024-10-30T03:30:07Z",
+            "owner_name": "HumbleBee 🫳🏼🐝😨",
+            "description": "Unity Gang!\n\nSystem fix kar denge! 🦾",
+            "rules": "1. Be transparent with members. No Goofy or hideous stuffs.\n2. Bros before Crows, Ladies before Daddys.",
+            "air_speakers": 0,
+            "new_topics": 11,
+            "user_club": {
+              "status": "member_accepted",
+              "ability": {
+                "can_superinvite": false
+              },
+              "roles": [
+                "member"
+              ],
+              "settings": {
+                "notify_new_topic": true,
+                "notify_new_chat": false,
+                "notify_live_talks": true
+              },
+              "club_id": "661acb21ac6e824d0d7e0511",
+              "joined": "2024-04-13T18:27:20Z",
+              "answer": null,
+              "is_blocked": false,
+              "inviter": null,
+              "id": "661acdf9c1a11508e09c83b6"
+            },
+            "language": {
+              "title_orig": "हिन्दी, हिंदी",
+              "is_special": false,
+              "code": "hi",
+              "title_en": "Hindi",
+              "title": "Hindi"
+            },
+            "created": "2024-04-13T18:12:49Z",
+            "url": "https://wakie.com/club/661acb21ac6e824d0d7e0511",
+            "avatars": [],
+            "avatar": "https://club-avatars.wak.ie/WiNsJyDSh3ZqWl81kRMPAcf2GieHOL2a/{size}.jpg",
+            "new_chats": 0,
+            "highlight_chats": false
+          },
+          {
+            "sort_order": 1,
+            "id": "620a0f0e6d0ef35c0d51e37b",
+            "highlight_topics": false,
+            "stats": {
+              "favers": 0,
+              "members": 2
+            },
+            "title": "kiss my asss",
+            "air_participants": 0,
+            "question": "",
+            "is_air_started": false,
+            "can_be_promoted": null,
+            "type": "private",
+            "promotion_target": null,
+            "updated": "2022-05-03T21:59:28Z",
+            "owner_name": "Tunnu",
+            "description": "Najxjsmalapzkx",
+            "rules": "",
+            "air_speakers": 0,
+            "new_topics": 0,
+            "user_club": {
+              "status": "member_accepted",
+              "ability": {
+                "can_superinvite": true
+              },
+              "roles": [
+                "member",
+                "admin"
+              ],
+              "settings": {
+                "notify_new_topic": true,
+                "notify_new_chat": false,
+                "notify_live_talks": true
+              },
+              "club_id": "620a0f0e6d0ef35c0d51e37b",
+              "joined": "2022-02-14T08:14:45Z",
+              "answer": null,
+              "is_blocked": false,
+              "inviter": null,
+              "id": "620a0f206d0ef35c0d51e47c"
+            },
+            "language": {
+              "title_orig": "English",
+              "is_special": false,
+              "code": "en",
+              "title_en": "English",
+              "title": "English"
+            },
+            "created": "2022-02-14T08:13:02Z",
+            "url": "https://wakie.com/club/620a0f0e6d0ef35c0d51e37b",
+            "avatars": [],
+            "avatar": null,
+            "new_chats": 0,
+            "highlight_chats": false
+          }
+        ],
+        "ok": true,
+        "type": "response",
+        "request_id": "probe.club.get_user_clubs_list.1797462895069.nc1es"
+      }
+    },
+    {
+      "action": "user.get_clubs",
+      "content": {
+        "user_id": "6b185af52d705a7ce6ec0f22"
+      },
+      "type": "response",
+      "ok": false,
+      "request_id": "probe.user.get_clubs.1797462895654.8jp5y",
+      "error": "action_404",
+      "contentKeys": [
+        "message",
+        "error"
+      ],
+      "raw": {
+        "content": {
+          "message": "Action not found.",
+          "error": "action_404"
+        },
+        "ok": false,
+        "type": "response",
+        "request_id": "probe.user.get_clubs.1797462895654.8jp5y"
+      }
+    },
+    {
+      "action": "topic.get_list",
+      "content": {
+        "user_id": "6b185af52d705a7ce6ec0f22",
+        "is_history": true,
+        "direction": "desc",
+        "limit": 5
+      },
+      "type": "response",
+      "ok": false,
+      "request_id": "probe.topic.get_list.1797462896188.32vhs",
+      "error": "action_404",
+      "contentKeys": [
+        "message",
+        "error"
+      ],
+      "raw": {
+        "content": {
+          "message": "Action not found.",
+          "error": "action_404"
+        },
+        "ok": false,
+        "type": "response",
+        "request_id": "probe.topic.get_list.1797462896188.32vhs"
+      }
+    }
+  ]
+}

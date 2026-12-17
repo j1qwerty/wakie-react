@@ -3,7 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { usersApi } from '../../services/api';
 import { UserCard, UserHistoryCard } from '../../components/users';
-import { Button, Input, PageLoader, EmptyState, Tabs, ImageModal } from '../../components/ui';
+import { Button, Input, PageLoader, EmptyState, Tabs, ImageModal, ScrollTopButton, FilterPresetChips} from '../../components/ui';
+import { useFilterPresets } from '../../hooks/useFilterPresets';
 
 const HISTORY_PAGE_SIZE = 50;
 
@@ -40,6 +41,17 @@ export function UsersPage() {
   const [search, setSearch] = useState('');
   const [onlyFavorites, setOnlyFavorites] = useState(false);
   const [onlyRenamed, setOnlyRenamed] = useState(false);
+
+  // Saved filter presets (#36) for the directory tab.
+  const { presets: userPresets, savePreset: saveUserPreset, removePreset: removeUserPreset } = useFilterPresets('users');
+  const getUserFilters = useCallback(() => ({
+    only_favorites: onlyFavorites,
+    only_renamed: onlyRenamed,
+  }), [onlyFavorites, onlyRenamed]);
+  const applyUserFilters = useCallback((f) => {
+    setOnlyFavorites(Boolean(f.only_favorites));
+    setOnlyRenamed(Boolean(f.only_renamed));
+  }, []);
 
   // History tab state (purely local DB unless user clicks Refresh on a card)
   const [historyLoading, setHistoryLoading] = useState(false);
@@ -283,6 +295,15 @@ export function UsersPage() {
             >
               Renamed ({renamedCount})
             </button>
+
+            {/* Saved filter presets (#36) */}
+            <FilterPresetChips
+              presets={userPresets}
+              onSave={saveUserPreset}
+              onRemove={removeUserPreset}
+              getFilters={getUserFilters}
+              applyFilters={applyUserFilters}
+            />
           </div>
 
           <form onSubmit={handleSearch} className="flex gap-2">
@@ -430,6 +451,7 @@ export function UsersPage() {
         title={previewImage?.title}
         subtitle={previewImage?.subtitle}
       />
+      <ScrollTopButton />
     </div>
   );
 }

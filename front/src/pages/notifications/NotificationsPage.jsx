@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { notificationsApi } from '../../services/api';
-import { Avatar, Badge, Button, Card, EmptyState, Input, PageLoader, Tabs, RichText } from '../../components/ui';
+import { Avatar, Badge, Button, Card, EmptyState, Input, PageLoader, Tabs, RichText, ScrollTopButton} from '../../components/ui';
 
 const TYPE_LABELS = {
   goto_topic: 'Mention',
@@ -239,6 +239,7 @@ export function NotificationsPage() {
           ))}
         </div>
       )}
+      <ScrollTopButton />
     </div>
   );
 }

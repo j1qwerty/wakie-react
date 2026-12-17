@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
-import { avatarApi, usernameApi, usersApi } from '../../services/api';
+import { avatarApi, usernameApi, usersApi, storageApi, syncQueueApi, profileApi } from '../../services/api';
 import {
   Avatar,
   Badge,
@@ -12,6 +12,7 @@ import {
   Modal,
   PageLoader,
 } from '../../components/ui';
+import { TrafficPanel } from '../../components/traffic';
 
 const fmtDateTime = (s) => {
   if (!s) return '—';
@@ -52,6 +53,115 @@ export function SettingsPage() {
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [clearing, setClearing] = useState(false);
   const [clearResult, setClearResult] = useState(null);
+
+  // Storage & cache usage breakdown (#31)
+  const [storageStats, setStorageStats] = useState(null);
+  const [storageLoading, setStorageLoading] = useState(false);
+
+  // Edit own profile (#26)
+  const [selfProfile, setSelfProfile] = useState(null);
+  const [profileDraftName, setProfileDraftName] = useState('');
+  const [profileDraftAbout, setProfileDraftAbout] = useState('');
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [profileMsg, setProfileMsg] = useState(null);
+
+  const loadSelfProfile = useCallback(async () => {
+    try {
+      const res = await profileApi.get();
+      const info = res.basic_info || null;
+      setSelfProfile(info);
+      if (info) {
+        setProfileDraftName(info.name || '');
+        setProfileDraftAbout(info.about || '');
+      }
+    } catch (err) {
+      console.error('Failed to load own profile:', err);
+    }
+  }, []);
+
+  const saveProfile = useCallback(async () => {
+    setProfileSaving(true);
+    setProfileMsg(null);
+    try {
+      const fields = {};
+      if (profileDraftName.trim() && profileDraftName.trim() !== (selfProfile?.name || '')) {
+        fields.name = profileDraftName.trim();
+      }
+      if (profileDraftAbout !== (selfProfile?.about || '')) {
+        fields.about = profileDraftAbout.trim();
+      }
+      if (Object.keys(fields).length === 0) {
+        setProfileMsg({ type: 'err', text: 'No changes to save.' });
+        return;
+      }
+      const res = await profileApi.update(fields);
+      setProfileMsg({ type: 'ok', text: `Profile updated (${res.updated_fields.join(', ')}).` });
+      await loadSelfProfile();
+    } catch (err) {
+      setProfileMsg({ type: 'err', text: err.message || 'Profile update failed.' });
+    } finally {
+      setProfileSaving(false);
+    }
+  }, [profileDraftName, profileDraftAbout, selfProfile, loadSelfProfile]);
+
+  useEffect(() => {
+    loadSelfProfile();
+  }, [loadSelfProfile, activeAccount]);
+
+  // Sync queue & rate-limit guard (#25)
+  const [syncQueue, setSyncQueue] = useState({ paused: false, min_interval_ms: 250, pending_ws_requests: 0 });
+  const [syncQueueBusy, setSyncQueueBusy] = useState(false);
+  const [apiFailures, setApiFailures] = useState([]);
+  const [rateLimitDraft, setRateLimitDraft] = useState('');
+
+  const loadStorageStats = useCallback(async () => {
+    setStorageLoading(true);
+    try {
+      const res = await storageApi.getStats();
+      setStorageStats(res);
+    } catch (err) {
+      console.error('Failed to load storage stats:', err);
+    } finally {
+      setStorageLoading(false);
+    }
+  }, []);
+
+  const loadSyncQueue = useCallback(async () => {
+    try {
+      const [queueRes, failuresRes] = await Promise.all([
+        syncQueueApi.get(),
+        syncQueueApi.getFailures(),
+      ]);
+      setSyncQueue(queueRes);
+      setRateLimitDraft(String(queueRes.min_interval_ms ?? 250));
+      setApiFailures(failuresRes.failures || []);
+    } catch (err) {
+      console.error('Failed to load sync queue state:', err);
+    }
+  }, []);
+
+  const updateSyncQueue = useCallback(async (fields) => {
+    setSyncQueueBusy(true);
+    setActionError(null);
+    try {
+      const res = await syncQueueApi.set(fields);
+      setSyncQueue(res);
+      if (fields.min_interval_ms !== undefined) setRateLimitDraft(String(res.min_interval_ms));
+    } catch (err) {
+      setActionError(err.message || 'Failed to update sync queue settings');
+    } finally {
+      setSyncQueueBusy(false);
+    }
+  }, []);
+
+  const clearApiFailures = useCallback(async () => {
+    try {
+      await syncQueueApi.clearFailures();
+      setApiFailures([]);
+    } catch (err) {
+      setActionError(err.message || 'Failed to clear failed API log');
+    }
+  }, []);
 
   const keepIds = useMemo(() => new Set(keepUsers.map((u) => u.user_id)), [keepUsers]);
 
@@ -102,6 +212,14 @@ export function SettingsPage() {
   useEffect(() => {
     loadAll();
   }, [loadAll, activeAccount]);
+
+  useEffect(() => {
+    loadStorageStats();
+  }, [loadStorageStats, activeAccount]);
+
+  useEffect(() => {
+    loadSyncQueue();
+  }, [loadSyncQueue, activeAccount]);
 
   const toggleKeep = useCallback(async (user, nextKeep) => {
     if (!user?.user_id) return;
@@ -238,6 +356,58 @@ export function SettingsPage() {
         </div>
       )}
 
+      <Card title="Edit your profile (#26)">
+        <div className="space-y-3">
+          {selfProfile ? (
+            <>
+              <div className="flex items-center gap-3">
+                <Avatar src={selfProfile.avatar_url} name={selfProfile.name} size="lg" />
+                <div className="text-xs text-gray-500">
+                  <div className="font-medium text-gray-700 text-sm">{selfProfile.name}</div>
+                  <div>ID: {selfProfile.user_id}</div>
+                  <div>{[selfProfile.age, selfProfile.gender, selfProfile.country].filter(Boolean).join(' · ')}</div>
+                </div>
+              </div>
+              <label className="block">
+                <span className="text-xs font-medium text-gray-600">Nickname (min 2 characters)</span>
+                <Input
+                  value={profileDraftName}
+                  onChange={(e) => setProfileDraftName(e.target.value)}
+                  placeholder="Your nickname"
+                  className="mt-1"
+                />
+              </label>
+              <label className="block">
+                <span className="text-xs font-medium text-gray-600">About / bio</span>
+                <textarea
+                  value={profileDraftAbout}
+                  onChange={(e) => setProfileDraftAbout(e.target.value)}
+                  placeholder="Tell people what you are about…"
+                  rows={2}
+                  maxLength={300}
+                  className="mt-1 w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400"
+                />
+              </label>
+              <div className="flex items-center gap-3">
+                <Button size="sm" variant="primary" loading={profileSaving} onClick={saveProfile}>
+                  Save profile
+                </Button>
+                {profileMsg && (
+                  <span className={`text-xs ${profileMsg.type === 'ok' ? 'text-green-700' : 'text-red-600'}`}>
+                    {profileMsg.text}
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-gray-400">
+                Updates are sent live to Wakie via WS <code>user.update</code> (needs connection); your profile is re-fetched right after.
+              </p>
+            </>
+          ) : (
+            <p className="text-sm text-gray-500">Loading your profile…</p>
+          )}
+        </div>
+      </Card>
+
       <Card
         title="Stealth Mode (Global Privacy Switch)"
         actions={(
@@ -259,6 +429,88 @@ export function SettingsPage() {
         </p>
       </Card>
 
+      <Card
+        title="Sync queue & rate-limit guard"
+        actions={(
+          <Button
+            size="sm"
+            variant={syncQueue.paused ? 'primary' : 'outline'}
+            loading={syncQueueBusy}
+            onClick={() => updateSyncQueue({ paused: !syncQueue.paused })}
+          >
+            {syncQueue.paused ? '▶ Resume background sync' : '⏸ Pause background sync'}
+          </Button>
+        )}
+      >
+        <div className="space-y-3">
+          <p className="text-sm text-gray-600">
+            <span className="font-semibold text-gray-800">{syncQueue.paused ? 'Background jobs are paused' : 'Background jobs are running'}</span>
+            {' '}— pausing stops feed polls, visitors/faves/notifications sync, watch feed checks, the avatar
+            download worker and scheduled post publishing, so nothing hits Wakie while you investigate or run
+            manual "Load All" fetches. Scheduled posts that come due stay pending and publish after you resume.
+          </p>
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="text-xs text-gray-600">
+              <span className="block mb-1 font-medium">Minimum interval between WS requests (ms)</span>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min={0}
+                  max={5000}
+                  step={50}
+                  value={rateLimitDraft}
+                  onChange={(e) => setRateLimitDraft(e.target.value)}
+                  className="w-24 px-2 py-1 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400"
+                  title="All WebSocket requests are serialized with at least this delay to avoid Wakie rate limits"
+                />
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={syncQueueBusy || rateLimitDraft === String(syncQueue.min_interval_ms)}
+                  onClick={() => updateSyncQueue({ min_interval_ms: rateLimitDraft })}
+                >
+                  Apply
+                </Button>
+              </div>
+            </label>
+            <span className="text-[11px] text-gray-400 pb-1.5">
+              Pending WS requests right now: <strong>{syncQueue.pending_ws_requests ?? 0}</strong>
+            </span>
+          </div>
+          <div>
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <span className="text-xs font-medium text-gray-600">
+                Failed API calls (last 200{apiFailures.length ? `, ${apiFailures.length} shown` : ''})
+              </span>
+              <div className="flex items-center gap-2">
+                <Button size="sm" variant="ghost" onClick={loadSyncQueue}>↻ Refresh</Button>
+                {apiFailures.length > 0 && (
+                  <Button size="sm" variant="ghost" onClick={clearApiFailures}>Clear log</Button>
+                )}
+              </div>
+            </div>
+            {apiFailures.length === 0 ? (
+              <p className="text-xs text-gray-400">No failed Wakie API calls recorded. Nice.</p>
+            ) : (
+              <div className="max-h-44 overflow-y-auto border border-gray-200 rounded-lg divide-y divide-gray-100">
+                {apiFailures.map((f, idx) => (
+                  <div key={`${f.at}-${idx}`} className="flex items-center gap-2 px-2.5 py-1.5 text-[11px]">
+                    <span className="text-gray-400 shrink-0">{fmtDateTime(f.at)}</span>
+                    <span className="font-mono text-gray-700 truncate shrink">{f.action}</span>
+                    <span className="px-1.5 py-0.5 rounded bg-red-50 text-red-700 border border-red-200 font-semibold shrink-0">
+                      {f.error || 'error'}
+                    </span>
+                    {f.message && (
+                      <span className="text-gray-500 truncate" title={f.message}>{f.message}</span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </Card>
+
       <div className="grid grid-cols-2 lg:grid-cols-6 gap-3">
         {statCards.map((card) => (
           <Card key={card.label} className="!p-3">
@@ -268,6 +520,70 @@ export function SettingsPage() {
           </Card>
         ))}
       </div>
+
+      <Card
+        title="Storage & cache usage"
+        actions={(
+          <Button size="sm" variant="ghost" loading={storageLoading} onClick={loadStorageStats}>
+            ↻ Re-measure
+          </Button>
+        )}
+      >
+        {storageStats ? (
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="bg-gray-50 rounded-lg p-3 border border-gray-100">
+                <div className="text-[11px] text-gray-500">Local database</div>
+                <div className="text-base font-semibold text-gray-800">{storageStats.database?.human || '—'}</div>
+                <div className="text-[10px] text-gray-400">{storageStats.database?.path}</div>
+              </div>
+              <div className="bg-gray-50 rounded-lg p-3 border border-gray-100">
+                <div className="text-[11px] text-gray-500">Cached avatars</div>
+                <div className="text-base font-semibold text-gray-800">{storageStats.avatars?.human || '—'}</div>
+                <div className="text-[10px] text-gray-400">{Number(storageStats.avatars?.files || 0).toLocaleString()} files</div>
+              </div>
+              <div className="bg-gray-50 rounded-lg p-3 border border-gray-100">
+                <div className="text-[11px] text-gray-500">Export files</div>
+                <div className="text-base font-semibold text-gray-800">{storageStats.exports?.human || '—'}</div>
+                <div className="text-[10px] text-gray-400">{Number(storageStats.exports?.files || 0).toLocaleString()} files</div>
+              </div>
+              <div className="bg-blue-50 rounded-lg p-3 border border-blue-100">
+                <div className="text-[11px] text-blue-600">Total on disk</div>
+                <div className="text-base font-semibold text-blue-800">{storageStats.total_human || '—'}</div>
+                <div className="text-[10px] text-blue-400">
+                  {fmtBytes(storageStats.total_bytes || 0)}
+                </div>
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] text-gray-500 mb-1.5">Rows stored per table</div>
+              <div className="flex flex-wrap gap-1.5">
+                {Object.entries(storageStats.tables || {})
+                  .filter(([, count]) => count !== null && count !== undefined)
+                  .sort((a, b) => b[1] - a[1])
+                  .map(([table, count]) => (
+                    <span
+                      key={table}
+                      className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full border border-gray-200 bg-white text-gray-600"
+                      title={`${table}: ${Number(count).toLocaleString()} rows`}
+                    >
+                      <span className="text-gray-400">{table}</span>
+                      <span className="font-semibold text-gray-700">{Number(count).toLocaleString()}</span>
+                    </span>
+                  ))}
+              </div>
+            </div>
+            {storageStats.generated_at && (
+              <p className="text-[10px] text-gray-400">
+                Measured {fmtDateTime(storageStats.generated_at)}. Clearing image data above frees the avatar cache
+                (keep-list users excluded).
+              </p>
+            )}
+          </div>
+        ) : (
+          <p className="text-sm text-gray-500">{storageLoading ? 'Measuring disk usage…' : 'Storage usage unavailable.'}</p>
+        )}
+      </Card>
 
       <Card title="Clear image data">
         <div className="space-y-3">

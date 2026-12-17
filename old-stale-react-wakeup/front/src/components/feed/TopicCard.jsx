@@ -1,0 +1,361 @@
+import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Avatar, Badge, ImageModal, FavoriteStarButton, WatchEyeButton, RichText, MentionedUsersStrip } from '../ui';
+import { useApp } from '../../context/AppContext';
+import { topicsApi, resolveWakieImageUrl } from '../../services/api';
+import { ReactionSummaryBar } from './ReactionSummaryBar';
+import { TopicCommentsModal } from './TopicCommentsModal';
+
+export function TopicCard({ topic, onClick, onFavoriteChange, onWatchChange, onDeleted, onBookmarkChange }) {
+  const { connected, stats } = useApp();
+  const [locallyDeleted, setLocallyDeleted] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [locallyBookmarked, setLocallyBookmarked] = useState(null);
+  const [bookmarkBusy, setBookmarkBusy] = useState(false);
+  const [showComments, setShowComments] = useState(false);
+  const [likesData, setLikesData] = useState({
+    count: topic.likes || 0,
+    users: [],
+    counters: topic.reaction_counters || {},
+    avatars: topic.reaction_avatars || {},
+    my_reaction: topic.my_reaction || null,
+  });
+  const [participantsData, setParticipantsData] = useState({ count: 0, participants: [] });
+  const [reactingTopic, setReactingTopic] = useState(false);
+  const [commentCountOverride, setCommentCountOverride] = useState(null);
+  const [previewImage, setPreviewImage] = useState(null);
+
+  const attachments = Array.isArray(topic.attachments)
+    ? topic.attachments.map(resolveWakieImageUrl).filter(Boolean)
+    : [];
+  const isDeleted = Boolean(topic.deleted) || locallyDeleted;
+  const isBookmarked = locallyBookmarked !== null ? locallyBookmarked : Boolean(topic.is_bookmarked);
+  const matchedKeywords = Array.isArray(topic.matched_keywords) ? topic.matched_keywords : [];
+  const primaryColor = matchedKeywords[0]?.highlight_color || 'amber';
+  const alertBorderMap = {
+    amber: 'bg-amber-50/40 border-amber-300 ring-1 ring-amber-200',
+    blue: 'bg-blue-50/40 border-blue-300 ring-1 ring-blue-200',
+    pink: 'bg-pink-50/40 border-pink-300 ring-1 ring-pink-200',
+    green: 'bg-emerald-50/40 border-emerald-300 ring-1 ring-emerald-200',
+    purple: 'bg-purple-50/40 border-purple-300 ring-1 ring-purple-200',
+  };
+  const ownUserId = stats?.self_user_id || '';
+  const isOwnTopic = topic.feed_type === 'my' || Boolean(ownUserId && topic.author_id === ownUserId);
+
+  const activeCounters = Object.keys(likesData.counters || {}).length > 0
+    ? likesData.counters
+    : (topic.reaction_counters || {});
+  const activeMyReaction = likesData.my_reaction !== undefined ? likesData.my_reaction : (topic.my_reaction || null);
+  const activeLikesCount = likesData.count > 0 ? likesData.count : (topic.likes || 0);
+  const displayCommentCount = commentCountOverride !== null
+    ? Math.max(commentCountOverride, Number(topic.comments) || 0)
+    : (topic.comments || 0);
+
+  const handleDelete = async (e) => {
+    e.stopPropagation();
+    if (!isOwnTopic || isDeleted || deleting) return;
+    if (!connected) {
+      alert('Connect to Wakie before deleting a topic.');
+      return;
+    }
+    if (!window.confirm('Delete this topic from Wakie? It will stay in your local database marked as deleted.')) return;
+    setDeleting(true);
+    try {
+      await topicsApi.remove(topic.topic_id);
+      setLocallyDeleted(true);
+      if (onDeleted) onDeleted(topic.topic_id);
+    } catch (err) {
+      alert(err.message || 'Could not delete topic.');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const feedTypeColors = {
+    live: 'bg-blue-100 text-blue-800',
+    personal: 'bg-purple-100 text-purple-800',
+    my: 'bg-green-100 text-green-800',
+  };
+
+  const formatDate = (dateStr) => {
+    if (!dateStr) return '';
+    const date = new Date(dateStr);
+    const now = new Date();
+    const diff = now - date;
+    const minutes = Math.floor(diff / 60000);
+    const hours = Math.floor(diff / 3600000);
+    const days = Math.floor(diff / 86400000);
+    if (minutes < 1) return 'Just now';
+    if (minutes < 60) return `${minutes}m ago`;
+    if (hours < 24) return `${hours}h ago`;
+    if (days < 7) return `${days}d ago`;
+    return date.toLocaleDateString();
+  };
+
+  const loadLikes = async (live = false) => {
+    try {
+      const [likesResp, participantsResp] = await Promise.all([
+        topicsApi.getLikes(topic.topic_id, live),
+        topicsApi.getParticipants(topic.topic_id),
+      ]);
+      if (likesResp?.likes) setLikesData(likesResp.likes);
+      setParticipantsData(participantsResp?.participants || { count: 0, participants: [] });
+    } catch (err) {
+      console.error('Failed to load likes', err);
+    }
+  };
+
+  const handleReactTopic = async (reactionType) => {
+    if (!connected || reactingTopic) return;
+    setReactingTopic(true);
+    try {
+      const res = await topicsApi.setReaction(topic.topic_id, 'topic', reactionType);
+      if (res?.likes) {
+        setLikesData(res.likes);
+      } else {
+        setLikesData((prev) => ({ ...prev, my_reaction: res?.my_reaction ?? null }));
+      }
+    } catch (err) {
+      console.error('Failed to set topic reaction:', err);
+    } finally {
+      setReactingTopic(false);
+    }
+  };
+
+  const handleBookmark = async (e) => {
+    e.stopPropagation();
+    if (bookmarkBusy || !topic.topic_id) return;
+    setBookmarkBusy(true);
+    const nextState = !isBookmarked;
+    try {
+      const res = await topicsApi.setBookmark(topic.topic_id, nextState);
+      const savedBool = Boolean(res?.bookmark?.bookmarked ?? nextState);
+      setLocallyBookmarked(savedBool);
+      if (onBookmarkChange) onBookmarkChange(topic.topic_id, savedBool, res?.bookmark || null);
+    } catch (err) {
+      console.error('Failed to update topic bookmark:', err);
+    } finally {
+      setBookmarkBusy(false);
+    }
+  };
+
+  const toggleComments = (e) => {
+    if (e) e.stopPropagation();
+    if (!showComments) {
+      setShowComments(true);
+      loadLikes(connected);
+    } else {
+      setShowComments(false);
+    }
+  };
+
+  return (
+    <>
+      <div
+        onClick={onClick || toggleComments}
+        className={`rounded-lg shadow-sm border p-4 hover:shadow-md transition-shadow cursor-pointer ${
+          isDeleted
+            ? 'bg-gray-50 border-red-200 opacity-75'
+            : (matchedKeywords.length > 0
+                ? (alertBorderMap[primaryColor] || alertBorderMap.amber)
+                : 'bg-white border-gray-200')
+        }`}
+      >
+        <div className="flex items-start gap-3">
+          <div className="flex flex-col items-center gap-1 shrink-0">
+            <Avatar src={topic.avatar_url} name={topic.author_name} size="lg" />
+            {topic.author_id && (
+              <div className="flex items-center gap-1">
+                <FavoriteStarButton
+                  userId={topic.author_id}
+                  isFavorite={Boolean(topic.is_favorite)}
+                  userName={topic.author_name}
+                  avatarUrl={topic.avatar_url}
+                  onChange={onFavoriteChange}
+                />
+                <WatchEyeButton
+                  userId={topic.author_id}
+                  isWatching={Boolean(topic.is_watching)}
+                  userName={topic.author_name}
+                  avatarUrl={topic.avatar_url}
+                  onChange={onWatchChange}
+                />
+              </div>
+            )}
+          </div>
+
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-2 mb-1">
+              {topic.author_id ? (
+                <Link
+                  to={`/users/${topic.author_id}`}
+                  onClick={(e) => e.stopPropagation()}
+                  className="font-medium text-gray-900 hover:text-blue-600 truncate"
+                >
+                  {topic.author_name}
+                </Link>
+              ) : (
+                <span className="font-medium text-gray-900 truncate">{topic.author_name}</span>
+              )}
+              <Badge className={feedTypeColors[topic.feed_type] || ''}>{topic.feed_type}</Badge>
+              {isDeleted && (
+                <span
+                  title={topic.deleted_at ? `Deleted from Wakie (${new Date(topic.deleted_at).toLocaleString()})` : 'Deleted from Wakie'}
+                  className="inline-flex items-center text-red-600 shrink-0"
+                >
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6M9 7V4a1 1 0 011-1h4a1 1 0 011 1v3M4 7h16" />
+                  </svg>
+                </span>
+              )}
+              {topic.author_topics > 0 && (
+                <span className="text-xs text-gray-500">{topic.author_topics} posts</span>
+              )}
+              {isBookmarked && Number(topic.snapshot_comments_count) > 0 && (
+                <span className="text-[11px] bg-amber-50 text-amber-800 border border-amber-200 px-1.5 py-0.5 rounded">
+                  🔖 Snapshot: {topic.snapshot_comments_count} comments
+                </span>
+              )}
+              {matchedKeywords.map((mk) => (
+                <span
+                  key={mk.keyword}
+                  className="text-[11px] bg-amber-100 text-amber-900 border border-amber-300 px-1.5 py-0.5 rounded font-medium"
+                  title={`Keyword alert match: "${mk.keyword}"`}
+                >
+                  🔔 {mk.keyword}
+                </span>
+              ))}
+            </div>
+
+            <div className="text-gray-700 text-sm mb-2">
+              <RichText text={topic.title} mentionedUsers={topic.mentioned_users || {}} />
+            </div>
+            <MentionedUsersStrip text={topic.title} mentionedUsers={topic.mentioned_users || {}} />
+
+            {attachments.length > 0 && (
+              <div className={`grid gap-2 mb-3 ${attachments.length === 1 ? 'grid-cols-1' : 'grid-cols-2 sm:grid-cols-3'}`}>
+                {attachments.map((imgUrl, idx) => (
+                  <button
+                    key={`${imgUrl}-${idx}`}
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setPreviewImage({
+                        src: imgUrl,
+                        title: `${topic.author_name || 'Topic'} — Image ${idx + 1}`,
+                        subtitle: topic.title?.slice(0, 80) || '',
+                      });
+                    }}
+                    className="group relative overflow-hidden rounded-lg border border-gray-200 bg-gray-100 text-left focus:outline-none focus:ring-2 focus:ring-blue-400"
+                  >
+                    <img
+                      src={imgUrl}
+                      alt={`Topic attachment ${idx + 1}`}
+                      loading="lazy"
+                      className="w-full h-44 object-cover group-hover:scale-[1.02] transition-transform"
+                    />
+                    <span className="absolute bottom-1.5 right-1.5 bg-black/60 text-white text-[11px] px-2 py-0.5 rounded opacity-0 group-hover:opacity-100 transition-opacity">
+                      View / Download
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div className="flex items-center justify-between gap-2 flex-wrap text-xs text-gray-500 mt-2">
+              <span>{formatDate(topic.created_at)}</span>
+              <div className="flex items-center gap-2 flex-wrap">
+                {isOwnTopic && !isDeleted && (
+                  <button
+                    type="button"
+                    disabled={deleting || !connected}
+                    onClick={handleDelete}
+                    title={connected ? 'Delete topic from Wakie' : 'Connect to delete'}
+                    className="flex items-center gap-1 px-2.5 py-1 bg-red-50 hover:bg-red-100 text-red-600 rounded-full transition-colors border border-red-100 disabled:opacity-50"
+                  >
+                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6M9 7V4a1 1 0 011-1h4a1 1 0 011 1v3M4 7h16" />
+                    </svg>
+                    <span className="font-medium">{deleting ? 'Deleting...' : 'Delete'}</span>
+                  </button>
+                )}
+
+                <ReactionSummaryBar
+                  counters={activeCounters}
+                  totalLikes={activeLikesCount}
+                  myReaction={activeMyReaction}
+                  connected={connected}
+                  busy={reactingTopic}
+                  compact
+                  onReact={handleReactTopic}
+                />
+
+                <button
+                  type="button"
+                  disabled={bookmarkBusy}
+                  onClick={handleBookmark}
+                  title={isBookmarked ? 'Remove from Saved topics' : 'Bookmark topic & snapshot comments locally'}
+                  className={`flex items-center gap-1 px-2.5 py-1 rounded-full transition-colors border text-xs font-medium cursor-pointer disabled:opacity-50 ${
+                    isBookmarked
+                      ? 'bg-amber-50 border-amber-300 text-amber-800 hover:bg-amber-100'
+                      : 'bg-gray-50 border-gray-200 text-gray-600 hover:bg-gray-100'
+                  }`}
+                >
+                  <span aria-hidden="true">{isBookmarked ? '🔖' : '📑'}</span>
+                  <span>{isBookmarked ? 'Saved' : 'Save'}</span>
+                </button>
+
+                <Link
+                  to={`/topic/${topic.topic_id}`}
+                  onClick={(e) => e.stopPropagation()}
+                  title={topic.topic_url || `https://wakie.com/topic/${topic.topic_id}`}
+                  className="px-2 py-1 rounded-full border border-gray-200 bg-gray-50 hover:bg-blue-50 hover:border-blue-200 text-gray-600 hover:text-blue-700 text-xs font-medium"
+                >
+                  Topic ↗
+                </Link>
+
+                <button
+                  type="button"
+                  className="flex items-center gap-1.5 px-3 py-1 bg-gray-50 hover:bg-gray-100 rounded-full transition-colors border border-gray-200"
+                  onClick={toggleComments}
+                >
+                  <svg className="w-4 h-4 text-blue-500" fill="currentColor" viewBox="0 0 20 20">
+                    <path fillRule="evenodd" d="M18 10c0 3.866-3.582 7-8 7a8.841 8.841 0 01-4.083-.98L2 17l1.338-3.123C2.493 12.767 2 11.434 2 10c0-3.866 3.582-7 8-7s8 3.134 8 7zM7 9H5v2h2V9zm8 0h-2v2h2V9zM9 9h2v2H9V9z" clipRule="evenodd" />
+                  </svg>
+                  <span className="font-medium text-gray-700">{displayCommentCount}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <TopicCommentsModal
+        isOpen={showComments}
+        onClose={() => setShowComments(false)}
+        topic={topic}
+        attachments={attachments}
+        connected={connected}
+        isOwnTopic={isOwnTopic}
+        ownUserId={ownUserId}
+        likesData={likesData}
+        participantsData={participantsData}
+        onReactTopic={handleReactTopic}
+        reactingTopic={reactingTopic}
+        onPreviewImage={setPreviewImage}
+        onRefreshLikes={() => loadLikes(true)}
+        onCommentsUpdated={(n) => setCommentCountOverride(n)}
+      />
+
+      <ImageModal
+        isOpen={Boolean(previewImage)}
+        onClose={() => setPreviewImage(null)}
+        src={previewImage?.src}
+        title={previewImage?.title}
+        subtitle={previewImage?.subtitle}
+      />
+    </>
+  );
+}
+
+export default TopicCard;

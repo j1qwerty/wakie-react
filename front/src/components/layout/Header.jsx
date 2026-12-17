@@ -37,6 +37,14 @@ const navItems = [
     label: 'Watch',
   },
   {
+    path: '/clubs',
+    label: 'Clubs',
+  },
+  {
+    path: '/discover',
+    label: 'Discover',
+  },
+  {
     path: '/search',
     label: 'Search',
   },
@@ -67,14 +75,15 @@ export function Header() {
   const {
     connected,
     mode,
+    session,
+    stats,
+    syncing,
+    syncDetails,
     stealthMode,
     stealthUpdating,
     toggleStealthMode,
     activeAccount,
     accounts,
-    stats,
-    syncing,
-    syncDetails,
     connect,
     disconnect,
   } = useApp();
@@ -96,21 +105,70 @@ export function Header() {
     }
   };
 
+  // Session / auth status indicator (#32)
+  const authState = session?.auth_state || (connected ? 'authenticated' : 'disconnected');
+  const sessionMeta = (() => {
+    const bits = [];
+    if (session?.last_connected_at) {
+      bits.push(`Last online: ${new Date(session.last_connected_at).toLocaleString()}`);
+    }
+    if (session?.last_error) bits.push(`Last error: ${session.last_error}`);
+    if (session?.next_reconnect_at && authState === 'reconnecting') {
+      bits.push(`Next retry: ${new Date(session.next_reconnect_at).toLocaleTimeString()}`);
+    }
+    return bits.join('\n');
+  })();
+  const sessionPills = {
+    authenticated: { cls: 'bg-emerald-100 text-emerald-800 border-emerald-300', label: 'Online', dot: 'bg-emerald-500' },
+    reconnecting: { cls: 'bg-amber-100 text-amber-800 border-amber-300 animate-pulse', label: `Reconnecting${session?.reconnect_attempts ? ` (${session.reconnect_attempts})` : ''}`, dot: 'bg-amber-500' },
+    auth_invalid: { cls: 'bg-red-100 text-red-800 border-red-300', label: 'Auth expired', dot: 'bg-red-500' },
+    gave_up: { cls: 'bg-red-100 text-red-800 border-red-300', label: 'Reconnect failed', dot: 'bg-red-500' },
+    connecting: { cls: 'bg-blue-100 text-blue-800 border-blue-300 animate-pulse', label: 'Connecting…', dot: 'bg-blue-500' },
+    disconnected: { cls: 'bg-gray-100 text-gray-600 border-gray-300', label: 'Offline', dot: 'bg-gray-400' },
+  };
+  const pill = sessionPills[authState] || sessionPills.disconnected;
+
   return (
     <header className="sticky top-0 z-50 bg-white shadow-sm border-b border-gray-200">
       {/* Top row - Brand and Connect */}
       <div className="px-4 py-2 flex items-center justify-between border-b border-gray-100">
         <div className="flex items-center gap-3">
-          <h1 className="text-lg font-bold text-gray-800">Wakie</h1>
-          <Badge variant={connected ? 'success' : 'default'}>
-            {connected ? 'Online' : 'Offline'}
-          </Badge>
+          <h1 className="text-lg font-bold text-gray-800 tracking-tight">Wake<span className="text-blue-600">Up</span></h1>
           <Badge variant={mode === 'online' ? 'primary' : 'warning'}>
             {mode === 'online' ? 'Live' : 'Local data'}
           </Badge>
         </div>
 
         <div className="flex items-center gap-3">
+          <div
+            className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${pill.cls}`}
+            title={sessionMeta || 'Wakie session status'}
+            aria-label={sessionMeta || `Session ${pill.label}`}
+          >
+            <span
+              className={`inline-block h-2 w-2 rounded-full ${pill.dot} ${authState === 'authenticated' ? '' : 'animate-pulse'}`}
+              aria-hidden="true"
+            />
+            {pill.label}
+          </div>
+          {stats?.sync_paused && (
+            <span
+              className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-100 text-amber-800 px-2.5 py-1 text-xs font-medium"
+              title="Background sync jobs are paused (Settings → Sync queue & rate-limit guard)"
+            >
+              ⏸ Sync paused
+            </span>
+          )}
+          {(authState === 'auth_invalid' || authState === 'gave_up') && (
+            <button
+              type="button"
+              onClick={handleConnectToggle}
+              className="text-xs font-medium text-blue-700 hover:text-blue-900 underline"
+              title="Try connecting again with the stored account token"
+            >
+              Retry login
+            </button>
+          )}
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -181,7 +239,7 @@ export function Header() {
       </div>
 
       {/* Navigation row */}
-      <nav className="px-4 py-2 flex items-center gap-1 overflow-x-auto">
+      <nav className="lg:hidden px-4 py-2 flex items-center gap-1 overflow-x-auto">
         {navItems.map((item) => {
           const isActive = location.pathname === item.path;
           return (

@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
-import { chatsApi, profileApi, resolveWakieImageUrl } from '../../services/api';
-import { Avatar, Button, Card, Input, PageLoader, EmptyState, ImageModal } from '../../components/ui';
+import { chatsApi, profileApi, resolveWakieImageUrl, usersBlockApi } from '../../services/api';
+import { Avatar, Button, Card, CopyButton, Input, PageLoader, EmptyState, ImageModal, ScrollTopButton, JumpToLatestButton } from '../../components/ui';
 import { MessageBubble } from '../../components/chats';
 
 export function ChatDetailPage() {
@@ -313,17 +313,49 @@ export function ChatDetailPage() {
           <div className="flex items-center gap-3">
             <Avatar src={chat?.avatar_url} name={chat?.other_name} size="lg" />
             <div>
-              <h2 className="text-lg font-semibold text-gray-800">
-                {chat?.other_name || 'Unknown'}
+              <h2 className="text-lg font-semibold text-gray-800 flex items-center gap-2">
+                <span>{chat?.other_name || 'Unknown'}</span>
+                {chat?.other_name && (
+                  <CopyButton value={chat.other_name} title={`Copy username: ${chat.other_name}`} />
+                )}
               </h2>
               {chat?.updated_at && (
                 <p className="text-xs text-gray-500">
                   Last activity: {new Date(chat.updated_at).toLocaleString()}
                 </p>
               )}
+              <p className="text-[11px] text-gray-400 font-mono flex items-center gap-1">
+                <span className="truncate">Chat ID: {chatId}</span>
+                <CopyButton value={chatId} title={`Copy chat ID: ${chatId}`} />
+              </p>
             </div>
           </div>
 
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <button
+              type="button"
+              onClick={async () => {
+                try { await chatsApi.markRead(chatId); window.alert('Chat marked as read on Wakie.'); }
+                catch (e) { window.alert(e.message || 'Failed to mark read.'); }
+              }}
+              className="px-2.5 py-1.5 rounded-lg border border-gray-300 bg-white text-xs font-medium text-gray-700 hover:bg-gray-50 cursor-pointer"
+              title="Send read receipt to Wakie (chat.mark_read)"
+            >
+              ✓ Mark read
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                if (!window.confirm('Hide this thread on Wakie? Your local message history is kept.')) return;
+                try { await chatsApi.hideThread(chatId); window.alert('Thread hidden on Wakie.'); }
+                catch (e) { window.alert(e.message || 'Failed to hide thread.'); }
+              }}
+              className="px-2.5 py-1.5 rounded-lg border border-red-200 bg-red-50 text-xs font-medium text-red-700 hover:bg-red-100 cursor-pointer"
+              title="Hide thread on Wakie (chat.hide) — local history is kept"
+            >
+              🚫 Hide thread
+            </button>
+          </div>
           <div className="flex items-center gap-2 sm:w-80">
             <Input
               placeholder={viewMode === 'images' ? 'Search images in chat...' : 'Search messages in chat...'}
@@ -471,6 +503,10 @@ export function ChatDetailPage() {
         title={previewImage?.title}
         subtitle={previewImage?.subtitle}
       />
+
+      {/* Floating navigation for long "Load All" chats (#30) */}
+      <JumpToLatestButton targetRef={messagesEndRef} />
+      <ScrollTopButton />
     </div>
   );
 }

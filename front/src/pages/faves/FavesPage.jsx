@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { favesApi } from '../../services/api';
-import { Avatar, Badge, Button, Card, EmptyState, Input, PageLoader, Tabs, FavoriteStarButton, WatchEyeButton } from '../../components/ui';
+import { Avatar, Badge, Button, Card, EmptyState, Input, PageLoader, Tabs, FavoriteStarButton, WatchEyeButton, ScrollTopButton} from '../../components/ui';
 
 const formatDateTime = (dateStr) => {
   if (!dateStr) return '—';
@@ -398,6 +398,7 @@ export function FavesPage() {
           })}
         </div>
       )}
+      <ScrollTopButton />
     </div>
   );
 }

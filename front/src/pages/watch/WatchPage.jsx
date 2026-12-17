@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { watchApi } from '../../services/api';
-import { Avatar, Badge, Button, Card, EmptyState, Input, PageLoader } from '../../components/ui';
+import { Avatar, Badge, Button, Card, EmptyState, Input, PageLoader, ScrollTopButton, ActivityPattern} from '../../components/ui';
 
 const PAGE_SIZE = 100;
 
@@ -413,6 +413,9 @@ export function WatchPage() {
                       {u.bio && (
                         <p className="text-xs text-gray-600 mt-1 line-clamp-2 whitespace-pre-wrap">{u.bio}</p>
                       )}
+
+                      {/* Online pattern from logged activity (#35) */}
+                      <ActivityPattern userId={u.user_id} />
                     </div>
                   </div>
 
@@ -612,6 +615,7 @@ export function WatchPage() {
           </>
         )}
       </Card>
+      <ScrollTopButton />
     </div>
   );
 }

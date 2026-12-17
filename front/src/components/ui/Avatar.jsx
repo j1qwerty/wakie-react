@@ -5,11 +5,13 @@ export function Avatar({ src, name, size = 'md', className = '', previewable = t
   const [showPreview, setShowPreview] = useState(false);
 
   const sizes = {
+    xs: 'w-6 h-6 text-[11px]',
     sm: 'w-8 h-8 text-xs',
     md: 'w-10 h-10 text-sm',
     lg: 'w-12 h-12 text-base',
     xl: 'w-16 h-16 text-lg',
   };
+  const sizeClass = sizes[size] || sizes.md;
 
   const getInitials = (label) => {
     if (!label) return '?';
@@ -45,11 +47,12 @@ export function Avatar({ src, name, size = 'md', className = '', previewable = t
           src={src}
           alt={name || 'Avatar'}
           onClick={previewable ? (e) => {
+            e.preventDefault();
             e.stopPropagation();
             setShowPreview(true);
           } : undefined}
-          title={previewable ? 'Click to view full image & download' : undefined}
-          className={`${sizes[size]} rounded-full object-cover ${previewable ? 'cursor-zoom-in hover:ring-2 hover:ring-blue-400 transition-all' : ''} ${className}`}
+          title={previewable ? 'Click to zoom & download' : undefined}
+          className={`${sizeClass} rounded-full object-cover shrink-0 ${previewable ? 'cursor-zoom-in hover:ring-2 hover:ring-blue-400 transition-all' : ''} ${className}`}
         />
         {previewable && (
           <ImageModal
@@ -66,7 +69,7 @@ export function Avatar({ src, name, size = 'md', className = '', previewable = t
 
   return (
     <div
-      className={`${sizes[size]} ${getColorFromName(name)} rounded-full flex items-center justify-center text-white font-medium ${className}`}
+      className={`${sizeClass} ${getColorFromName(name)} rounded-full flex items-center justify-center text-white font-medium shrink-0 ${className}`}
     >
       {getInitials(name)}
     </div>

@@ -1,0 +1,277 @@
+{
+  "chat_id": "609e8b8033bd2e0975c0d5d5",
+  "club_ids": [
+    "661acb21ac6e824d0d7e0511",
+    "620a0f0e6d0ef35c0d51e37b"
+  ],
+  "results": [
+    {
+      "action": "chat.message.create",
+      "ok": false,
+      "content": {
+        "message": "Action not found.",
+        "error": "action_404"
+      }
+    },
+    {
+      "action": "chat.message.read",
+      "ok": false,
+      "content": {
+        "message": "Action not found.",
+        "error": "action_404"
+      }
+    },
+    {
+      "action": "chat.mute",
+      "ok": false,
+      "content": {
+        "message": "Action not found.",
+        "error": "action_404"
+      }
+    },
+    {
+      "action": "chat.message.create",
+      "ok": false,
+      "content": {
+        "message": "Action not found.",
+        "error": "action_404"
+      }
+    },
+    {
+      "action": "chat.mute",
+      "ok": false,
+      "content": {
+        "message": "Action not found.",
+        "error": "action_404"
+      }
+    },
+    {
+      "action": "chat.remove",
+      "transport_error": "timeout",
+      "msg": "Request timeout: chat.remove"
+    },
+    {
+      "action": "chat.hide",
+      "ok": false,
+      "content": {
+        "message": "chat_list and chat id empty",
+        "error": "chat_list_empty"
+      }
+    },
+    {
+      "action": "chat.compliment.create",
+      "ok": false,
+      "content": {
+        "message": "Action not found.",
+        "error": "action_404"
+      }
+    },
+    {
+      "action": "chat.get_requests",
+      "ok": false,
+      "content": {
+        "message": "Action not found.",
+        "error": "action_404"
+      }
+    },
+    {
+      "action": "compliment.create",
+      "ok": false,
+      "content": {
+        "message": "Action not found.",
+        "error": "action_404"
+      }
+    },
+    {
+      "action": "compliment.get_list",
+      "ok": false,
+      "content": {
+        "message": "Action not found.",
+        "error": "action_404"
+      }
+    },
+    {
+      "action": "chat.request.get_list",
+      "transport_error": "timeout",
+      "msg": "Request timeout: chat.request.get_list"
+    },
+    {
+      "action": "chat.new.get_list",
+      "ok": false,
+      "content": {
+        "message": "Action not found.",
+        "error": "action_404"
+      }
+    },
+    {
+      "action": "blocklist.get_list",
+      "ok": false,
+      "content": {
+        "message": "Action not found.",
+        "error": "action_404"
+      }
+    },
+    {
+      "action": "chat.get_new",
+      "ok": false,
+      "content": {
+        "message": "Action not found.",
+        "error": "action_404"
+      }
+    },
+    {
+      "action": "user.block",
+      "ok": false,
+      "content": {
+        "message": "Field \"id\" is required.",
+        "error": "id_missing"
+      }
+    },
+    {
+      "action": "user.block",
+      "ok": false,
+      "content": {
+        "message": "Field \"id\" is required.",
+        "error": "id_missing"
+      }
+    },
+    {
+      "action": "block.set",
+      "transport_error": "timeout",
+      "msg": "Request timeout: block.set"
+    },
+    {
+      "action": "club.get",
+      "ok": true,
+      "content": {
+        "promotion_target": null,
+        "about": "Unity Gang!\n\nSystem fix kar denge! \ud83e\uddbe",
+        "owner_name": "HumbleBee \ud83e\udef3\ud83c\udffc\ud83d\udc1d\ud83d\ude28",
+        "stats": "<dict:2>",
+        "stop_air": null,
+        "language": "<dict:5>",
+        "created": "2024-04-13T18:12:49Z",
+        "start_air": null,
+        "allow_edit_avatar_after": "2024-05-31T11:31:34Z",
+        "faq": null,
+        "question": "Why do you want to join?",
+        "user_club": "<dict:10>"
+      }
+    },
+    {
+      "action": "club.join",
+      "ok": false,
+      "content": {
+        "message": "Action not found.",
+        "error": "action_404"
+      }
+    },
+    {
+      "action": "club.leave",
+      "ok": false,
+      "content": {
+        "message": "Action not found.",
+        "error": "action_404"
+      }
+    },
+    {
+      "action": "club.search",
+      "ok": false,
+      "content": {
+        "message": "Action not found.",
+        "error": "action_404"
+      }
+    },
+    {
+      "action": "club.get_recommended",
+      "ok": false,
+      "content": {
+        "message": "Action not found.",
+        "error": "action_404"
+      }
+    },
+    {
+      "action": "club.get_popular",
+      "ok": false,
+      "content": {
+        "message": "Action not found.",
+        "error": "action_404"
+      }
+    },
+    {
+      "action": "gift.get_list",
+      "ok": false,
+      "content": {
+        "message": "Action not found.",
+        "error": "action_404"
+      }
+    },
+    {
+      "action": "gifts.get_list",
+      "ok": false,
+      "content": {
+        "message": "Action not found.",
+        "error": "action_404"
+      }
+    },
+    {
+      "action": "sticker.get_list",
+      "ok": false,
+      "content": {
+        "message": "Action not found.",
+        "error": "action_404"
+      }
+    },
+    {
+      "action": "chat.gift.send",
+      "ok": false,
+      "content": {
+        "message": "Action not found.",
+        "error": "action_404"
+      }
+    },
+    {
+      "action": "carousel.get",
+      "ok": false,
+      "content": {
+        "message": "Action not found.",
+        "error": "action_404"
+      }
+    },
+    {
+      "action": "carousel.get_cards",
+      "transport_error": "timeout",
+      "msg": "Request timeout: carousel.get_cards"
+    },
+    {
+      "action": "user.get_random",
+      "transport_error": "timed out",
+      "msg": "None"
+    },
+    {
+      "action": "faves.get_requests",
+      "transport_error": "timed out",
+      "msg": "None"
+    },
+    {
+      "action": "faves.get_request_list",
+      "transport_error": "timed out",
+      "msg": "None"
+    },
+    {
+      "action": "user.get_fave_requests",
+      "transport_error": "timed out",
+      "msg": "None"
+    },
+    {
+      "action": "user.update",
+      "transport_error": "timed out",
+      "msg": "None"
+    },
+    {
+      "action": "user.update",
+      "transport_error": "timed out",
+      "msg": "None"
+    }
+  ]
+}

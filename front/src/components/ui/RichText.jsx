@@ -63,6 +63,36 @@ export function extractMentionedUsersList(text, mentionedUsersMap = {}) {
   return Array.from(seen.values());
 }
 
+function renderMentionChip({ key, userId, fallbackLabel, dbUser, onOwnBubble, linkClassName, stop }) {
+  const displayLabel = dbUser?.name || fallbackLabel || `User ${userId.slice(-6)}`;
+  const subtitle = dbUser?.country && dbUser.country !== 'Unknown' ? `${dbUser.country} • Click name to view profile` : '';
+  return (
+    <span
+      key={key}
+      className={`inline-flex items-center gap-2 pl-1 pr-2.5 py-0.5 my-0.5 mx-0.5 rounded-full text-sm font-medium align-middle transition-colors ${
+        onOwnBubble
+          ? 'bg-blue-600/70 text-white hover:bg-blue-700 border border-blue-300/60'
+          : 'bg-indigo-50 text-indigo-900 hover:bg-indigo-100 border border-indigo-200'
+      } ${linkClassName}`}
+    >
+      <Avatar
+        src={dbUser?.avatar_url || ''}
+        name={displayLabel}
+        size="sm"
+        subtitle={subtitle}
+      />
+      <Link
+        to={`/users/${userId}`}
+        onClick={stop}
+        title={dbUser ? `${displayLabel} — open profile` : `Open user ${userId}`}
+        className="hover:underline truncate max-w-[220px]"
+      >
+        @{displayLabel}
+      </Link>
+    </span>
+  );
+}
+
 export function RichText({
   text,
   mentionedUsers = {},
@@ -92,32 +122,16 @@ export function RichText({
       // [userId@Display Name]
       const userId = m[3];
       const mentionName = m[4] || 'User';
-      const dbUser = mentionedUsers?.[userId] || null;
-      const displayLabel = dbUser?.name || mentionName;
       parts.push(
-        <Link
-          key={`u-${keyIdx++}`}
-          to={`/users/${userId}`}
-          onClick={stop}
-          title={dbUser ? `${dbUser.name} (${dbUser.country || 'Wakie user'}) — view profile` : `Open user ${userId}`}
-          className={`inline-flex items-center gap-1 px-1.5 py-0.5 mx-0.5 rounded-full text-xs font-medium align-baseline transition-colors ${
-            onOwnBubble
-              ? 'bg-blue-600/70 text-white hover:bg-blue-700 border border-blue-300/60'
-              : 'bg-indigo-50 text-indigo-800 hover:bg-indigo-100 border border-indigo-200'
-          } ${linkClassName}`}
-        >
-          {dbUser?.avatar_url ? (
-            <img
-              src={dbUser.avatar_url}
-              alt={displayLabel}
-              className="w-3.5 h-3.5 rounded-full object-cover shrink-0"
-              loading="lazy"
-            />
-          ) : (
-            <span aria-hidden="true">@</span>
-          )}
-          <span>{displayLabel}</span>
-        </Link>
+        renderMentionChip({
+          key: `u-${keyIdx++}`,
+          userId,
+          fallbackLabel: mentionName,
+          dbUser: mentionedUsers?.[userId] || null,
+          onOwnBubble,
+          linkClassName,
+          stop,
+        })
       );
     } else if (m[1] !== undefined && m[2] !== undefined) {
       // [left](right) - supports normal [label](url) and inverted [url](label)
@@ -147,29 +161,16 @@ export function RichText({
           </Link>
         );
       } else if (info && info.kind === 'user') {
-        const dbUser = mentionedUsers?.[info.userId] || null;
         parts.push(
-          <Link
-            key={`up-${keyIdx++}`}
-            to={`/users/${info.userId}`}
-            onClick={stop}
-            title={`Open user profile (${url})`}
-            className={`inline-flex items-center gap-1 px-1.5 py-0.5 mx-0.5 rounded-full text-xs font-medium transition-colors ${
-              onOwnBubble
-                ? 'bg-blue-600/70 text-white hover:bg-blue-700'
-                : 'bg-indigo-50 text-indigo-800 hover:bg-indigo-100 border border-indigo-200'
-            }`}
-          >
-            {dbUser?.avatar_url && (
-              <img
-                src={dbUser.avatar_url}
-                alt={dbUser.name || label}
-                className="w-3.5 h-3.5 rounded-full object-cover shrink-0"
-                loading="lazy"
-              />
-            )}
-            <span>{dbUser?.name || label}</span>
-          </Link>
+          renderMentionChip({
+            key: `up-${keyIdx++}`,
+            userId: info.userId,
+            fallbackLabel: label,
+            dbUser: mentionedUsers?.[info.userId] || null,
+            onOwnBubble,
+            linkClassName,
+            stop,
+          })
         );
       } else if (info && (info.kind === 'external' || info.kind === 'club')) {
         parts.push(
@@ -209,28 +210,16 @@ export function RichText({
           </Link>
         );
       } else if (info && info.kind === 'user') {
-        const dbUser = mentionedUsers?.[info.userId] || null;
         parts.push(
-          <Link
-            key={`bup-${keyIdx++}`}
-            to={`/users/${info.userId}`}
-            onClick={stop}
-            className={`inline-flex items-center gap-1 px-1.5 py-0.5 mx-0.5 rounded-full text-xs font-medium transition-colors ${
-              onOwnBubble
-                ? 'bg-blue-600/70 text-white hover:bg-blue-700'
-                : 'bg-indigo-50 text-indigo-800 hover:bg-indigo-100 border border-indigo-200'
-            }`}
-          >
-            {dbUser?.avatar_url && (
-              <img
-                src={dbUser.avatar_url}
-                alt={dbUser.name || 'User'}
-                className="w-3.5 h-3.5 rounded-full object-cover shrink-0"
-                loading="lazy"
-              />
-            )}
-            <span>{dbUser?.name || `User ${info.userId.slice(-6)}`}</span>
-          </Link>
+          renderMentionChip({
+            key: `bup-${keyIdx++}`,
+            userId: info.userId,
+            fallbackLabel: `User ${info.userId.slice(-6)}`,
+            dbUser: mentionedUsers?.[info.userId] || null,
+            onOwnBubble,
+            linkClassName,
+            stop,
+          })
         );
       } else {
         parts.push(
@@ -277,7 +266,7 @@ export function MentionedUsersStrip({ text, mentionedUsers = {} }) {
             className="inline-flex items-center gap-1.5 px-2 py-1 rounded-full bg-indigo-50/80 hover:bg-indigo-100 border border-indigo-200 text-xs transition-colors"
             title={db_user ? `View ${db_user.name} (${db_user.country || 'Local DB'})` : `View user ${user_id}`}
           >
-            <Avatar src={db_user?.avatar_url || ''} name={displayName} size="xs" />
+            <Avatar src={db_user?.avatar_url || ''} name={displayName} size="sm" />
             <span className="font-medium text-indigo-900">{displayName}</span>
             {db_user?.name && mention_name && db_user.name !== mention_name && (
               <span className="text-[10px] text-indigo-600">(@{mention_name})</span>

@@ -155,6 +155,33 @@ export const chatsApi = {
     api.post('/export', { type: 'chats', from_date: fromDate, to_date: toDate }),
   fetch: (topicId = null, lastId = null, limit = 50, wait = false) =>
     api.post('/load_chats', { topic_id: topicId, last_id: lastId, limit, ...(wait ? { wait: true } : {}) }),
+  // #14 live chat mechanics (WS chat.mark_read / chat.hide)
+  markRead: (chatId) => api.post('/chat/mark_read', { chat_id: chatId }),
+  hideThread: (chatId, hide = true) => api.post('/chat/hide', { chat_id: chatId, hide }),
+};
+
+export const clubsApi = {
+  list: () => api.get('/clubs'),
+  detail: (clubId) => api.get('/club_detail', { id: clubId }),
+};
+
+export const carouselApi = {
+  load: () => api.get('/carousel'),
+  next: (contentId, contentType = 'topic', reason = 'card_removed') =>
+    api.post('/carousel/next', { content_id: contentId, content_type: contentType, reason }),
+};
+
+export const giftsApi = {
+  list: (userId) => api.get('/gifts', { user_id: userId }),
+};
+
+export const talksApi = {
+  list: () => api.get('/talk_requests'),
+};
+
+export const usersBlockApi = {
+  block: (userId) => api.post('/user/block', { user_id: userId }),
+  unblock: (userId) => api.post('/user/unblock', { user_id: userId }),
 };
 
 export const messagesApi = {
@@ -164,6 +191,7 @@ export const messagesApi = {
 
 export const profileApi = {
   get: () => api.get('/profile'),
+  update: (fields = {}) => api.post('/profile/update', fields),
   // Omit limit to fetch the full archived visitor history.
   getVisitors: (limit = null) => api.get('/visitors', limit ? { limit } : {}),
   loadVisitors: (limit = 100, isReset = false) =>
@@ -221,6 +249,17 @@ export const settingsApi = {
   clearTopics: (feedType) => api.post('/clear_topics', { feed_type: feedType }),
 };
 
+export const storageApi = {
+  getStats: () => api.get('/storage_stats'),
+};
+
+export const syncQueueApi = {
+  get: () => api.get('/sync_queue'),
+  set: (fields = {}) => api.post('/sync_queue', fields),
+  getFailures: () => api.get('/api_failures'),
+  clearFailures: () => api.post('/api_failures/clear', {}),
+};
+
 export const avatarApi = {
   getHistory: (userId) => api.get('/avatar_history', { user_id: userId }),
   getUsers: (search = null) => api.get('/avatar_history', search ? { search } : {}),
@@ -248,6 +287,10 @@ export const watchApi = {
     api.post('/watch_users', { user_id: userId, watch: Boolean(watch), ...meta }),
   sync: (userId = null) => api.post('/watch_users/sync', userId ? { user_id: userId } : {}),
   feed: (params = {}) => api.get('/watch_feed', params),
+};
+
+export const activityApi = {
+  pattern: (userId) => api.get('/activity_pattern', { user_id: userId }),
 };
 
 export const exportApi = {

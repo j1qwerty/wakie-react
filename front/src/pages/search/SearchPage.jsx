@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { searchApi } from '../../services/api';
-import { Avatar, Badge, Button, Card, EmptyState, Input, PageLoader } from '../../components/ui';
+import { Avatar, Badge, Button, Card, EmptyState, Input, PageLoader, ScrollTopButton} from '../../components/ui';
 
 const fmtDateTime = (s, ts = null) => {
   const raw = s || (ts ? Number(ts) * 1000 : null);
@@ -367,6 +367,7 @@ export function SearchPage() {
           ))}
         </div>
       )}
+      <ScrollTopButton />
     </div>
   );
 }

@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { Avatar, Badge, Button, Modal, PageLoader, RichText, MentionedUsersStrip } from '../ui';
+import { Avatar, Badge, Button, Modal, PageLoader, RichText } from '../ui';
 import { topicsApi } from '../../services/api';
 import { getReactionMeta } from '../../utils/reactions';
 import { ReactionSummaryBar } from './ReactionSummaryBar';
+import { useDraft } from '../../hooks/useDraft';
 
 const formatDate = (dateStr) => {
   if (!dateStr) return '';
@@ -38,7 +39,7 @@ export function TopicCommentsModal({
 }) {
   const [loadingComments, setLoadingComments] = useState(false);
   const [commentsList, setCommentsList] = useState([]);
-  const [commentText, setCommentText] = useState('');
+  const [commentText, setCommentText] = useDraft(`comment:topic:${topic?.topic_id || 'unknown'}`);
   const [posting, setPosting] = useState(false);
   const [replyingTo, setReplyingTo] = useState(null);
   const [actionMsg, setActionMsg] = useState(null); // { type: 'ok'|'err', text }
@@ -274,7 +275,6 @@ export function TopicCommentsModal({
             </div>
             <div className="text-gray-700 text-sm mt-1 mb-2">
               <RichText text={topic.title} mentionedUsers={mentionedUsers} stopPropagation={false} />
-              <MentionedUsersStrip text={topic.title} mentionedUsers={mentionedUsers} />
             </div>
 
             {attachments.length > 0 && (
@@ -376,7 +376,22 @@ export function TopicCommentsModal({
             disabled={!connected || posting}
             className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-100"
           />
-          <div className="flex justify-end gap-2">
+          <div className="flex justify-between items-center gap-2">
+            {commentText.trim() ? (
+              <span className="text-[11px] text-emerald-700 flex items-center gap-1" title="Auto-saved locally and restored if you leave or reload">
+                <span aria-hidden="true">✎</span> Draft auto-saved
+              </span>
+            ) : <span />}
+            {commentText.trim() && (
+              <button
+                type="button"
+                onClick={() => setCommentText('')}
+                className="text-[11px] text-gray-500 hover:text-red-600 underline"
+                title="Discard comment draft"
+              >
+                Discard draft
+              </button>
+            )}
             <Button type="submit" size="sm" variant="primary" disabled={!connected || !commentText.trim()} loading={posting}>
               {replyingTo ? 'Post Reply' : 'Post Comment'}
             </Button>

@@ -1,0 +1,1554 @@
+const express = require('express');
+const cors = require('cors');
+const { DEFAULT_UDID, getDefaultPayload } = require('./config');
+const WakieTracker = require('./tracker');
+const avatarManager = require('./avatars');
+
+const app = express();
+const PORT = process.env.PORT || 8765;
+
+app.use(cors());
+app.use(express.json());
+avatarManager.ensureAvatarDir();
+app.use('/avatar_files', express.static(avatarManager.AVATAR_DIR, { fallthrough: false, maxAge: '1h' }));
+
+const tracker = new WakieTracker();
+
+function sendJson(res, data, status = 200) {
+  res.status(status).json(data);
+}
+
+function applyAvatarUrls(items, idKeys, map) {
+  if (!Array.isArray(items) || !map) return items;
+  for (const item of items) {
+    if (!item || typeof item !== 'object') continue;
+    for (const key of idKeys) {
+      const id = item[key];
+      if (id && map[id] && map[id].url) {
+        item.avatar_url = map[id].url;
+        break;
+      }
+    }
+  }
+  return items;
+}
+
+function applyAvatarUrl(item, idKeys, map) {
+  if (!item || typeof item !== 'object' || !map) return item;
+  for (const key of idKeys) {
+    const id = item[key];
+    if (id && map[id] && map[id].url) {
+      item.avatar_url = map[id].url;
+      break;
+    }
+  }
+  return item;
+}
+
+app.use((req, res, next) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  if (req.method === 'OPTIONS') {
+    return res.sendStatus(204);
+  }
+  next();
+});
+
+async function ensureReady(req, res, next) {
+  await tracker.ensureReady();
+  next();
+}
+
+app.use(ensureReady);
+
+app.get('/health', (req, res) => {
+  res.send('OK');
+});
+
+app.get('/status', (req, res) => {
+  const stats = tracker.getDbStats();
+  const notificationStats = tracker.getNotificationStats();
+  const sync = tracker.getSyncStatus();
+  const watchStats = tracker.getWatchStats();
+  sendJson(res, {
+    connected: tracker.isConnected,
+    mode: tracker.isConnected ? 'online' : 'offline',
+    stealth_mode: tracker.isStealthMode(),
+    active_token: tracker.getActiveAccount(),
+    self_user_id: tracker.selfUserId || tracker.getProfile()?.user_id || '',
+    chats_count: tracker.getChatsCount(),
+    visitor_count: tracker.profileVisitorCount,
+    visitor_history_sync: sync.visitor_history,
+    syncing: sync.syncing,
+    sync,
+    watch_users_count: watchStats.watched_users,
+    watch_activities_count: watchStats.activities,
+    watch_sync: tracker.getWatchSyncStatus(),
+    fave_events_stats: tracker.getFaveEventStats(),
+    notification_unread: notificationStats.unread,
+    notification_count: notificationStats.total,
+    timestamp: new Date().toISOString(),
+    ...stats
+  });
+});
+
+app.get('/topics', (req, res) => {
+  const { feed_type, limit, offset, user_id, search, before_id, sort, from_date, to_date, deleted_only } = req.query;
+
+  const limitVal = parseInt(limit) || 50;
+  const offsetVal = parseInt(offset) || 0;
+  const filterOptions = {
+    sort: sort || 'date_desc',
+    fromDate: from_date || null,
+    toDate: to_date || null,
+    deletedOnly: deleted_only === '1' || deleted_only === 'true',
+  };
+
+  if (feed_type === 'saved') {
+    const saved = tracker.getSavedTopics({
+      ...filterOptions,
+      search: search || null,
+      limit: limitVal,
+      offset: offsetVal,
+    });
+    const map = tracker.getCurrentAvatarMap();
+    applyAvatarUrls(saved.topics, ['author_id'], map);
+    const watchMap = tracker.getWatchUsersMap();
+    const activeKeywords = tracker.getActiveAlertKeywords();
+    const mentionedUsers = tracker.getMentionedUsersMap(saved.topics.map((t) => t.title || ''));
+    Object.values(mentionedUsers).forEach((mu) => {
+      const av = mu.user_id ? map[mu.user_id] : null;
+      if (av) mu.avatar_url = typeof av === 'string' ? av : (av.url || av.avatar_url || mu.avatar_url);
+    });
+    for (const t of saved.topics) {
+      t.topic_url = t.topic_url || `https://wakie.com/topic/${t.topic_id}`;
+      t.is_watching = Boolean(t.author_id && watchMap[t.author_id]);
+      if (activeKeywords.length > 0 && t.title) {
+        const lower = String(t.title).toLowerCase();
+        t.matched_keywords = activeKeywords
+          .filter((k) => lower.includes(String(k.keyword || '').toLowerCase()))
+          .map((k) => ({ keyword: k.keyword, highlight_color: k.highlight_color || 'amber' }));
+      } else {
+        t.matched_keywords = [];
+      }
+      t.mentioned_users = mentionedUsers;
+    }
+    return sendJson(res, {
+      topics: saved.topics,
+      total: saved.total,
+      offset: offsetVal,
+      limit: limitVal,
+      has_more: offsetVal + saved.topics.length < saved.total,
+    });
+  }
+
+  let topics;
+  const total = tracker.getTopicsCount(feed_type || null, user_id || null, search || null, filterOptions);
+  let hasMore;
+
+  if (before_id && (filterOptions.sort === 'date_desc' || filterOptions.sort === 'date_asc')) {
+    topics = tracker.getTopicsBeforeApi(
+      before_id,
+      feed_type || null,
+      limitVal,
+      user_id || null,
+      search || null,
+      filterOptions
+    );
+    hasMore = topics.length >= limitVal;
+  } else {
+    topics = tracker.getTopicsForApi(
+      feed_type || null,
+      limitVal,
+      offsetVal,
+      user_id || null,
+      search || null,
+      filterOptions
+    );
+    hasMore = offsetVal + topics.length < total;
+  }
+
+  const map = tracker.getCurrentAvatarMap();
+  applyAvatarUrls(topics, ['author_id'], map);
+  const watchMap = tracker.getWatchUsersMap();
+  const bookmarkMap = tracker.getTopicBookmarkMap();
+  const activeKeywords = tracker.getActiveAlertKeywords();
+  const mentionedUsers = tracker.getMentionedUsersMap(topics.map((t) => t.title || ''));
+  Object.values(mentionedUsers).forEach((mu) => {
+    const av = mu.user_id ? map[mu.user_id] : null;
+    if (av) mu.avatar_url = typeof av === 'string' ? av : (av.url || av.avatar_url || mu.avatar_url);
+  });
+  for (const t of topics) {
+    t.topic_url = t.topic_url || `https://wakie.com/topic/${t.topic_id}`;
+    t.is_watching = Boolean(t.author_id && watchMap[t.author_id]);
+    const bm = bookmarkMap[t.topic_id];
+    t.is_bookmarked = Boolean(bm);
+    if (bm) {
+      t.bookmarked_at = bm.bookmarked_at;
+      t.snapshot_comments_count = bm.snapshot_comments_count;
+    }
+    if (activeKeywords.length > 0 && t.title) {
+      const lower = String(t.title).toLowerCase();
+      t.matched_keywords = activeKeywords
+        .filter((k) => lower.includes(String(k.keyword || '').toLowerCase()))
+        .map((k) => ({ keyword: k.keyword, highlight_color: k.highlight_color || 'amber' }));
+    } else {
+      t.matched_keywords = [];
+    }
+    t.mentioned_users = mentionedUsers;
+  }
+
+  sendJson(res, {
+    topics,
+    total,
+    offset: offsetVal,
+    limit: limitVal,
+    has_more: hasMore
+  });
+});
+
+app.get('/topic', async (req, res) => {
+  const { topic_id, fetch } = req.query;
+  if (!topic_id) return sendJson(res, { error: 'topic_id required' }, 400);
+  try {
+    const detail = await tracker.getTopicDetail(topic_id, {
+      fetchIfMissing: fetch === '1' || fetch === 'true',
+    });
+    const map = tracker.getCurrentAvatarMap();
+    if (detail.topic) {
+      applyAvatarUrl(detail.topic, ['author_id'], map);
+      const bmMap = tracker.getTopicBookmarkMap();
+      const watchMap = tracker.getWatchUsersMap();
+      const activeKeywords = tracker.getActiveAlertKeywords();
+      detail.topic.is_watching = Boolean(detail.topic.author_id && watchMap[detail.topic.author_id]);
+      detail.topic.is_bookmarked = Boolean(bmMap[topic_id]);
+      if (activeKeywords.length > 0 && detail.topic.title) {
+        const lower = String(detail.topic.title).toLowerCase();
+        detail.topic.matched_keywords = activeKeywords
+          .filter((k) => lower.includes(String(k.keyword || '').toLowerCase()))
+          .map((k) => ({ keyword: k.keyword, highlight_color: k.highlight_color || 'amber' }));
+      } else {
+        detail.topic.matched_keywords = [];
+      }
+      detail.topic.mentioned_users = detail.mentioned_users || {};
+    }
+    if (Array.isArray(detail.comments)) {
+      applyAvatarUrls(detail.comments, ['author_id'], map);
+    }
+    Object.values(detail.mentioned_users || {}).forEach((mu) => {
+      const av = mu.user_id ? map[mu.user_id] : null;
+      if (av) mu.avatar_url = typeof av === 'string' ? av : (av.url || av.avatar_url || mu.avatar_url);
+    });
+    sendJson(res, detail);
+  } catch (e) {
+    sendJson(res, { ok: false, error: e.message || 'topic_load_failed' }, 500);
+  }
+});
+
+app.post('/topics/bookmark', (req, res) => {
+  const { topic_id, bookmarked, note } = req.body || {};
+  if (!topic_id) return sendJson(res, { error: 'topic_id required' }, 400);
+  const result = tracker.setTopicBookmark(topic_id, bookmarked !== undefined ? bookmarked : true, { note });
+  if (!result.ok) return sendJson(res, result, apiErrorStatus(result));
+  sendJson(res, result);
+});
+
+app.post('/topics/mark_seen', (req, res) => {
+  const { feed_type } = req.body || {};
+  const counts = tracker.markFeedSeen(feed_type || 'all');
+  sendJson(res, { ok: true, new_topics_counts: counts, new_topics_count: counts.all || 0 });
+});
+
+app.get('/keyword_alerts', (req, res) => {
+  const { unread_only, keyword, limit } = req.query;
+  const alerts = tracker.getKeywordAlerts();
+  const hits = tracker.getKeywordAlertHits({
+    unreadOnly: unread_only === '1' || unread_only === 'true',
+    keyword: keyword || null,
+    limit: parseInt(limit, 10) || 100,
+  });
+  applyAvatarUrls(hits, ['author_id'], tracker.getCurrentAvatarMap());
+  sendJson(res, {
+    ok: true,
+    alerts,
+    hits,
+    stats: tracker.getKeywordAlertStats(),
+  });
+});
+
+app.post('/keyword_alerts', (req, res) => {
+  const { keyword, notify, highlight_color } = req.body || {};
+  const result = tracker.addKeywordAlert(keyword, {
+    notify: notify !== undefined ? Boolean(notify) : true,
+    highlight_color: highlight_color || 'amber',
+  });
+  if (!result.ok) return sendJson(res, result, apiErrorStatus(result));
+  applyAvatarUrls(result.hits || [], ['author_id'], tracker.getCurrentAvatarMap());
+  sendJson(res, result);
+});
+
+app.post('/keyword_alerts/update', (req, res) => {
+  const { id, is_active, notify, highlight_color } = req.body || {};
+  if (!id) return sendJson(res, { error: 'id required' }, 400);
+  const result = tracker.updateKeywordAlert(Number(id), { is_active, notify, highlight_color });
+  if (!result.ok) return sendJson(res, result, 404);
+  sendJson(res, result);
+});
+
+app.post('/keyword_alerts/delete', (req, res) => {
+  const { id } = req.body || {};
+  if (!id) return sendJson(res, { error: 'id required' }, 400);
+  sendJson(res, tracker.deleteKeywordAlert(Number(id)));
+});
+
+app.post('/keyword_alerts/mark_read', (req, res) => {
+  const { ids } = req.body || {};
+  sendJson(res, tracker.markKeywordAlertsRead(Array.isArray(ids) ? ids : null));
+});
+
+app.post('/topics/create', async (req, res) => {
+  const { title, language_code } = req.body || {};
+  try {
+    const result = await tracker.createTopic(title, { language_code });
+    if (!result.ok) {
+      const status = result.error === 'offline' ? 503 : 400;
+      return sendJson(res, result, status);
+    }
+    sendJson(res, result);
+  } catch (err) {
+    sendJson(res, { ok: false, error: err.message || 'topic_create_failed' }, 500);
+  }
+});
+
+app.post('/topics/delete', async (req, res) => {
+  const { topic_id, topicId } = req.body || {};
+  try {
+    const result = await tracker.deleteTopic(topic_id || topicId);
+    if (!result.ok) {
+      const status = result.error === 'offline' ? 503 : (result.error === 'not_owner' ? 403 : 400);
+      return sendJson(res, result, status);
+    }
+    sendJson(res, result);
+  } catch (err) {
+    sendJson(res, { ok: false, error: err.message || 'topic_remove_failed' }, 500);
+  }
+});
+
+app.get('/topic_likes', async (req, res) => {
+  const { topic_id, live } = req.query;
+
+  if (!topic_id) {
+    return sendJson(res, { error: 'topic_id required' }, 400);
+  }
+
+  if ((live === '1' || live === 'true') && tracker.isConnected && tracker.ws) {
+    try {
+      const r = await tracker.fetchLikesListSync(topic_id, 'topic', null, 50);
+      if (r.ok) return sendJson(res, { likes: r.likes });
+    } catch (e) {
+      // Fall back to DB cache.
+    }
+  } else if (tracker.isConnected && tracker.ws) {
+    tracker.fetchLikesList(topic_id, "topic", null, 50);
+  }
+
+  const likes = tracker.getTopicLikes(topic_id);
+  sendJson(res, { likes });
+});
+
+app.get('/comment_likes', async (req, res) => {
+  const { comment_id, live } = req.query;
+  if (!comment_id) {
+    return sendJson(res, { error: 'comment_id required' }, 400);
+  }
+
+  if ((live === '1' || live === 'true') && tracker.isConnected && tracker.ws) {
+    try {
+      const r = await tracker.fetchLikesListSync(comment_id, 'topic_comment', null, 50);
+      if (r.ok) return sendJson(res, { likes: r.likes });
+    } catch (e) {
+      // Fall back to DB cache.
+    }
+  } else if (tracker.isConnected && tracker.ws) {
+    tracker.fetchLikesList(comment_id, 'topic_comment', null, 50);
+  }
+
+  const likes = tracker.getCommentLikes(comment_id);
+  sendJson(res, { likes });
+});
+
+app.get('/topic_participants', (req, res) => {
+  const { topic_id } = req.query;
+
+  if (!topic_id) {
+    return sendJson(res, { error: 'topic_id required' }, 400);
+  }
+
+  const participants = tracker.getTopicParticipants(topic_id);
+
+  sendJson(res, { participants });
+});
+
+app.get('/users', (req, res) => {
+  const { search } = req.query;
+
+  const usernameMap = tracker.getUsernameChangesMap();
+  const bioMap = tracker.getBioChangesMap();
+  const avatarSummary = new Map(
+    (tracker.getAvatarUsersSummary() || []).map((a) => [a.user_id, a])
+  );
+  const watchMap = tracker.getWatchUsersMap();
+  const notesMap = tracker.db.getUserNotesMap(tracker.getActiveAccount());
+  const profilesMap = new Map(
+    tracker.db._queryAll(
+      'SELECT user_id, about, stats, fetched_at FROM user_profiles WHERE account_token = ?',
+      [tracker.getActiveAccount() || '']
+    ).map((p) => {
+      let parsedStats = null;
+      if (p.stats) { try { parsedStats = JSON.parse(p.stats); } catch (e) { parsedStats = null; } }
+      return [p.user_id, { about: p.about || '', stats: parsedStats, fetched_at: p.fetched_at || null }];
+    })
+  );
+
+  let users = tracker.getUsersForApi().map((u) => {
+    const hist = usernameMap[u.user_id];
+    const previousNames = hist ? hist.previous_names : [];
+    const bHist = bioMap[u.user_id];
+    const aInfo = avatarSummary.get(u.user_id);
+    const pInfo = profilesMap.get(u.user_id);
+    const nInfo = notesMap.get(u.user_id);
+    return {
+      ...u,
+      bio: u.bio || pInfo?.about || '',
+      previous_names: previousNames,
+      username_changes: previousNames.length,
+      bio_changes: bHist ? Math.max(0, (bHist.total || 0) - 1) : 0,
+      avatar_versions: aInfo?.history_count || 0,
+      profile_cached: Boolean(pInfo),
+      profile_fetched_at: pInfo?.fetched_at || null,
+      profile_stats: pInfo?.stats || null,
+      is_watching: Boolean(watchMap[u.user_id]),
+      private_note: nInfo?.note || '',
+      private_tags: nInfo?.tags || [],
+      note_updated_at: nInfo?.updated_at || null,
+    };
+  });
+
+  if (search) {
+    const s = search.toLowerCase();
+    users = users.filter((u) =>
+      (u.name || '').toLowerCase().includes(s) ||
+      (u.user_id || '').toLowerCase().includes(s) ||
+      (u.country || '').toLowerCase().includes(s) ||
+      (u.bio || '').toLowerCase().includes(s) ||
+      (u.private_note || '').toLowerCase().includes(s) ||
+      (u.private_tags || []).some((t) => t.toLowerCase().includes(s)) ||
+      u.previous_names.some((pn) => pn.toLowerCase().includes(s))
+    );
+  }
+
+  const map = tracker.getCurrentAvatarMap();
+  applyAvatarUrls(users, ['user_id'], map);
+
+  sendJson(res, { users, total: users.length });
+});
+
+app.get('/users/history', (req, res) => {
+  const { user_id } = req.query;
+  const map = tracker.getCurrentAvatarMap();
+  const users = tracker.getUsersHistory(user_id || null);
+  applyAvatarUrls(users, ['user_id'], map);
+  if (user_id) {
+    const one = users[0] || null;
+    if (!one) return sendJson(res, { error: 'User not found' }, 404);
+    return sendJson(res, { user: one });
+  }
+  sendJson(res, { users, total: users.length });
+});
+
+app.post('/users/history/refresh', async (req, res) => {
+  const { user_id } = req.body || {};
+  if (!user_id) return sendJson(res, { error: 'user_id required' }, 400);
+  try {
+    const result = await tracker.refreshUserHistoryCard(user_id);
+    if (!result.ok) return sendJson(res, result, apiErrorStatus(result));
+    if (result.user) {
+      applyAvatarUrl(result.user, ['user_id'], tracker.getCurrentAvatarMap());
+    }
+    sendJson(res, result);
+  } catch (e) {
+    const r = { ok: false, error: e.code || 'request_failed', message: e.message };
+    sendJson(res, r, apiErrorStatus(r));
+  }
+});
+
+app.get('/users/note', (req, res) => {
+  const { user_id } = req.query;
+  if (!user_id) return sendJson(res, { error: 'user_id required' }, 400);
+  sendJson(res, { ok: true, ...tracker.getUserNote(user_id) });
+});
+
+app.get('/search', (req, res) => {
+  const { q, limit } = req.query;
+  const data = tracker.globalSearch(q || '', { limit: parseInt(limit, 10) || 30 });
+  const map = tracker.getCurrentAvatarMap();
+  const r = data.results;
+  applyAvatarUrls(r.users, ['user_id'], map);
+  applyAvatarUrls(r.usernames, ['user_id'], map);
+  applyAvatarUrls(r.bios, ['user_id'], map);
+  applyAvatarUrls(r.topics, ['author_id'], map);
+  applyAvatarUrls(r.comments, ['author_id'], map);
+  applyAvatarUrls(r.messages, ['sender_id'], map);
+  applyAvatarUrls(r.watch, ['user_id'], map);
+  applyAvatarUrls(r.fave_events, ['user_id'], map);
+  applyAvatarUrls(r.notifications, ['author_id'], map);
+  sendJson(res, { ok: true, ...data });
+});
+
+app.post('/users/note', (req, res) => {
+  const { user_id, note, tags } = req.body || {};
+  if (!user_id) return sendJson(res, { error: 'user_id required' }, 400);
+  const result = tracker.setUserNote(user_id, { note, tags });
+  if (!result.ok) return sendJson(res, result, apiErrorStatus(result));
+  sendJson(res, result);
+});
+
+app.get('/bio_history', (req, res) => {
+  const { user_id } = req.query;
+  if (!user_id) return sendJson(res, { error: 'user_id required' }, 400);
+  const data = tracker.getBioHistory(user_id);
+  if (!data) return sendJson(res, { error: 'Unable to load bio history' }, 404);
+  sendJson(res, data);
+});
+
+app.get('/user_detail', (req, res) => {
+  const { user_id } = req.query;
+
+  if (!user_id) {
+    return sendJson(res, { error: 'user_id required' }, 400);
+  }
+
+  const user = tracker.db.getUserById(tracker.getActiveAccount(), user_id);
+  if (user) {
+    applyAvatarUrl(user, ['user_id'], tracker.getCurrentAvatarMap());
+    user.is_watching = tracker.isWatchingUser(user_id);
+  }
+
+  sendJson(res, { user });
+});
+
+// ==================== Public profile of another user (on-demand live + cached) ====================
+// Discovery notes:
+//  - profile info:      user.get_profile  { id: userId }   (NOT user_id)
+//  - topics/posts:      feed.get_user_cards { user_id, direction, limit, last_id? }
+//  - fave lists:        faves.get_faves_list / faves.get_faved_list { user_id: target, ... }
+//  - profile clubs:     club.get_user_profile_clubs_list { user_id: target }
+// Visibility is gated by target's `show` allow-list + `is_private`.
+
+function profileCapabilities(profileRow) {
+  const p = profileRow?.profile || null;
+  const show = Array.isArray(p?.show) ? p.show : (profileRow?.show_list || []);
+  const isPrivate = Boolean(p?.is_private ?? profileRow?.is_private);
+  const isSelf = Boolean(p?.id && p.id === tracker.selfUserId);
+  return {
+    is_self: isSelf,
+    is_private: isPrivate,
+    show,
+    can_view_topics: isSelf || (!isPrivate && show.includes('topics_list')),
+    can_view_clubs: isSelf || (!isPrivate && show.includes('clubs_list')),
+    // Observed: the `faves_list` flag gates BOTH faves and faved-by lists for other users.
+    can_view_faves: isSelf || (!isPrivate && show.includes('faves_list')),
+    can_view_faved_by: isSelf || (!isPrivate && show.includes('faves_list')),
+  };
+}
+
+function apiErrorStatus(r) {
+  const code = r?.error || r?.code || '';
+  if (code === 'offline') return 503;
+  if (code === 'timeout') return 504;
+  if (code === 'stealth_mode' || code === 'access_forbidden' || code === 'user_denied') return 403;
+  return 400;
+}
+
+app.get('/user_profile', async (req, res) => {
+  const { user_id, live, force } = req.query;
+  if (!user_id) return sendJson(res, { error: 'user_id required' }, 400);
+  const fetchLive = live !== '0' && live !== 'false';
+  const isForce = force === '1' || force === 'true';
+  try {
+    const result = await tracker.getUserProfileForApi(user_id, fetchLive, { force: isForce });
+    const row = result.profile;
+    if (row) applyAvatarUrl(row, ['user_id'], tracker.getCurrentAvatarMap());
+    const profile = row?.profile || null;
+    sendJson(res, {
+      profile: row,
+      raw: profile,
+      capabilities: profileCapabilities(row),
+      source: result.source,
+      live_error: result.live_error || null,
+      stealth_mode: tracker.isStealthMode(),
+      stealth_blocked: Boolean(result.stealth_blocked),
+    });
+  } catch (e) {
+    sendJson(res, { error: e.code || 'request_failed', message: e.message }, 500);
+  }
+});
+
+app.get('/user_profile/clubs', async (req, res) => {
+  const { user_id, force } = req.query;
+  if (!user_id) return sendJson(res, { error: 'user_id required' }, 400);
+  const isForce = force === '1' || force === 'true';
+  try {
+    const r = await tracker.fetchPublicClubs(user_id, { force: isForce });
+    if (!r.ok) return sendJson(res, r, apiErrorStatus(r));
+    sendJson(res, r);
+  } catch (e) {
+    const r = { ok: false, error: e.code || 'request_failed', message: e.message };
+    sendJson(res, r, apiErrorStatus(r));
+  }
+});
+
+app.get('/user_profile/faves', async (req, res) => {
+  const { user_id, direction, last_id, limit, force } = req.query;
+  if (!user_id) return sendJson(res, { error: 'user_id required' }, 400);
+  const isForce = force === '1' || force === 'true';
+  try {
+    const r = await tracker.fetchPublicFaves(user_id, direction || 'received', last_id || null, parseInt(limit) || 50, { force: isForce });
+    if (!r.ok) return sendJson(res, r, apiErrorStatus(r));
+    applyAvatarUrls(r.faves || [], ['user_id'], tracker.getCurrentAvatarMap());
+    sendJson(res, r);
+  } catch (e) {
+    const r = { ok: false, error: e.code || 'request_failed', message: e.message };
+    sendJson(res, r, apiErrorStatus(r));
+  }
+});
+
+app.get('/user_profile/topics', async (req, res) => {
+  const { user_id, last_id, limit, force } = req.query;
+  if (!user_id) return sendJson(res, { error: 'user_id required' }, 400);
+  const isForce = force === '1' || force === 'true';
+  try {
+    const r = await tracker.fetchPublicTopics(user_id, last_id || null, parseInt(limit) || 20, { force: isForce });
+    if (!r.ok) return sendJson(res, r, apiErrorStatus(r));
+    applyAvatarUrls(r.topics || [], ['author_id'], tracker.getCurrentAvatarMap());
+    sendJson(res, r);
+  } catch (e) {
+    const r = { ok: false, error: e.code || 'request_failed', message: e.message };
+    sendJson(res, r, apiErrorStatus(r));
+  }
+});
+
+app.post('/users/favorite', (req, res) => {
+  const { user_id, is_favorite, name, avatar_url } = req.body;
+  if (!user_id) {
+    return sendJson(res, { error: 'user_id required' }, 400);
+  }
+  const ok = tracker.setUserFavorite(user_id, Boolean(is_favorite), { name, avatar_url });
+  sendJson(res, { ok, user_id, is_favorite: Boolean(is_favorite) });
+});
+
+// ==================== Username history (ADDON 4.2) ====================
+
+app.get('/username_history', (req, res) => {
+  const { user_id, search } = req.query;
+  if (user_id) {
+    const data = tracker.getUsernameHistory(user_id);
+    if (!data) return sendJson(res, { error: 'Unable to load username history' }, 404);
+    return sendJson(res, data);
+  }
+  const users = tracker.getUsernameUsersSummary(search || null);
+  sendJson(res, {
+    users,
+    total: users.length,
+    stats: tracker.getUsernameDataStats(),
+  });
+});
+
+// ==================== Avatar / picture history & image data settings ====================
+
+app.get('/avatar_history', (req, res) => {
+  const { user_id, search } = req.query;
+  if (user_id) {
+    const data = tracker.getAvatarHistory(user_id);
+    if (!data) return sendJson(res, { error: 'Unable to load picture history' }, 404);
+    return sendJson(res, data);
+  }
+  const users = tracker.getAvatarUsersSummary(search || null);
+  sendJson(res, {
+    users,
+    total: users.length,
+    stats: tracker.getAvatarDataStats(),
+  });
+});
+
+app.get('/avatar_keep_list', (req, res) => {
+  sendJson(res, {
+    keep_users: tracker.getAvatarKeepList(),
+    stats: tracker.getAvatarDataStats(),
+  });
+});
+
+app.post('/avatar_keep_list', (req, res) => {
+  const { user_id, keep = true, name, avatar_url, note } = req.body || {};
+  if (!user_id) {
+    return sendJson(res, { error: 'user_id required' }, 400);
+  }
+  const keepFlag = keep !== false && keep !== 0 && keep !== 'false';
+  const ok = tracker.setAvatarKeep(String(user_id).trim(), keepFlag, { name, avatar_url, note });
+  sendJson(res, {
+    ok,
+    user_id: String(user_id).trim(),
+    keep: keepFlag,
+    keep_users: tracker.getAvatarKeepList(),
+    stats: tracker.getAvatarDataStats(),
+  });
+});
+
+app.post('/avatar_keep_list/update', (req, res) => {
+  const { user_id, name, note } = req.body || {};
+  if (!user_id) {
+    return sendJson(res, { error: 'user_id required' }, 400);
+  }
+  const ok = tracker.updateAvatarKeep(String(user_id).trim(), { name, note });
+  if (!ok) return sendJson(res, { error: 'User is not in the keep list' }, 404);
+  sendJson(res, {
+    ok,
+    user_id: String(user_id).trim(),
+    keep_users: tracker.getAvatarKeepList(),
+  });
+});
+
+app.post('/clear_image_data', (req, res) => {
+  const result = tracker.clearAvatarImageData();
+  sendJson(res, {
+    result: 'cleared',
+    ...result,
+    stats: tracker.getAvatarDataStats(),
+    keep_users: tracker.getAvatarKeepList(),
+  });
+});
+
+app.get('/profile', (req, res) => {
+  const profile = tracker.getProfile();
+  const basicInfo = profile ? {
+    user_id: profile.user_id,
+    name: profile.name,
+    avatar_url: profile.avatar_url,
+    about: profile.about,
+    age: profile.age,
+    gender: profile.gender,
+    country: profile.country,
+    last_updated: profile.last_updated
+  } : null;
+  if (basicInfo) applyAvatarUrl(basicInfo, ['user_id'], tracker.getCurrentAvatarMap());
+
+  sendJson(res, {
+    basic_info: basicInfo,
+    important_stats: profile ? profile.stats : {},
+    visitor_count: tracker.profileVisitorCount
+  });
+});
+
+app.get('/visitors', (req, res) => {
+  const { limit } = req.query;
+  const parsedLimit = parseInt(limit, 10);
+  // No limit: return the full archived visitor history, not only the latest page.
+  const visitors = tracker.getVisitors(Number.isFinite(parsedLimit) && parsedLimit > 0 ? parsedLimit : null);
+  applyAvatarUrls(visitors, ['matched_user_id', 'user_id'], tracker.getCurrentAvatarMap());
+  sendJson(res, {
+    visitors,
+    total: visitors.length,
+    stored_total: tracker.getVisitorsCount(),
+    visitor_count: tracker.profileVisitorCount,
+    new_visitors_count: tracker.db.getNewVisitorsCount(tracker.getActiveAccount()),
+    history_sync: tracker.getVisitorSyncStatus()
+  });
+});
+
+app.post('/visitors/mark_seen', (req, res) => {
+  tracker.markVisitorsSeen();
+  sendJson(res, { ok: true, new_visitors_count: 0 });
+});
+
+app.get('/faves', (req, res) => {
+  const { direction, search } = req.query;
+  const dir = direction === 'sent' || direction === 'received' ? direction : null;
+  const faves = tracker.getFavesForApi(dir, search || null);
+  applyAvatarUrls(faves, ['user_id'], tracker.getCurrentAvatarMap());
+  const accountToken = tracker.getActiveAccount();
+  const counts = {
+    my_faves: tracker.db.getFavesCount(accountToken, 'sent'),
+    faved_me: tracker.db.getFavesCount(accountToken, 'received'),
+  };
+  sendJson(res, {
+    faves,
+    total: faves.length,
+    counts,
+    event_stats: tracker.getFaveEventStats(),
+    direction: dir,
+  });
+});
+
+app.get('/fave_events', (req, res) => {
+  const { direction, event_type, search, limit, offset } = req.query;
+  const result = tracker.getFaveEvents({
+    direction: direction === 'received' || direction === 'sent' ? direction : null,
+    eventType: event_type === 'faved' || event_type === 'unfaved' ? event_type : null,
+    search: search || null,
+    limit: parseInt(limit, 10) || 150,
+    offset: parseInt(offset, 10) || 0,
+  });
+  applyAvatarUrls(result.events, ['user_id'], tracker.getCurrentAvatarMap());
+  sendJson(res, result);
+});
+
+app.post('/load_faves', (req, res) => {
+  if (!tracker.isConnected || !tracker.ws) {
+    return sendJson(res, { error: 'WebSocket not connected. Please connect first.' }, 503);
+  }
+  tracker.fetchFaves();
+  sendJson(res, { result: 'faves_load_requested' });
+});
+
+app.get('/notifications', (req, res) => {
+  const { type, status, search, limit, offset } = req.query;
+  const notifications = tracker.getNotifications({
+    type: type || null,
+    status: status || null,
+    search: search || null,
+    limit: parseInt(limit) || 100,
+    offset: parseInt(offset) || 0,
+  });
+  applyAvatarUrls(notifications, ['author_id'], tracker.getCurrentAvatarMap());
+  sendJson(res, {
+    notifications,
+    total: notifications.length,
+    stats: tracker.getNotificationStats(),
+  });
+});
+
+app.post('/load_notifications', async (req, res) => {
+  if (!tracker.isConnected || !tracker.ws) {
+    return sendJson(res, { ok: false, error: 'offline', message: 'WebSocket not connected. Please connect first.' }, 503);
+  }
+  try {
+    const result = await tracker.fetchNotifications();
+    if (!result.ok) {
+      const status = result.error === 'offline' || result.error === 'no_account' ? 503 : 500;
+      return sendJson(res, result, status);
+    }
+    const notifications = tracker.getNotifications({ limit: 100 });
+    applyAvatarUrls(notifications, ['author_id'], tracker.getCurrentAvatarMap());
+    sendJson(res, { ...result, notifications, stats: tracker.getNotificationStats() });
+  } catch (err) {
+    sendJson(res, { ok: false, error: err.code || 'request_failed', message: err.message }, 500);
+  }
+});
+
+// ==================== Watch users & activity feed (ADDON) ====================
+
+app.get('/watch_users', (req, res) => {
+  const users = tracker.getWatchUsers(true);
+  applyAvatarUrls(users, ['user_id'], tracker.getCurrentAvatarMap());
+  const stats = tracker.getWatchStats();
+  sendJson(res, {
+    users,
+    total: users.length,
+    stats,
+    sync: tracker.getWatchSyncStatus(),
+  });
+});
+
+app.get('/watch_status', (req, res) => {
+  const { user_id } = req.query;
+  if (!user_id) return sendJson(res, { error: 'user_id required' }, 400);
+  const watched = tracker.getWatchUser(user_id);
+  sendJson(res, {
+    user_id,
+    watching: Boolean(watched && watched.is_active),
+    watched_user: watched || null,
+    stats: tracker.getWatchStats(),
+  });
+});
+
+app.post('/watch_users', (req, res) => {
+  const { user_id, watch = true, name, avatar_url } = req.body || {};
+  if (!user_id) return sendJson(res, { error: 'user_id required', message: 'user_id required' }, 400);
+  const result = tracker.setWatchUser(user_id, Boolean(watch), { name, avatar_url });
+  if (!result || result.ok === false) {
+    return sendJson(res, result || { error: 'watch_failed' }, 400);
+  }
+  sendJson(res, {
+    ok: true,
+    user_id,
+    watching: Boolean(watch),
+    watched_user: result,
+    stats: result.stats,
+    sync_started: Boolean(watch && tracker.isConnected),
+    sync: tracker.getWatchSyncStatus(),
+  });
+});
+
+app.post('/watch_users/sync', async (req, res) => {
+  const { user_id } = req.body || {};
+  try {
+    const result = await tracker.syncWatchUsers({ userId: user_id || null, force: true });
+    sendJson(res, {
+      ...result,
+      stats: tracker.getWatchStats(),
+      sync: tracker.getWatchSyncStatus(),
+    }, result.ok ? 200 : (result.error === 'offline' ? 503 : 400));
+  } catch (e) {
+    sendJson(res, { ok: false, error: e.code || 'request_failed', message: e.message }, 500);
+  }
+});
+
+app.get('/watch_feed', (req, res) => {
+  const { user_id, type, search, limit, offset } = req.query;
+  const result = tracker.getWatchFeed({
+    userId: user_id || null,
+    type: type || null,
+    search: search || null,
+    limit: parseInt(limit, 10) || 100,
+    offset: parseInt(offset, 10) || 0,
+  });
+  applyAvatarUrls(result.activities || [], ['user_id'], tracker.getCurrentAvatarMap());
+  sendJson(res, {
+    activities: result.activities || [],
+    total: result.total || 0,
+    stats: tracker.getWatchStats(),
+    sync: tracker.getWatchSyncStatus(),
+  });
+});
+
+// ==================== Scheduled posts ====================
+
+app.get('/scheduled_posts', (req, res) => {
+  const accountToken = tracker.getActiveAccount();
+  if (!accountToken) return sendJson(res, { error: 'No active account' }, 400);
+  const { status } = req.query;
+  const posts = tracker.db.listScheduledPosts(accountToken, status || null);
+  sendJson(res, { posts, counts: tracker.db.getScheduledPostCounts(accountToken) });
+});
+
+app.post('/scheduled_posts', (req, res) => {
+  const accountToken = tracker.getActiveAccount();
+  if (!accountToken) return sendJson(res, { error: 'No active account' }, 400);
+  const { title, scheduled_at } = req.body || {};
+  const text = typeof title === 'string' ? title.trim() : '';
+  if (text.length < 10) {
+    return sendJson(res, { error: 'title_too_short', message: 'Post must be at least 10 characters.' }, 400);
+  }
+  const when = tracker.db._coerceScheduledTimestamp(scheduled_at);
+  if (!when) {
+    return sendJson(res, { error: 'invalid_timestamp', message: 'A valid scheduled time is required.' }, 400);
+  }
+  const post = tracker.db.createScheduledPost(accountToken, { title: text, scheduled_at: when, source: 'manual' });
+  if (!post) return sendJson(res, { error: 'create_failed' }, 500);
+  sendJson(res, { ok: true, post, counts: tracker.db.getScheduledPostCounts(accountToken) });
+});
+
+app.post('/scheduled_posts/update', (req, res) => {
+  const accountToken = tracker.getActiveAccount();
+  if (!accountToken) return sendJson(res, { error: 'No active account' }, 400);
+  const { id, title, scheduled_at } = req.body || {};
+  if (!id) return sendJson(res, { error: 'id required' }, 400);
+  if (title !== undefined && String(title).trim().length < 10) {
+    return sendJson(res, { error: 'title_too_short', message: 'Post must be at least 10 characters.' }, 400);
+  }
+  const post = tracker.db.updateScheduledPost(accountToken, id, { title, scheduled_at });
+  if (!post) return sendJson(res, { error: 'not_found' }, 404);
+  sendJson(res, { ok: true, post, counts: tracker.db.getScheduledPostCounts(accountToken) });
+});
+
+app.post('/scheduled_posts/cancel', (req, res) => {
+  const accountToken = tracker.getActiveAccount();
+  if (!accountToken) return sendJson(res, { error: 'No active account' }, 400);
+  const { id } = req.body || {};
+  if (!id) return sendJson(res, { error: 'id required' }, 400);
+  const post = tracker.db.cancelScheduledPost(accountToken, id);
+  if (!post) return sendJson(res, { error: 'not_found' }, 404);
+  sendJson(res, { ok: true, post, counts: tracker.db.getScheduledPostCounts(accountToken) });
+});
+
+app.post('/scheduled_posts/delete', (req, res) => {
+  const accountToken = tracker.getActiveAccount();
+  if (!accountToken) return sendJson(res, { error: 'No active account' }, 400);
+  const { id } = req.body || {};
+  if (!id) return sendJson(res, { error: 'id required' }, 400);
+  tracker.db.deleteScheduledPost(accountToken, id);
+  sendJson(res, { ok: true, counts: tracker.db.getScheduledPostCounts(accountToken) });
+});
+
+app.post('/scheduled_posts/import', (req, res) => {
+  const accountToken = tracker.getActiveAccount();
+  if (!accountToken) return sendJson(res, { error: 'No active account' }, 400);
+  const body = req.body;
+  const items = Array.isArray(body) ? body : (Array.isArray(body?.posts) ? body.posts : null);
+  if (!items) {
+    return sendJson(res, { error: 'invalid_body', message: 'Send an array of posts or { posts: [...] }.' }, 400);
+  }
+  const result = tracker.db.importScheduledPosts(accountToken, items, 'import');
+  sendJson(res, {
+    ok: true,
+    imported: result.imported,
+    errors: result.errors,
+    counts: tracker.db.getScheduledPostCounts(accountToken),
+  });
+});
+
+app.post('/load_visitors', (req, res) => {
+  if (!tracker.isConnected || !tracker.ws) {
+    return sendJson(res, { error: 'WebSocket not connected. Please connect first.' }, 503);
+  }
+  const { limit, is_reset } = req.body || {};
+  tracker.fetchVisitors(limit || 100, Boolean(is_reset));
+  tracker.fetchOwnProfile();
+  sendJson(res, { result: 'visitors_load_requested', history_sync: tracker.getVisitorSyncStatus() });
+});
+
+app.post('/load_user_topics', (req, res) => {
+  if (!tracker.isConnected || !tracker.ws) {
+    return sendJson(res, { error: 'WebSocket not connected. Please connect first.' }, 503);
+  }
+  const { user_id, last_id, limit, force } = req.body || {};
+  if (!user_id) {
+    return sendJson(res, { error: 'user_id required' }, 400);
+  }
+  const r = tracker.fetchUserTopics(user_id, last_id || null, limit || 20, { force: Boolean(force) });
+  if (r && r.ok === false) return sendJson(res, r, apiErrorStatus(r));
+  sendJson(res, { result: 'user_topics_requested', user_id });
+});
+
+app.get('/download_image', async (req, res) => {
+  const { url, name } = req.query;
+  if (!url || typeof url !== 'string' || (!url.startsWith('https://') && !url.startsWith('http://'))) {
+    return sendJson(res, { error: 'Valid http/https url required' }, 400);
+  }
+
+  try {
+    const response = await fetch(url);
+    if (!response.ok) {
+      return sendJson(res, { error: `Upstream returned HTTP ${response.status}` }, 502);
+    }
+    const contentType = response.headers.get('content-type') || 'image/jpeg';
+    const ext = contentType.includes('png') ? 'png' : contentType.includes('webp') ? 'webp' : contentType.includes('gif') ? 'gif' : 'jpg';
+    const safeName = (typeof name === 'string' && name.trim()
+      ? name.trim().replace(/[^a-zA-Z0-9._-]+/g, '_')
+      : `wakie_image_${Date.now()}`) + (String(name || '').match(/\.(png|jpe?g|webp|gif)$/i) ? '' : `.${ext}`);
+
+    const arrayBuffer = await response.arrayBuffer();
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
+    res.send(Buffer.from(arrayBuffer));
+  } catch (err) {
+    sendJson(res, { error: err.message }, 500);
+  }
+});
+
+app.get('/accounts', (req, res) => {
+  const accounts = tracker.db.getAppAccounts();
+  sendJson(res, { accounts, active_token: tracker.getActiveAccount() });
+});
+
+app.get('/active_account', (req, res) => {
+  const token = tracker.getActiveAccount();
+  let account = null;
+
+  if (token) {
+    const accounts = tracker.db.getAppAccounts();
+    for (const acc of accounts) {
+      if (acc.token === token) {
+        account = acc;
+        break;
+      }
+    }
+  }
+
+  sendJson(res, { active_token: token, account });
+});
+
+app.get('/chats', (req, res) => {
+  const { limit, offset, search } = req.query;
+  const limitVal = parseInt(limit) || 100;
+  const offsetVal = parseInt(offset) || 0;
+
+  const chats = tracker.getChatsForApi(limitVal, offsetVal, search || null);
+  applyAvatarUrls(chats, ['other_user_id', 'user_id'], tracker.getCurrentAvatarMap());
+  const total = tracker.getChatsCount(search || null);
+
+  sendJson(res, { chats, total, has_more: offsetVal + chats.length < total });
+});
+
+app.get('/chat_messages', (req, res) => {
+  const { chat_id, limit, offset, search, images_only } = req.query;
+
+  if (!chat_id) {
+    return sendJson(res, { error: 'chat_id required' }, 400);
+  }
+
+  const limitVal = parseInt(limit) || 50;
+  const offsetVal = parseInt(offset) || 0;
+  const imagesOnly = images_only === 'true' || images_only === '1';
+
+  const messages = tracker.getMessagesForApi(
+    chat_id,
+    limitVal,
+    offsetVal,
+    search || null,
+    imagesOnly
+  );
+
+  const total = tracker.getMessagesCount(chat_id, search || null, imagesOnly);
+
+  sendJson(res, { messages, total, has_more: offsetVal + messages.length < total });
+});
+
+app.get('/chat_images', (req, res) => {
+  const { limit, offset, search, chat_id } = req.query;
+  const limitVal = parseInt(limit) || 100;
+  const offsetVal = parseInt(offset) || 0;
+
+  const images = tracker.getChatImagesForApi(limitVal, offsetVal, search || null, chat_id || null);
+  const totalMessages = tracker.getChatImagesCount(search || null, chat_id || null);
+
+  sendJson(res, {
+    images,
+    total: totalMessages,
+    has_more: offsetVal + limitVal < totalMessages
+  });
+});
+
+app.get('/settings', (req, res) => {
+  sendJson(res, tracker.db.getAllSettings());
+});
+
+app.get('/config', (req, res) => {
+  const activeToken = tracker.getActiveAccount();
+  sendJson(res, {
+    token: activeToken || '',
+    udid: DEFAULT_UDID,
+    payload: activeToken ? getDefaultPayload(activeToken) : null
+  });
+});
+
+app.get('/traffic', (req, res) => {
+  const { type } = req.query;
+
+  let logs = tracker.trafficLog;
+  if (type && type !== 'All') {
+    logs = logs.filter(l => l.type === type);
+  }
+
+  sendJson(res, { logs: logs.slice(0, 100) });
+});
+
+app.post('/connect', async (req, res) => {
+  const { token, udid } = req.body;
+
+  if (!token) {
+    return sendJson(res, { error: 'Token is required' }, 400);
+  }
+
+  const udidVal = udid || DEFAULT_UDID;
+
+  const result = await tracker.connect(token, udidVal, null);
+
+  if (result === 'connected') {
+    tracker.startBackgroundPolling();
+  }
+
+  sendJson(res, { result, connected: tracker.isConnected });
+});
+
+app.post('/disconnect', (req, res) => {
+  tracker.disconnect();
+  sendJson(res, { result: 'disconnected' });
+});
+
+app.post('/load_older', (req, res) => {
+  const { feed_type, last_id } = req.body;
+
+  // Check if WebSocket is connected
+  if (!tracker.isConnected || !tracker.ws) {
+    console.log('[Server] WebSocket not connected, cannot load older topics');
+    return sendJson(res, { error: 'WebSocket not connected. Please connect first.' }, 503);
+  }
+
+  if (feed_type === 'my') {
+    tracker.fetchMyTopics(last_id, 20);
+  } else if (feed_type === 'personal') {
+    tracker.fetchHistory('personal', last_id);
+  } else {
+    tracker.fetchHistory('live', last_id);
+  }
+
+  sendJson(res, { result: 'pagination_requested', feed_type });
+});
+
+app.post('/load_comments', async (req, res) => {
+  const { topic_id, last_id, limit, wait } = req.body || {};
+
+  if (!topic_id) return sendJson(res, { error: 'topic_id required' }, 400);
+
+  // Check if WebSocket is connected
+  if (!tracker.isConnected || !tracker.ws) {
+    console.log('[Server] WebSocket not connected, cannot fetch comments');
+    return sendJson(res, { error: 'WebSocket not connected. Please connect first.' }, 503);
+  }
+
+  if (wait) {
+    try {
+      const result = await tracker.fetchCommentsPage(topic_id, last_id || null, limit || 50);
+      if (!result.ok) return sendJson(res, result, apiErrorStatus(result));
+      applyAvatarUrls(result.comments || [], ['author_id'], tracker.getCurrentAvatarMap());
+      return sendJson(res, { result: 'comments_loaded', ...result });
+    } catch (e) {
+      const r = { ok: false, error: e.code || 'request_failed', message: e.message };
+      return sendJson(res, r, apiErrorStatus(r));
+    }
+  }
+
+  tracker.fetchComments(topic_id, last_id, limit || 50);
+
+  sendJson(res, { result: 'comments_requested', topic_id });
+});
+
+app.get('/comments', (req, res) => {
+  const { topic_id } = req.query;
+
+  if (!topic_id) return sendJson(res, { error: 'topic_id required' }, 400);
+
+  let comments = tracker.getComments(topic_id);
+  let fromSnapshot = false;
+  if (comments.length === 0) {
+    const snap = tracker.getTopicBookmarkSnapshot(topic_id);
+    if (snap && Array.isArray(snap.comments_snapshot) && snap.comments_snapshot.length > 0) {
+      comments = snap.comments_snapshot;
+      fromSnapshot = true;
+    }
+  }
+  const map = tracker.getCurrentAvatarMap();
+  applyAvatarUrls(comments, ['author_id'], map);
+  const mentionedUsers = tracker.getMentionedUsersMap(
+    comments.map((c) => `${c.text || ''} ${c.original_text || ''}`)
+  );
+  Object.values(mentionedUsers).forEach((mu) => {
+    const av = mu.user_id ? map[mu.user_id] : null;
+    if (av) mu.avatar_url = typeof av === 'string' ? av : (av.url || av.avatar_url || mu.avatar_url);
+  });
+
+  sendJson(res, { comments, from_snapshot: fromSnapshot, mentioned_users: mentionedUsers, self_user_id: tracker.selfUserId || null });
+});
+
+app.post('/comments/create', async (req, res) => {
+  const { topic_id, text, quote_id } = req.body || {};
+  try {
+    const result = await tracker.createComment(topic_id, text, quote_id || null);
+    if (!result.ok) return sendJson(res, result, apiErrorStatus(result));
+    applyAvatarUrls(result.comments || [], ['author_id'], tracker.getCurrentAvatarMap());
+    sendJson(res, result);
+  } catch (e) {
+    const r = { ok: false, error: e.code || 'request_failed', message: e.message };
+    sendJson(res, r, apiErrorStatus(r));
+  }
+});
+
+app.post('/reactions/set', async (req, res) => {
+  const { content_id, content_type, reaction_type } = req.body || {};
+  try {
+    const result = await tracker.setReaction(content_id, content_type || 'topic', reaction_type ?? null);
+    if (!result.ok) return sendJson(res, result, apiErrorStatus(result));
+    sendJson(res, result);
+  } catch (e) {
+    const r = { ok: false, error: e.code || 'request_failed', message: e.message };
+    sendJson(res, r, apiErrorStatus(r));
+  }
+});
+
+app.get('/moderation/reasons', async (req, res) => {
+  try {
+    const result = await tracker.getModerationReasons();
+    sendJson(res, result);
+  } catch (e) {
+    sendJson(res, { ok: false, error: e.message }, 500);
+  }
+});
+
+app.post('/comments/report', async (req, res) => {
+  const { comment_id, reason, text, topic_id } = req.body || {};
+  try {
+    const result = await tracker.reportComment(comment_id, reason, text || '', topic_id || null);
+    if (!result.ok) return sendJson(res, result, apiErrorStatus(result));
+    if (result.comments) applyAvatarUrls(result.comments, ['author_id'], tracker.getCurrentAvatarMap());
+    sendJson(res, result);
+  } catch (e) {
+    const r = { ok: false, error: e.code || 'request_failed', message: e.message };
+    sendJson(res, r, apiErrorStatus(r));
+  }
+});
+
+app.post('/comments/hide', async (req, res) => {
+  const { comment_id, hide = true, topic_id } = req.body || {};
+  try {
+    const result = await tracker.hideComment(comment_id, hide !== false, topic_id || null);
+    if (!result.ok) return sendJson(res, result, apiErrorStatus(result));
+    if (result.comments) applyAvatarUrls(result.comments, ['author_id'], tracker.getCurrentAvatarMap());
+    sendJson(res, result);
+  } catch (e) {
+    const r = { ok: false, error: e.code || 'request_failed', message: e.message };
+    sendJson(res, r, apiErrorStatus(r));
+  }
+});
+
+app.post('/topics/kick', async (req, res) => {
+  const { topic_id, user_id, comment_id } = req.body || {};
+  try {
+    const result = await tracker.kickTopicUser(topic_id, user_id, comment_id || null);
+    if (!result.ok) return sendJson(res, result, apiErrorStatus(result));
+    sendJson(res, result);
+  } catch (e) {
+    const r = { ok: false, error: e.code || 'request_failed', message: e.message };
+    sendJson(res, r, apiErrorStatus(r));
+  }
+});
+
+app.post('/ws_probe', async (req, res) => {
+  const { action, content } = req.body || {};
+  if (!action) return sendJson(res, { error: 'action required' }, 400);
+  if (!tracker.isConnected || !tracker.ws) {
+    return sendJson(res, { error: 'offline' }, 503);
+  }
+  try {
+    const result = await tracker.apiRequest(action, content || {}, 10000);
+    sendJson(res, { ok: true, response: result });
+  } catch (e) {
+    sendJson(res, { ok: false, error: e.code || 'request_failed', message: e.message }, 500);
+  }
+});
+
+app.post('/load_likes', (req, res) => {
+  const { content_id, content_type, reaction_type, limit } = req.body;
+
+  if (!content_id) return sendJson(res, { error: 'content_id required' }, 400);
+
+  tracker.fetchLikesList(content_id, content_type || 'topic', reaction_type, limit || 20);
+
+  sendJson(res, { result: 'likes_requested', content_id });
+});
+
+app.post('/load_chats', async (req, res) => {
+  const { topic_id, last_id, limit, wait } = req.body || {};
+
+  if (wait) {
+    if (!tracker.isConnected || !tracker.ws) {
+      return sendJson(res, { error: 'WebSocket not connected. Please connect first.' }, 503);
+    }
+    try {
+      const result = await tracker.fetchChatsPage(last_id || null, topic_id || null, limit || 50);
+      if (!result.ok) return sendJson(res, result, apiErrorStatus(result));
+      return sendJson(res, { result: 'chat_loaded', ...result });
+    } catch (e) {
+      const r = { ok: false, error: e.code || 'request_failed', message: e.message };
+      return sendJson(res, r, apiErrorStatus(r));
+    }
+  }
+
+  tracker.fetchChats(last_id, topic_id, limit || 50);
+
+  sendJson(res, { result: 'chat_load_requested' });
+});
+
+app.post('/load_messages', async (req, res) => {
+  const { chat_id, last_id, limit, wait } = req.body || {};
+
+  if (!chat_id) return sendJson(res, { error: 'chat_id required' }, 400);
+
+  // Check if WebSocket is connected
+  if (!tracker.isConnected || !tracker.ws) {
+    console.log('[Server] WebSocket not connected, cannot fetch messages');
+    return sendJson(res, { error: 'WebSocket not connected. Please connect first.' }, 503);
+  }
+
+  if (wait) {
+    try {
+      const result = await tracker.fetchMessagesPage(chat_id, last_id || null, limit || 50);
+      if (!result.ok) return sendJson(res, result, apiErrorStatus(result));
+      return sendJson(res, { result: 'messages_loaded', ...result });
+    } catch (e) {
+      const r = { ok: false, error: e.code || 'request_failed', message: e.message };
+      return sendJson(res, r, apiErrorStatus(r));
+    }
+  }
+
+  tracker.fetchMessages(chat_id, last_id, limit || 50);
+
+  sendJson(res, { result: 'messages_load_requested' });
+});
+
+app.post('/stealth_mode', (req, res) => {
+  const { enabled } = req.body || {};
+  const next = typeof enabled === 'boolean'
+    ? enabled
+    : (enabled === '1' || enabled === 'true' ? true : !tracker.isStealthMode());
+  const saved = tracker.setStealthMode(next);
+  sendJson(res, { ok: true, stealth_mode: saved });
+});
+
+app.post('/settings', (req, res) => {
+  for (const [key, value] of Object.entries(req.body || {})) {
+    if (key === 'stealth_mode') {
+      tracker.setStealthMode(value === true || value === 'true' || value === '1');
+    } else {
+      tracker.db.setSetting(key, String(value));
+    }
+  }
+
+  sendJson(res, { result: 'saved', stealth_mode: tracker.isStealthMode() });
+});
+
+app.post('/clear_topics', (req, res) => {
+  const { feed_type } = req.body;
+
+  if (!feed_type || !['live', 'personal', 'my'].includes(feed_type)) {
+    return sendJson(res, { error: 'feed_type required (live, personal, my)' }, 400);
+  }
+
+  const deleted = tracker.deleteTopics(feed_type);
+
+  sendJson(res, { result: 'cleared', feed_type, deleted });
+});
+
+app.post('/active_account', (req, res) => {
+  const { token } = req.body;
+
+  tracker.setActiveAccount(token);
+
+  sendJson(res, { result: 'active_account_set', active_token: tracker.getActiveAccount() });
+});
+
+app.post('/accounts/delete', (req, res) => {
+  const { token } = req.body;
+
+  if (!token) {
+    return sendJson(res, { error: 'token required' }, 400);
+  }
+
+  if (tracker.getActiveAccount() === token) {
+    tracker.setActiveAccount(null);
+  }
+
+  tracker.deleteAccountData(token);
+
+  sendJson(res, { result: 'deleted', token });
+});
+
+app.post('/accounts/add', (req, res) => {
+  const { token, udid, name } = req.body;
+
+  if (!token) {
+    return sendJson(res, { error: 'token required' }, 400);
+  }
+
+  try {
+    tracker.db.upsertAppAccount(token, udid || '', '', name || 'New Account', '');
+    sendJson(res, { result: 'added', token });
+  } catch (err) {
+    sendJson(res, { error: err.message }, 500);
+  }
+});
+
+app.post('/export/topics', (req, res) => {
+  const { feed_type } = req.body;
+
+  const { success, path } = tracker.exportTopicsCsv(feed_type);
+
+  sendJson(res, { result: success ? 'exported' : 'failed', path });
+});
+
+app.post('/export', (req, res) => {
+  const { type, user_ids, from_date, to_date, format } = req.body;
+
+  if (!from_date || !to_date) {
+    return sendJson(res, { error: 'from_date and to_date are required' }, 400);
+  }
+
+  const accountToken = tracker.getActiveAccount();
+  let data = [];
+  let filename = '';
+
+  switch (type) {
+    case 'topics':
+      data = tracker.db.getTopicsByDateRange(accountToken, from_date, to_date, null, user_ids ? user_ids[0] : null);
+      filename = 'topics_export';
+      break;
+    case 'users':
+      data = tracker.db.getUsersByDateRange(accountToken, from_date, to_date);
+      filename = 'users_export';
+      break;
+    case 'chats':
+      data = tracker.db.getChatsByDateRange(accountToken, from_date, to_date);
+      filename = 'chats_export';
+      break;
+    case 'messages':
+      data = tracker.db.getMessagesByDateRange(accountToken, from_date, to_date);
+      filename = 'messages_export';
+      break;
+    default:
+      return sendJson(res, { error: 'Invalid type. Must be: topics, users, chats, messages' }, 400);
+  }
+
+  const fs = require('fs');
+  const path = require('path');
+
+  const exportDir = path.join(__dirname, '..', 'exports');
+  if (!fs.existsSync(exportDir)) {
+    fs.mkdirSync(exportDir, { recursive: true });
+  }
+
+  let output;
+  let contentType;
+
+  if (format === 'csv' && data.length > 0) {
+    const headers = Object.keys(data[0]);
+    const csvRows = [headers.join(',')];
+
+    for (const row of data) {
+      const values = headers.map(h => {
+        const val = row[h];
+        if (val === null || val === undefined) return '';
+        const str = String(val);
+        if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+          return `"${str.replace(/"/g, '""')}"`;
+        }
+        return str;
+      });
+      csvRows.push(values.join(','));
+    }
+
+    output = csvRows.join('\n');
+    contentType = 'text/csv';
+    filename += '.csv';
+  } else {
+    output = JSON.stringify(data, null, 2);
+    contentType = 'application/json';
+    filename += '.json';
+  }
+
+  const target = path.join(exportDir, filename);
+  fs.writeFileSync(target, output, 'utf8');
+
+  sendJson(res, {
+    result: 'exported',
+    path: target,
+    count: data.length,
+    format: format || 'json'
+  });
+});
+
+app.listen(PORT, () => {
+  console.log(`[DataServer] API running on http://localhost:${PORT}`);
+});
+
+module.exports = app;

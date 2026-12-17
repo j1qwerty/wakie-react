@@ -219,3 +219,6 @@ composer.lock
 # Wakie cached avatar downloads
 back/avatars/
 back/wakie_tracker.db
+
+# task tracker (not committed)
+TASK_TRACKER.tmp.md

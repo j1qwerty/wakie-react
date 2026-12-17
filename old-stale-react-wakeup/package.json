@@ -1,0 +1,12 @@
+{
+  "name": "wakie-tracker",
+  "version": "1.0.0",
+  "description": "Wakie Tracker — run backend + frontend together",
+  "scripts": {
+    "start": "concurrently --names \"BACK,FRONT\" --prefix-colors \"cyan,magenta\" \"cd back && npm start\" \"cd front && npm run dev\"",
+    "install:all": "cd back && npm install && cd ../front && npm install"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2"
+  }
+}

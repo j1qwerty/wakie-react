@@ -1,5 +1,5 @@
 import React from 'react';
-import { Avatar, Badge, FavoriteStarButton, WatchEyeButton } from '../ui';
+import { Avatar, Badge, FavoriteStarButton, WatchEyeButton, CopyButton } from '../ui';
 
 const fmtDateTime = (dateStr) => {
   if (!dateStr) return '—';
@@ -55,6 +55,16 @@ export function UserCard({ user, onClick, onFavoriteChange, onWatchChange }) {
             <span className="font-semibold text-gray-900 truncate">
               {user.name}
             </span>
+            <CopyButton
+              value={user.name}
+              title={`Copy username: ${user.name}`}
+              className="shrink-0"
+            />
+            <CopyButton
+              value={`https://wakie.com/user/${user.user_id}`}
+              title={`Copy profile link (https://wakie.com/user/${user.user_id})`}
+              className="shrink-0"
+            />
             {user.gender && <Badge variant="default" size="sm">{user.gender}</Badge>}
             {user.age && user.age !== 'N/A' && <Badge variant="info" size="sm">{user.age} yrs</Badge>}
             {user.status && (
@@ -132,8 +142,13 @@ export function UserCard({ user, onClick, onFavoriteChange, onWatchChange }) {
             )}
           </div>
 
-          <div className="text-[11px] text-gray-400 font-mono mt-1 truncate">
-            ID: {user.user_id}
+          <div className="text-[11px] text-gray-400 font-mono mt-1 truncate flex items-center gap-1">
+            <span className="truncate">ID: {user.user_id}</span>
+            <CopyButton
+              value={user.user_id}
+              title={`Copy user ID: ${user.user_id}`}
+              className="shrink-0"
+            />
           </div>
         </div>
       </div>

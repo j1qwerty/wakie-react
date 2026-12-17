@@ -3,7 +3,8 @@ import { useParams, useSearchParams, useNavigate, Link } from 'react-router-dom'
 import { useApp } from '../../context/AppContext';
 import { topicsApi } from '../../services/api';
 import { TopicCard } from '../../components/feed';
-import { Avatar, Badge, Button, Card, EmptyState, PageLoader, RichText, MentionedUsersStrip } from '../../components/ui';
+import { Avatar, Badge, Button, Card, CopyButton, EmptyState, PageLoader, RichText } from '../../components/ui';
+import { useDraft } from '../../hooks/useDraft';
 
 const formatDate = (s) => {
   if (!s) return '—';
@@ -22,20 +23,19 @@ export function TopicDetailPage() {
   const [detail, setDetail] = useState(null);
   const [comments, setComments] = useState([]);
   const [loadingComments, setLoadingComments] = useState(false);
-  const [commentText, setCommentText] = useState('');
+  const [commentText, setCommentText] = useDraft(`comment:topic:${topicId}`);
   const [replyingTo, setReplyingTo] = useState(null);
   const [postingComment, setPostingComment] = useState(false);
-  const [copiedUrl, setCopiedUrl] = useState(false);
   const [error, setError] = useState('');
   const commentRefs = useRef({});
   const ownUserId = stats?.self_user_id || '';
 
-  const loadTopic = useCallback(async () => {
+  const loadTopic = useCallback(async (forceFetch = false) => {
     if (!topicId) return;
     setLoading(true);
     setError('');
     try {
-      const res = await topicsApi.getDetail(topicId, connected);
+      const res = await topicsApi.getDetail(topicId, forceFetch || connected);
       setDetail(res);
       setComments(res.comments || []);
     } catch (err) {
@@ -112,17 +112,23 @@ export function TopicDetailPage() {
           ← Back
         </Button>
         <div className="flex items-center gap-2 flex-wrap">
-          <button
-            type="button"
-            onClick={() => {
-              navigator.clipboard?.writeText(topicUrl);
-              setCopiedUrl(true);
-              setTimeout(() => setCopiedUrl(false), 2000);
-            }}
-            className="px-2.5 py-1 rounded-lg border border-gray-300 bg-white text-xs text-gray-700 hover:bg-gray-50 cursor-pointer"
-          >
-            {copiedUrl ? '✓ Copied URL' : '📋 Copy Topic URL'}
-          </button>
+          <CopyButton
+            value={topic?.title || topicUrl}
+            title="Copy topic text"
+            label="Copy text"
+            size="sm"
+          />
+          <CopyButton
+            value={topicUrl}
+            title={`Copy topic link (${topicUrl})`}
+            label="Copy link"
+            size="sm"
+          />
+          {connected && (
+            <Button size="sm" variant="outline" onClick={() => loadTopic(true)}>
+              Refresh Topic
+            </Button>
+          )}
           <a
             href={topicUrl}
             target="_blank"
@@ -150,8 +156,19 @@ export function TopicDetailPage() {
               <span className="text-xs text-gray-500 font-mono">{topicUrl}</span>
             </div>
             <p className="text-sm text-gray-600">
-              This topic is not stored in your local feed database yet, so only its comments &amp; link can be inspected directly.
+              {detail?.fetch_error
+                ? `Could not load this topic from Wakie (${detail.fetch_error}). Only its stored comments & link can be inspected directly.`
+                : connected
+                  ? 'This topic is not stored in your local feed database yet, so only its comments & link can be inspected directly.'
+                  : 'This topic is not stored in your local feed database yet (and Wakie is currently disconnected).'}
             </p>
+            {connected && (
+              <div>
+                <Button size="sm" variant="primary" onClick={() => loadTopic(true)}>
+                  Fetch Topic from Wakie
+                </Button>
+              </div>
+            )}
           </div>
         </Card>
       )}
@@ -188,10 +205,25 @@ export function TopicDetailPage() {
               placeholder={connected ? 'Write a comment...' : 'Connect to post a comment'}
               className="flex-1 px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400 disabled:bg-gray-50"
             />
+            {commentText.trim() && (
+              <button
+                type="button"
+                onClick={() => setCommentText('')}
+                className="text-[11px] text-gray-500 hover:text-red-600 underline px-1 shrink-0"
+                title="Discard comment draft"
+              >
+                Discard
+              </button>
+            )}
             <Button type="submit" size="sm" variant="primary" disabled={!connected} loading={postingComment}>
               Post
             </Button>
           </div>
+          {commentText.trim() && (
+            <p className="text-[11px] text-emerald-700 flex items-center gap-1" title="Auto-saved locally and restored if you leave or reload">
+              <span aria-hidden="true">✎</span> Draft auto-saved
+            </p>
+          )}
         </form>
 
         {comments.length === 0 ? (
@@ -242,7 +274,6 @@ export function TopicDetailPage() {
                     <div className="text-sm text-gray-800 mt-1">
                       <RichText text={c.text || c.original_text || ''} mentionedUsers={mentionedUsers} />
                     </div>
-                    <MentionedUsersStrip text={c.text || c.original_text || ''} mentionedUsers={mentionedUsers} />
                     {connected && (
                       <button
                         type="button"

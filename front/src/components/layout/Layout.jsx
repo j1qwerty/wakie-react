@@ -1,20 +1,18 @@
 import React from 'react';
 import Header from './Header';
-import TrafficPanel from '../traffic';
+import Sidebar from './Sidebar';
 
-export function Layout({ children, showTraffic = true }) {
+export function Layout({ children }) {
   return (
     <div className="min-h-screen bg-gray-100">
       <Header />
       <div className="flex">
+        <div className="hidden lg:block shrink-0">
+          <Sidebar />
+        </div>
         <main className="flex-1 p-4 min-w-0 max-w-4xl mx-auto w-full">
           {children}
         </main>
-        {showTraffic && (
-          <aside className="hidden lg:block w-96 border-l border-gray-200 h-[calc(100vh-64px)] sticky top-16">
-            <TrafficPanel />
-          </aside>
-        )}
       </div>
     </div>
   );

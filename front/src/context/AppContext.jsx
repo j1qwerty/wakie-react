@@ -24,6 +24,7 @@ export function AppProvider({ children }) {
   const [accounts, setAccounts] = useState([]);
   const [config, setConfig] = useState(null);
   const [mode, setMode] = useState('offline');
+  const [session, setSession] = useState(null);
   const [stealthMode, setStealthModeState] = useState(false);
   const [stealthUpdating, setStealthUpdating] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -40,6 +41,7 @@ export function AppProvider({ children }) {
       setConnected(Boolean(data.connected));
       setStats(data);
       setMode(data.mode || (data.connected ? 'online' : 'offline'));
+      setSession(data.session || null);
       setStealthModeState(Boolean(data.stealth_mode));
       setSyncing(Boolean(data.syncing));
       setSyncDetails(data.sync || null);
@@ -170,6 +172,7 @@ export function AppProvider({ children }) {
     accounts,
     config,
     mode,
+    session,
     stealthMode,
     stealthUpdating,
     setStealthMode,

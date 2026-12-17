@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { profileApi, usersApi } from '../../services/api';
-import { Avatar, Badge, Button, Card, EmptyState, Input, Modal, PageLoader, FavoriteStarButton, WatchEyeButton } from '../../components/ui';
+import { Avatar, Badge, Button, Card, EmptyState, Input, Modal, PageLoader, FavoriteStarButton, WatchEyeButton, ScrollTopButton} from '../../components/ui';
 
 const VISITORS_PAGE_SIZE = 100;
 
@@ -470,6 +470,7 @@ export function VisitorsPage() {
           </div>
         )}
       </Modal>
+      <ScrollTopButton />
     </div>
   );
 }

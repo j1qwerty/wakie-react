@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { chatsApi, resolveWakieImageUrl } from '../../services/api';
 import { ChatCard } from '../../components/chats';
-import { Avatar, Button, Input, PageLoader, EmptyState, ImageModal } from '../../components/ui';
+import { Avatar, Button, Input, PageLoader, EmptyState, ImageModal, ScrollTopButton} from '../../components/ui';
 
 export function ChatsPage() {
   const { refreshKey, connected, fetchStatus } = useApp();
@@ -478,6 +478,7 @@ export function ChatsPage() {
         title={previewImage?.title}
         subtitle={previewImage?.subtitle}
       />
+      <ScrollTopButton />
     </div>
   );
 }

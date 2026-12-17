@@ -1,12 +1,14 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
-import { avatarApi, usernameApi, bioApi, usersApi, topicsApi, watchApi } from '../../services/api';
+import { avatarApi, usernameApi, bioApi, usersApi, topicsApi, watchApi, usersBlockApi } from '../../services/api';
 import {
+  ActivityPattern,
   Avatar,
   Badge,
   Button,
   Card,
+  CopyButton,
   EmptyState,
   FavoriteStarButton,
   WatchEyeButton,
@@ -16,6 +18,7 @@ import {
   Tabs,
 } from '../../components/ui';
 import { TopicCard } from '../../components/feed';
+import { GiftsCard } from '../../components/ui';
 
 const SHOW_LABELS = {
   country: 'Country',
@@ -672,7 +675,42 @@ export function UserDetailPage() {
               <span>Stored topics: {user.topics_found || 0}</span>
             </div>
 
-            <p className="text-xs text-gray-400 mt-2 font-mono">ID: {user.user_id}</p>
+            <div className="text-xs text-gray-400 mt-2 font-mono flex items-center gap-1.5 flex-wrap">
+              <span>ID: {user.user_id}</span>
+              <CopyButton value={user.user_id} title={`Copy user ID: ${user.user_id}`} />
+              <CopyButton value={user.name} title={`Copy username: ${user.name}`} />
+              <CopyButton
+                value={`https://wakie.com/user/${user.user_id}`}
+                title="Copy profile link"
+              />
+            </div>
+            <div className="flex items-center gap-2 mt-1.5">
+              <button
+                type="button"
+                onClick={async () => {
+                  if (!window.confirm(`Block ${user.name} on Wakie? They will not be able to interact with you.`)) return;
+                  try { await usersBlockApi.block(user.user_id); window.alert('User blocked on Wakie.'); }
+                  catch (e) { window.alert(e.message || 'Failed to block.'); }
+                }}
+                className="text-xs text-red-600 hover:text-red-800 font-medium cursor-pointer"
+                title="Block this user on Wakie (user.block)"
+              >
+                🚫 Block user
+              </button>
+              <span className="text-gray-300">·</span>
+              <button
+                type="button"
+                onClick={async () => {
+                  if (!window.confirm(`Unblock ${user.name} on Wakie?`)) return;
+                  try { await usersBlockApi.unblock(user.user_id); window.alert('User unblocked on Wakie.'); }
+                  catch (e) { window.alert(e.message || 'Failed to unblock.'); }
+                }}
+                className="text-xs text-gray-500 hover:text-gray-800 font-medium cursor-pointer"
+                title="Unblock this user on Wakie (user.unblock)"
+              >
+                Unblock
+              </button>
+            </div>
             {pastNames.length > 0 && (
               <p className="text-xs text-indigo-700 mt-1">
                 Previously known as: {pastNames.join(', ')}
@@ -687,6 +725,13 @@ export function UserDetailPage() {
                 (local addon).
               </p>
             )}
+
+            <GiftsCard userId={user.user_id} />
+
+            {/* Online pattern built from every logged activity (#35) */}
+            <div className="mt-2">
+              <ActivityPattern userId={user.user_id} compact={false} />
+            </div>
             {watchError && (
               <p className="text-xs text-red-600 mt-1">{watchError}</p>
             )}

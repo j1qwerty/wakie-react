@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { Avatar, Badge, Button, FavoriteStarButton, WatchEyeButton } from '../ui';
+import { Avatar, Badge, Button, FavoriteStarButton, WatchEyeButton, CopyButton } from '../ui';
 import { usersApi } from '../../services/api';
 
 const fmtDateTime = (s) => {
@@ -250,7 +250,10 @@ export function UserHistoryCard({
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5 text-xs">
             <div className="bg-gray-50 rounded-lg p-2.5">
               <div className="text-gray-400">User ID</div>
-              <div className="font-mono text-gray-800 truncate" title={user.user_id}>{user.user_id}</div>
+              <div className="font-mono text-gray-800 truncate flex items-center gap-1" title={user.user_id}>
+                <span className="truncate">{user.user_id}</span>
+                <CopyButton value={user.user_id} title={`Copy user ID: ${user.user_id}`} className="shrink-0" />
+              </div>
             </div>
             <div className="bg-gray-50 rounded-lg p-2.5">
               <div className="text-gray-400">Age / Gender</div>

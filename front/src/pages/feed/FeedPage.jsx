@@ -3,7 +3,9 @@ import { useApp } from '../../context/AppContext';
 import { topicsApi, connectionApi, alertsApi } from '../../services/api';
 import { TopicCard } from '../../components/feed';
 import { Link } from 'react-router-dom';
-import { Button, Input, Tabs, PageLoader, EmptyState } from '../../components/ui';
+import { Button, Input, Tabs, PageLoader, EmptyState, ScrollTopButton, FilterPresetChips} from '../../components/ui';
+import { useDraft } from '../../hooks/useDraft';
+import { useFilterPresets } from '../../hooks/useFilterPresets';
 
 const todayLocalYmd = () => {
   const now = new Date();
@@ -39,7 +41,9 @@ export function FeedPage() {
   const [toDate, setToDate] = useState(defaultToDate);
   const [deletedOnly, setDeletedOnly] = useState(false);
   const [hasMore, setHasMore] = useState(false);
-  const [newTopicTitle, setNewTopicTitle] = useState('');
+  // Topic composer text auto-saves as a local draft (#28) so it survives tab
+  // switches, reloads and offline mode.
+  const [newTopicTitle, setNewTopicTitle, draftState] = useDraft('topic:new');
   const [postingTopic, setPostingTopic] = useState(false);
   const [postTopicMessage, setPostTopicMessage] = useState('');
   const [postTopicError, setPostTopicError] = useState('');
@@ -50,6 +54,22 @@ export function FeedPage() {
   const [newAlertColor, setNewAlertColor] = useState('amber');
   const [savingAlert, setSavingAlert] = useState(false);
   const pageSize = 20;
+  // Saved filter presets (#36): one-click chips for often-used filter combos.
+  const { presets: filterPresets, savePreset: saveFilterPreset, removePreset: removeFilterPreset } = useFilterPresets('feed');
+  const getFeedFilters = useCallback(() => ({
+    feed_type: feedType,
+    sort_by: sortBy,
+    from_date: fromDate,
+    to_date: toDate,
+    deleted_only: deletedOnly,
+  }), [feedType, sortBy, fromDate, toDate, deletedOnly]);
+  const applyFeedFilters = useCallback((f) => {
+    if (typeof f.feed_type === 'string') setFeedType(f.feed_type);
+    if (typeof f.sort_by === 'string') setSortBy(f.sort_by);
+    setFromDate(f.from_date || '');
+    setToDate(f.to_date || '');
+    setDeletedOnly(Boolean(f.deleted_only));
+  }, []);
   const lastRefreshKeyRef = useRef(refreshKey);
   const loadAllCancelledRef = useRef(false);
   const pollBusyRef = useRef(false);
@@ -652,7 +672,27 @@ export function FeedPage() {
           className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-400 disabled:bg-gray-50 disabled:text-gray-400"
         />
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs text-gray-400">{newTopicTitle.trim().length} characters</span>
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-xs text-gray-400">{newTopicTitle.trim().length} characters</span>
+            {newTopicTitle.trim() && (
+              <span
+                className="inline-flex items-center gap-1 text-[11px] text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-full"
+                title="Unsent text is auto-saved locally and restored if you leave, reload or go offline"
+              >
+                <span aria-hidden="true">✎</span> Draft saved
+              </span>
+            )}
+            {(draftState.isRestored || newTopicTitle.trim()) && newTopicTitle && (
+              <button
+                type="button"
+                onClick={draftState.clear}
+                className="text-[11px] text-gray-500 hover:text-red-600 underline"
+                title="Discard this draft"
+              >
+                Discard draft
+              </button>
+            )}
+          </div>
           <div className="flex items-center gap-2">
             {postTopicError && <span className="text-xs text-red-600">{postTopicError}</span>}
             {postTopicMessage && <span className="text-xs text-green-700">{postTopicMessage}</span>}
@@ -794,6 +834,17 @@ export function FeedPage() {
                 Reset filters
               </Button>
             </div>
+
+            {/* Saved filter presets (#36) */}
+            <div className="pt-2 border-t border-gray-100">
+              <FilterPresetChips
+                presets={filterPresets}
+                onSave={saveFilterPreset}
+                onRemove={removeFilterPreset}
+                getFilters={getFeedFilters}
+                applyFilters={applyFeedFilters}
+              />
+            </div>
           </div>
         )}
       </div>
@@ -828,6 +879,10 @@ export function FeedPage() {
           )}
         </>
       )}
+      <ScrollTopButton
+        badge={activeNewCount > 0 ? activeNewCount : undefined}
+        label={activeNewCount > 0 ? 'New topics' : undefined}
+      />
     </div>
   );
 }

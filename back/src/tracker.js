@@ -18,6 +18,16 @@ class WakieTracker {
     this.currentUdid = '';
     this.selfUserId = '';
 
+    // Session / auth status tracking (#32):
+    //   authState: 'disconnected' | 'connecting' | 'authenticated' | 'reconnecting' | 'auth_invalid' | 'gave_up'
+    this.userDisconnected = true;
+    this.authState = 'disconnected';
+    this.reconnectAttempts = 0;
+    this.reconnectTimer = null;
+    this.lastConnectedAt = null;
+    this.lastWsError = null;
+    this.nextReconnectAt = null;
+
     this.liveFeed = {};
     this.personalFeed = {};
     this.myFeed = {};
@@ -27,6 +37,9 @@ class WakieTracker {
     this.profileVisitorCount = 0;
     this.favesSync = {};
     this.pendingApiRequests = new Map();
+    this.failedApiLog = [];
+    this._sendChain = null;
+    this._nextSendAt = 0;
 
     this.db = new WakieDB();
     this.activeAccountToken = null;
@@ -80,6 +93,7 @@ class WakieTracker {
   startAvatarWorker() {
     if (this.avatarWorkerTimer) return;
     this.avatarWorkerTimer = setInterval(() => {
+      if (this.isSyncPaused()) return; // sync queue pause (#25)
       this._runAvatarWorker().catch(() => {});
     }, 2500);
     if (this.avatarWorkerTimer.unref) this.avatarWorkerTimer.unref();
@@ -183,6 +197,67 @@ class WakieTracker {
     return val === '1';
   }
 
+  // ---- Sync queue & rate-limit guard (#25) ----
+
+  isSyncPaused() {
+    return this.db.getSetting('sync_paused', '0') === '1';
+  }
+
+  setSyncPaused(paused) {
+    const val = paused ? '1' : '0';
+    this.db.setSetting('sync_paused', val);
+    this.logTraffic('System', { status: paused ? 'Background sync PAUSED by user' : 'Background sync resumed' });
+    return val === '1';
+  }
+
+  getRateLimitMs() {
+    const v = parseInt(this.db.getSetting('rate_limit_ms', ''), 10);
+    return Number.isFinite(v) && v >= 0 ? v : 250;
+  }
+
+  setRateLimitMs(ms) {
+    const v = Math.max(0, Math.min(5000, parseInt(ms, 10) || 250));
+    this.db.setSetting('rate_limit_ms', String(v));
+    return v;
+  }
+
+  // Serialize WS request sends with a minimum interval so "Load All" loops and
+  // background jobs cannot hammer Wakie and trip rate limits.
+  _throttledSend(payload) {
+    if (!this._sendChain) this._sendChain = Promise.resolve();
+    const minInterval = this.getRateLimitMs();
+    const run = async () => {
+      const now = Date.now();
+      const waitUntil = this._nextSendAt || 0;
+      if (waitUntil > now) {
+        await new Promise((r) => setTimeout(r, waitUntil - now));
+      }
+      const startedAt = Date.now();
+      this._nextSendAt = Math.max(startedAt, waitUntil) + minInterval;
+      this.ws.send(JSON.stringify(payload));
+      this.logTraffic('Sent', payload);
+    };
+    this._sendChain = this._sendChain.then(run, run);
+    return this._sendChain;
+  }
+
+  _logApiFailure(entry) {
+    if (!Array.isArray(this.failedApiLog)) this.failedApiLog = [];
+    this.failedApiLog.unshift({
+      at: new Date().toISOString(),
+      ...entry,
+    });
+    if (this.failedApiLog.length > 200) this.failedApiLog.length = 200;
+  }
+
+  getFailedApiLog() {
+    return Array.isArray(this.failedApiLog) ? this.failedApiLog : [];
+  }
+
+  clearFailedApiLog() {
+    this.failedApiLog = [];
+  }
+
   logTraffic(direction, data) {
     const timestamp = new Date().toTimeString().split(' ')[0];
     const parsed = typeof data === 'string' ? JSON.parse(data) : data;
@@ -216,6 +291,14 @@ class WakieTracker {
         const pending = this.pendingApiRequests.get(reqId);
         clearTimeout(pending.timer);
         this.pendingApiRequests.delete(reqId);
+        if (data && data.ok === false) {
+          this._logApiFailure({
+            action: pending.action,
+            request_id: reqId,
+            error: (data.content && data.content.error) || data.error || 'request_failed',
+            message: (data.content && data.content.message) || data.message || '',
+          });
+        }
         pending.resolve(data);
         return;
       }
@@ -617,6 +700,11 @@ class WakieTracker {
     if (userId) {
       this.selfUserId = userId;
       this.isConnected = true;
+      // Login succeeded: session is healthy again, reset reconnect bookkeeping.
+      this.authState = 'authenticated';
+      this.reconnectAttempts = 0;
+      this.nextReconnectAt = null;
+      this.lastConnectedAt = new Date().toISOString();
 
       if (typeof content.visitors_count === 'number') {
         this.profileVisitorCount = content.visitors_count;
@@ -654,6 +742,13 @@ class WakieTracker {
     } else if (content.error) {
       this.lastLoginError = content.error;
       this.isConnected = false;
+      // Distinguish an expired/invalid token (do not retry) from transient errors.
+      const errText = String(content.error || '').toLowerCase();
+      if (errText.includes('invalid') || errText.includes('auth') || errText.includes('token')) {
+        this.authState = 'auth_invalid';
+        this.lastWsError = content.error;
+        this._cancelReconnect();
+      }
 
       if (this.loginEvent) {
         this.loginEvent(false);
@@ -692,6 +787,8 @@ class WakieTracker {
         this.currentUdid = udid;
         this.setActiveAccount(token);
         this.isConnected = false;
+        this.userDisconnected = false;
+        this.authState = 'connecting';
         this.trafficLog = [];
 
         const wsUrl = WSS_URL;
@@ -714,10 +811,12 @@ class WakieTracker {
           this.isConnected = false;
           this._rejectPendingApiRequests('ws_closed');
           this.logTraffic("System", { status: "Disconnected", code: code, msg: reason.toString() });
+          this._maybeScheduleReconnect(code, reason.toString());
         });
 
         this.ws.on('error', (err) => {
-          this.logTraffic("System", { error: err.message });
+          this.lastWsError = err.message || String(err);
+          this.logTraffic("System", { error: this.lastWsError });
         });
 
         this.loginEvent = (success) => {
@@ -743,12 +842,75 @@ class WakieTracker {
   }
 
   disconnect() {
+    this.userDisconnected = true;
+    this._cancelReconnect();
+    this.authState = 'disconnected';
+    this.nextReconnectAt = null;
     if (this.ws) {
       this.ws.close();
       this.ws = null;
     }
     this.isConnected = false;
     this._rejectPendingApiRequests('disconnected');
+  }
+
+  // ---- Session / auto-reconnect helpers (#32) ----
+
+  _cancelReconnect() {
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+  }
+
+  _maybeScheduleReconnect(code, reason) {
+    if (this.userDisconnected || this.isConnected) return;
+    if (this.authState === 'auth_invalid') return; // token expired: user must fix it
+    const MAX_ATTEMPTS = 15;
+    if (this.reconnectAttempts >= MAX_ATTEMPTS) {
+      this.authState = 'gave_up';
+      this.lastWsError = `gave up after ${this.reconnectAttempts} reconnect attempts (last: code ${code} ${reason || ''})`;
+      this.logTraffic('System', { status: 'Auto-reconnect gave up', attempts: this.reconnectAttempts });
+      return;
+    }
+    const delay = Math.min(5000 * Math.pow(2, this.reconnectAttempts), 60000);
+    this.reconnectAttempts += 1;
+    this.authState = 'reconnecting';
+    this.nextReconnectAt = new Date(Date.now() + delay).toISOString();
+    this.lastWsError = `connection lost (code ${code}${reason ? `: ${reason}` : ''})`;
+    this.logTraffic('System', {
+      status: 'Auto-reconnect scheduled',
+      attempt: this.reconnectAttempts,
+      in_seconds: Math.round(delay / 1000),
+    });
+    this._cancelReconnect();
+    this.reconnectTimer = setTimeout(async () => {
+      this.reconnectTimer = null;
+      if (this.userDisconnected || this.isConnected) return;
+      this.logTraffic('System', { status: 'Auto-reconnecting', attempt: this.reconnectAttempts });
+      try {
+        const result = await this.connect(this.currentToken, this.currentUdid);
+        if (typeof result === 'string' && result.startsWith('error')) {
+          // connect() failed; retry unless the token itself was rejected.
+          if (this.authState !== 'auth_invalid') this._maybeScheduleReconnect(0, result);
+        }
+      } catch (e) {
+        this._maybeScheduleReconnect(0, e.message);
+      }
+    }, delay);
+  }
+
+  getSessionStatus() {
+    return {
+      auth_state: this.authState,
+      connected: this.isConnected,
+      user_disconnected: this.userDisconnected,
+      reconnect_attempts: this.reconnectAttempts,
+      next_reconnect_at: this.nextReconnectAt,
+      last_connected_at: this.lastConnectedAt,
+      last_error: this.lastWsError || this.lastLoginError || null,
+      active_account_user_id: this.selfUserId || null,
+    };
   }
 
   startBackgroundPolling() {
@@ -758,6 +920,10 @@ class WakieTracker {
       const interval = setInterval(() => {
         if (!this.isConnected || !this.ws) {
           clearInterval(interval);
+          return;
+        }
+        // Sync queue pause (#25): skip this tick entirely while paused.
+        if (this.isSyncPaused()) {
           return;
         }
 
@@ -808,6 +974,7 @@ class WakieTracker {
       if (!this.isConnected || !this.ws || this.ws.readyState !== 1) {
         const err = new Error('WebSocket not connected');
         err.code = 'offline';
+        this._logApiFailure({ action, error: 'offline', message: err.message });
         reject(err);
         return;
       }
@@ -816,18 +983,17 @@ class WakieTracker {
         this.pendingApiRequests.delete(request_id);
         const err = new Error(`Request timeout: ${action}`);
         err.code = 'timeout';
+        this._logApiFailure({ action, request_id, error: 'timeout', message: err.message });
         reject(err);
       }, timeoutMs);
       this.pendingApiRequests.set(request_id, { resolve, reject, timer, action });
       const payload = { action, content: content || {}, request_id, type: 'request' };
-      try {
-        this.ws.send(JSON.stringify(payload));
-        this.logTraffic('Sent', payload);
-      } catch (e) {
+      this._throttledSend(payload).catch((e) => {
         clearTimeout(timer);
         this.pendingApiRequests.delete(request_id);
+        this._logApiFailure({ action, request_id, error: 'send_failed', message: e.message });
         reject(e);
-      }
+      });
     });
   }
 
@@ -977,6 +1143,10 @@ class WakieTracker {
     if (this.notificationsTimer) clearTimeout(this.notificationsTimer);
     this.notificationsTimer = setTimeout(() => {
       this.notificationsTimer = null;
+      if (this.isSyncPaused()) { // sync queue pause (#25): retry shortly
+        this._scheduleNotificationsFetch(10000);
+        return;
+      }
       this.fetchNotifications().catch(() => {});
     }, Math.max(500, Number(delay) || 2000));
     if (this.notificationsTimer.unref) this.notificationsTimer.unref();
@@ -1046,6 +1216,7 @@ class WakieTracker {
   startPostScheduler() {
     if (this.schedulerTimer) return;
     this.schedulerTimer = setInterval(() => {
+      if (this.isSyncPaused()) return; // sync queue pause (#25)
       this._runPostScheduler().catch(() => {});
     }, 12000);
     if (this.schedulerTimer.unref) this.schedulerTimer.unref();
@@ -1247,6 +1418,7 @@ class WakieTracker {
 
   async syncVisitorHistory(force = false) {
     if (!this.isConnected || !this.ws || this.ws.readyState !== 1) return;
+    if (this.isSyncPaused() && !force) return; // sync queue pause (#25)
     const accountToken = this.getActiveAccount();
     if (!accountToken) return;
 
@@ -1846,10 +2018,10 @@ class WakieTracker {
     const accountToken = this.getActiveAccount();
     if (!accountToken || !topicId) return { ok: false, error: 'topic_id_required' };
     let detail = this.db.getTopicByIdFull(accountToken, topicId);
+    let fetchError = null;
 
-    if ((!detail?.found) && fetchIfMissing && this.isConnected && this.ws) {
+    if (!detail?.found && fetchIfMissing && this.isConnected && this.ws) {
       const attempts = [
-        { action: 'feed.get_card', content: { id: topicId } },
         { action: 'topic.get', content: { id: topicId } },
         { action: 'topic.get', content: { topic_id: topicId } },
       ];
@@ -1859,11 +2031,23 @@ class WakieTracker {
           const raw = res.response.content;
           const cardObj = raw.content && typeof raw.content === 'object' ? raw.content : raw;
           if (cardObj && (cardObj.id || cardObj.topic_id)) {
-            feedModule.parseSingleTopic(this, cardObj, 'live');
+            const targetFeed = cardObj.author?.in_faves === 'yes' ? 'personal' : 'live';
+            feedModule.parseSingleTopic(this, cardObj, targetFeed);
           }
+        } else if (res && !res.ok) {
+          fetchError = res.message || res.error || 'Topic could not be fetched from Wakie';
         }
-      } catch {}
+      } catch (e) {
+        fetchError = e.message || 'Topic fetch failed';
+      }
       detail = this.db.getTopicByIdFull(accountToken, topicId);
+    }
+
+    if (fetchIfMissing && this.isConnected && this.ws && (!detail?.comments || detail.comments.length === 0)) {
+      try {
+        await this.fetchCommentsPage(topicId, null, 50);
+        detail = this.db.getTopicByIdFull(accountToken, topicId);
+      } catch {}
     }
 
     const texts = [
@@ -1871,7 +2055,7 @@ class WakieTracker {
       ...(detail?.comments || []).map((c) => `${c.text || ''} ${c.original_text || ''}`),
     ];
     const mentionedUsers = this.db.getMentionedUsersMap(accountToken, texts);
-    return { ok: true, ...detail, mentioned_users: mentionedUsers };
+    return { ok: true, ...detail, fetch_error: fetchError, mentioned_users: mentionedUsers };
   }
 
   getUsersForApi() {
@@ -1884,6 +2068,7 @@ class WakieTracker {
     if (this.watchTimer) return;
     this.watchTimer = setInterval(() => {
       if (!this.isConnected || !this.ws) return;
+      if (this.isSyncPaused()) return; // sync queue pause (#25)
       const accountToken = this.getActiveAccount();
       if (!accountToken) return;
       const stats = this.db.getWatchStats(accountToken);

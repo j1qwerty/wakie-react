@@ -1,5 +1,7 @@
 const express = require('express');
 const cors = require('cors');
+const fs = require('fs');
+const path = require('path');
 const { DEFAULT_UDID, getDefaultPayload } = require('./config');
 const WakieTracker = require('./tracker');
 const avatarManager = require('./avatars');
@@ -74,6 +76,9 @@ app.get('/status', (req, res) => {
   sendJson(res, {
     connected: tracker.isConnected,
     mode: tracker.isConnected ? 'online' : 'offline',
+    session: tracker.getSessionStatus(),
+    sync_paused: tracker.isSyncPaused(),
+    rate_limit_ms: tracker.getRateLimitMs(),
     stealth_mode: tracker.isStealthMode(),
     active_token: tracker.getActiveAccount(),
     self_user_id: tracker.selfUserId || tracker.getProfile()?.user_id || '',
@@ -729,6 +734,44 @@ app.post('/clear_image_data', (req, res) => {
   });
 });
 
+// Edit own profile (#26): forwards supported fields to Wakie WS `user.update`,
+// then re-fetches the own profile so the local DB stays in sync.
+app.post('/profile/update', async (req, res) => {
+  const { name, about } = req.body || {};
+  const fields = {};
+  if (typeof name === 'string' && name.trim()) fields.name = name.trim();
+  if (typeof about === 'string') fields.about = about.trim();
+  if (Object.keys(fields).length === 0) {
+    return sendJson(res, { error: 'Nothing to update: provide name and/or about' }, 400);
+  }
+  if (!tracker.isConnected || !tracker.ws) {
+    return sendJson(res, { error: 'offline', message: 'Connect to Wakie first.' }, 503);
+  }
+  try {
+    const updateRes = await tracker.apiRequest('user.update', fields, 15000);
+    if (updateRes && updateRes.ok === false) {
+      const c = updateRes.content || {};
+      return sendJson(res, { error: c.error || 'update_failed', message: c.message || 'Wakie rejected the update.' }, 400);
+    }
+    // Refresh own profile from Wakie so name/about changes propagate everywhere.
+    try {
+      await tracker.apiRequest('user.get_own_profile', {}, 15000);
+    } catch (e) { /* profile refresh is best-effort */ }
+    const profile = tracker.getProfile();
+    sendJson(res, {
+      result: 'updated',
+      updated_fields: Object.keys(fields),
+      profile: profile ? {
+        user_id: profile.user_id, name: profile.name, about: profile.about,
+        age: profile.age, gender: profile.gender, country: profile.country,
+        avatar_url: profile.avatar_url,
+      } : null,
+    });
+  } catch (e) {
+    sendJson(res, { error: e.code || 'request_failed', message: e.message }, 500);
+  }
+});
+
 app.get('/profile', (req, res) => {
   const profile = tracker.getProfile();
   const basicInfo = profile ? {
@@ -1122,6 +1165,386 @@ app.get('/chat_images', (req, res) => {
 
 app.get('/settings', (req, res) => {
   sendJson(res, tracker.db.getAllSettings());
+});
+
+// Storage & cache usage breakdown (#31): on-disk sizes for the DB, avatar cache
+// and export files, plus per-table row counts so users can see what fills the DB.
+function walkDirStats(rootDir) {
+  let files = 0;
+  let bytes = 0;
+  const stack = [path.resolve(rootDir)];
+  while (stack.length > 0) {
+    const dir = stack.pop();
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch (e) {
+      continue;
+    }
+    for (const entry of entries) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        stack.push(full);
+      } else if (entry.isFile()) {
+        try {
+          const st = fs.statSync(full);
+          files += 1;
+          bytes += st.size;
+        } catch (e) {
+          /* file vanished mid-walk; ignore */
+        }
+      }
+    }
+  }
+  return { files, bytes };
+}
+
+function humanBytes(n) {
+  if (!Number.isFinite(n)) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB'];
+  let v = n;
+  let u = 0;
+  while (v >= 1024 && u < units.length - 1) {
+    v /= 1024;
+    u += 1;
+  }
+  return `${v >= 10 || u === 0 ? Math.round(v) : v.toFixed(1)} ${units[u]}`;
+}
+
+const STORAGE_TABLES = [
+  'topics', 'comments', 'messages', 'chats', 'users', 'user_profiles',
+  'visitors', 'faves', 'notifications', 'watch_activities', 'watch_sessions',
+  'avatar_history', 'username_history', 'bio_history', 'keyword_alert_hits',
+  'topic_bookmarks', 'user_notes', 'fave_events', 'scheduled_posts',
+];
+
+app.get('/storage_stats', (req, res) => {
+  try {
+    const dbPath = tracker.db.dbPath;
+    let dbBytes = 0;
+    try {
+      dbBytes = fs.statSync(dbPath).size;
+    } catch (e) {
+      /* DB file may not exist yet */
+    }
+
+    const avatars = walkDirStats(avatarManager.AVATAR_DIR);
+    const exportsDir = path.join(__dirname, '..', 'exports');
+    const exportsStats = fs.existsSync(exportsDir) ? walkDirStats(exportsDir) : { files: 0, bytes: 0 };
+
+    const tables = {};
+    for (const t of STORAGE_TABLES) {
+      try {
+        const rows = tracker.db._queryAll(`SELECT COUNT(*) AS c FROM ${t}`);
+        tables[t] = rows && rows[0] ? Number(rows[0].c) : 0;
+      } catch (e) {
+        tables[t] = null; // table not present for this schema
+      }
+    }
+
+    sendJson(res, {
+      database: { path: path.basename(dbPath), bytes: dbBytes, human: humanBytes(dbBytes) },
+      avatars: {
+        dir: path.basename(avatarManager.AVATAR_DIR),
+        files: avatars.files,
+        bytes: avatars.bytes,
+        human: humanBytes(avatars.bytes),
+      },
+      exports: {
+        files: exportsStats.files,
+        bytes: exportsStats.bytes,
+        human: humanBytes(exportsStats.bytes),
+      },
+      total_bytes: dbBytes + avatars.bytes + exportsStats.bytes,
+      total_human: humanBytes(dbBytes + avatars.bytes + exportsStats.bytes),
+      tables,
+      generated_at: new Date().toISOString(),
+    });
+  } catch (e) {
+    sendJson(res, { error: e.message || 'storage_stats_failed' }, 500);
+  }
+});
+
+// Online pattern / activity heatmap (#35): aggregates every timestamp we have
+// observed for a user (DB last-seen, watch activities, avatar/username/bio
+// changes, their topics/comments/messages) into an hour-of-day + weekday histogram.
+app.get('/activity_pattern', (req, res) => {
+  const userId = String(req.query.user_id || '').trim();
+  if (!userId) return sendJson(res, { error: 'user_id required' }, 400);
+  const token = tracker.getActiveAccount();
+
+  const q = (sql, params) => {
+    try {
+      return tracker.db._queryAll(sql, params);
+    } catch (e) {
+      return [];
+    }
+  };
+
+  const samples = [];
+  const push = (rows, cols) => {
+    for (const row of rows) {
+      for (const col of cols) {
+        const v = row[col];
+        if (v) samples.push(String(v).replace(' ', 'T'));
+      }
+    }
+  };
+
+  push(q('SELECT last_seen FROM users WHERE account_token = ? AND user_id = ?', [token, userId]), ['last_seen']);
+  push(
+    q('SELECT activity_at FROM watch_activities WHERE account_token = ? AND user_id = ? LIMIT 5000', [token, userId]),
+    ['activity_at']
+  );
+  push(
+    q('SELECT first_seen, last_seen, downloaded_at FROM avatar_history WHERE account_token = ? AND user_id = ?', [token, userId]),
+    ['first_seen', 'last_seen', 'downloaded_at']
+  );
+  push(
+    q('SELECT first_seen, last_seen FROM username_history WHERE account_token = ? AND user_id = ?', [token, userId]),
+    ['first_seen', 'last_seen']
+  );
+  push(
+    q('SELECT first_seen, last_seen FROM bio_history WHERE account_token = ? AND user_id = ?', [token, userId]),
+    ['first_seen', 'last_seen']
+  );
+  push(q('SELECT created_at FROM topics WHERE account_token = ? AND author_id = ? LIMIT 5000', [token, userId]), ['created_at']);
+  push(q('SELECT created_at FROM comments WHERE account_token = ? AND author_id = ? LIMIT 5000', [token, userId]), ['created_at']);
+  push(
+    q("SELECT created_at, datetime(created_ts, 'unixepoch') AS ct FROM messages WHERE account_token = ? AND sender_id = ? LIMIT 5000", [token, userId]),
+    ['created_at', 'ct']
+  );
+  push(q('SELECT fetched_at FROM user_profiles WHERE account_token = ? AND user_id = ? LIMIT 500', [token, userId]), ['fetched_at']);
+
+  const hoursUtc = new Array(24).fill(0);
+  const weekdaysUtc = new Array(7).fill(0);
+  let earliest = null;
+  let latest = null;
+  let parsed = 0;
+
+  for (const raw of samples) {
+    const t = Date.parse(raw.endsWith('Z') || raw.includes('+') ? raw : `${raw}Z`);
+    if (!Number.isFinite(t)) continue;
+    parsed += 1;
+    const d = new Date(t);
+    hoursUtc[d.getUTCHours()] += 1;
+    weekdaysUtc[d.getUTCDay()] += 1;
+    if (earliest === null || t < earliest) earliest = t;
+    if (latest === null || t > latest) latest = t;
+  }
+
+  sendJson(res, {
+    user_id: userId,
+    sample_count: parsed,
+    hours_utc: hoursUtc,
+    weekdays_utc: weekdaysUtc,
+    earliest_sample: earliest ? new Date(earliest).toISOString() : null,
+    latest_sample: latest ? new Date(latest).toISOString() : null,
+    sources: {
+      total_samples: samples.length,
+      parsed,
+    },
+  });
+});
+
+// ============ Live WS feature endpoints (discovered via traffic capture) ============
+// In-memory caches (these endpoints are live-only; they need a WS connection)
+const liveCache = new Map();
+function cacheGet(key, ttlMs) {
+  const hit = liveCache.get(key);
+  if (hit && Date.now() - hit.at < ttlMs) return hit.data;
+  return null;
+}
+function cacheSet(key, data) {
+  liveCache.set(key, { at: Date.now(), data });
+  return data;
+}
+const SLOW_TIMEOUT = 45000; // club/gift actions genuinely take 20-40s on Wakie
+
+async function wsApi(res, action, content, opts = {}) {
+  if (!tracker.isConnected || !tracker.ws) {
+    return sendJson(res, { error: 'offline', message: 'Connect to Wakie first.' }, 503);
+  }
+  try {
+    const result = await tracker.apiRequest(action, content, opts.timeout || 20000);
+    if (result && result.ok === false) {
+      const c = result.content || {};
+      return sendJson(res, { error: c.error || 'request_failed', message: c.message || 'Wakie rejected the request.' }, 400);
+    }
+    return sendJson(res, result && result.content !== undefined ? result.content : result);
+  } catch (e) {
+    return sendJson(res, { error: e.code || 'request_failed', message: e.message }, 500);
+  }
+}
+
+// #14 read receipts: mark a chat as read on Wakie
+app.post('/chat/mark_read', async (req, res) => {
+  const { chat_id } = req.body || {};
+  if (!chat_id) return sendJson(res, { error: 'chat_id required' }, 400);
+  await wsApi(res, 'chat.mark_read', { chat_list: [chat_id] });
+});
+
+// #14 hide a chat thread on Wakie (local DB history is kept)
+app.post('/chat/hide', async (req, res) => {
+  const { chat_id, hide = true } = req.body || {};
+  if (!chat_id) return sendJson(res, { error: 'chat_id required' }, 400);
+  await wsApi(res, 'chat.hide', { chat_list: [chat_id], ...(hide === false ? { hide: false } : {}) });
+});
+
+// #15 clubs: unified list (my clubs + browsable clubs). Slow on Wakie — cached 5 min.
+app.get('/clubs', async (req, res) => {
+  const key = 'clubs_unified';
+  const cached = cacheGet(key, 5 * 60 * 1000);
+  if (cached) return sendJson(res, { clubs: cached, cached: true });
+  if (!tracker.isConnected) return sendJson(res, { error: 'offline', message: 'Connect to Wakie to browse clubs.' }, 503);
+  try {
+    const result = await tracker.apiRequest('club.get_unified_clubs_list', { direction: 'desc', limit: 40 }, SLOW_TIMEOUT);
+    if (result && result.ok === false) {
+      const c = result.content || {};
+      return sendJson(res, { error: c.error || 'request_failed', message: c.message || '' }, 400);
+    }
+    const list = Array.isArray(result && result.content) ? result.content : [];
+    cacheSet(key, list);
+    sendJson(res, { clubs: list, cached: false });
+  } catch (e) {
+    sendJson(res, { error: e.code || 'request_failed', message: e.message }, 500);
+  }
+});
+
+// #15 single club detail (club.get is fast) + its group chats if available
+app.get('/club_detail', async (req, res) => {
+  const id = String(req.query.id || '').trim();
+  if (!id) return sendJson(res, { error: 'id required' }, 400);
+  const key = `club_${id}`;
+  const cached = cacheGet(key, 60 * 1000);
+  if (cached) return sendJson(res, { ...cached, cached: true });
+  try {
+    const detail = await tracker.apiRequest('club.get', { id }, 20000);
+    if (detail && detail.ok === false) {
+      const c = detail.content || {};
+      return sendJson(res, { error: c.error || 'request_failed', message: c.message || '' }, 400);
+    }
+    let chats = null;
+    try {
+      const chatList = await tracker.apiRequest('club.chat.get_list', { id }, SLOW_TIMEOUT);
+      if (chatList && chatList.ok !== false && Array.isArray(chatList.content)) chats = chatList.content;
+    } catch (e) { /* optional */ }
+    const payload = { club: detail && detail.content, club_chats: chats };
+    cacheSet(key, payload);
+    sendJson(res, { ...payload, cached: false });
+  } catch (e) {
+    sendJson(res, { error: e.code || 'request_failed', message: e.message }, 500);
+  }
+});
+
+// #7 carousel: swipe-style discovery feed (topic cards)
+app.get('/carousel', async (req, res) => {
+  const key = 'carousel';
+  const cached = cacheGet(key, 2 * 60 * 1000);
+  if (cached) return sendJson(res, { cards: cached, cached: true });
+  try {
+    const result = await tracker.apiRequest('feed.carousel.load', {}, SLOW_TIMEOUT);
+    if (result && result.ok === false) {
+      const c = result.content || {};
+      return sendJson(res, { error: c.error || 'request_failed', message: c.message || '' }, 400);
+    }
+    const cards = Array.isArray(result && result.content) ? result.content : [];
+    cacheSet(key, cards);
+    sendJson(res, { cards, cached: false });
+  } catch (e) {
+    sendJson(res, { error: e.code || 'request_failed', message: e.message }, 500);
+  }
+});
+
+// #7 ask the carousel for the next card after one is removed
+app.post('/carousel/next', async (req, res) => {
+  const { content_id, content_type = 'topic', reason = 'card_removed' } = req.body || {};
+  if (!content_id) return sendJson(res, { error: 'content_id required' }, 400);
+  await wsApi(res, 'feed.carousel.next', { content_id, content_type, reason });
+});
+
+// #18 gifts a user has received (plus their wishlist)
+app.get('/gifts', async (req, res) => {
+  const userId = String(req.query.user_id || tracker.selfUserId || '').trim();
+  if (!userId) return sendJson(res, { error: 'user_id required' }, 400);
+  const key = `gifts_${userId}`;
+  const cached = cacheGet(key, 5 * 60 * 1000);
+  if (cached) return sendJson(res, { ...cached, cached: true });
+  try {
+    const gifts = await tracker.apiRequest('paidfeatures.gifts.get_user_list', { user_id: userId }, SLOW_TIMEOUT);
+    let wishlist = null;
+    try {
+      const wl = await tracker.apiRequest('paidfeatures.gifts.get_wishlist', { user_id: userId }, SLOW_TIMEOUT);
+      if (wl && wl.ok !== false) wishlist = wl.content;
+    } catch (e) { /* optional */ }
+    if (gifts && gifts.ok === false) {
+      const c = gifts.content || {};
+      return sendJson(res, { error: c.error || 'request_failed', message: c.message || '' }, 400);
+    }
+    const payload = { user_id: userId, gifts: (gifts && gifts.content) || {}, wishlist };
+    cacheSet(key, payload);
+    sendJson(res, { ...payload, cached: false });
+  } catch (e) {
+    sendJson(res, { error: e.code || 'request_failed', message: e.message }, 500);
+  }
+});
+
+// #17 block / unblock a user (Wakie-side)
+app.post('/user/block', async (req, res) => {
+  const { user_id } = req.body || {};
+  if (!user_id) return sendJson(res, { error: 'user_id required' }, 400);
+  await wsApi(res, 'user.block', { id: user_id });
+});
+app.post('/user/unblock', async (req, res) => {
+  const { user_id } = req.body || {};
+  if (!user_id) return sendJson(res, { error: 'user_id required' }, 400);
+  await wsApi(res, 'user.unblock', { id: user_id });
+});
+
+// #5 "Let's talk" requests list
+app.get('/talk_requests', async (req, res) => {
+  const key = 'talk_requests';
+  const cached = cacheGet(key, 60 * 1000);
+  if (cached) return sendJson(res, { requests: cached, cached: true });
+  try {
+    const result = await tracker.apiRequest('talk.request.get_list', {}, SLOW_TIMEOUT);
+    if (result && result.ok === false) {
+      const c = result.content || {};
+      return sendJson(res, { error: c.error || 'request_failed', message: c.message || '' }, 400);
+    }
+    const list = Array.isArray(result && result.content) ? result.content : [];
+    cacheSet(key, list);
+    sendJson(res, { requests: list, cached: false });
+  } catch (e) {
+    sendJson(res, { error: e.code || 'request_failed', message: e.message }, 500);
+  }
+});
+
+// Sync queue & rate-limit guard (#25)
+app.get('/sync_queue', (req, res) => {
+  sendJson(res, {
+    paused: tracker.isSyncPaused(),
+    min_interval_ms: tracker.getRateLimitMs(),
+    pending_ws_requests: tracker.pendingApiRequests ? tracker.pendingApiRequests.size : 0,
+  });
+});
+
+app.post('/sync_queue', (req, res) => {
+  const { paused, min_interval_ms } = req.body || {};
+  const result = { paused: tracker.isSyncPaused(), min_interval_ms: tracker.getRateLimitMs() };
+  if (paused !== undefined) result.paused = tracker.setSyncPaused(Boolean(paused));
+  if (min_interval_ms !== undefined) result.min_interval_ms = tracker.setRateLimitMs(min_interval_ms);
+  sendJson(res, result);
+});
+
+app.get('/api_failures', (req, res) => {
+  const failures = tracker.getFailedApiLog();
+  sendJson(res, { failures, count: failures.length });
+});
+
+app.post('/api_failures/clear', (req, res) => {
+  tracker.clearFailedApiLog();
+  sendJson(res, { result: 'cleared', failures: [], count: 0 });
 });
 
 app.get('/config', (req, res) => {

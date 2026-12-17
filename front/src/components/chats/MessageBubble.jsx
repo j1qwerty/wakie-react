@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Avatar, ImageModal, RichText } from '../ui';
+import { Avatar, CopyButton, ImageModal, RichText } from '../ui';
 import { resolveWakieImageUrl } from '../../services/api';
 
 export function MessageBubble({ message, isOwn, showAvatar = true, avatarUrl = '', otherName = 'User' }) {
@@ -99,6 +99,13 @@ export function MessageBubble({ message, isOwn, showAvatar = true, avatarUrl = '
             <span className="text-xs text-gray-500">
               {formatTimestamp(message.created_at, message.created_ts)}
             </span>
+            {displayText && (
+              <CopyButton
+                value={displayText}
+                title="Copy message text"
+                className="!p-0.5"
+              />
+            )}
             {isDeleted && (
               <span
                 className="px-1.5 py-0.5 rounded bg-red-100 text-red-700 border border-red-200 text-[10px] font-semibold"
