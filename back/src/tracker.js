@@ -946,6 +946,7 @@ class WakieTracker {
     } else if (content.error) {
       this.lastLoginError = content.error;
       this.isConnected = false;
+      this.authState = 'connection_error';
       // Distinguish an expired/invalid token (do not retry) from transient errors.
       const errText = String(content.error || '').toLowerCase();
       if (errText.includes('invalid') || errText.includes('auth') || errText.includes('token')) {
@@ -957,6 +958,10 @@ class WakieTracker {
       if (this.loginEvent) {
         this.loginEvent(false);
         this.loginEvent = null;
+      }
+      if (this.ws?.readyState === WebSocket.OPEN) {
+        this.logTraffic('System', { status: 'Login rejected; closing socket', error: content.error });
+        this.ws.close(4000, 'login_failed');
       }
     }
   }
@@ -1060,7 +1065,11 @@ class WakieTracker {
           if (this.loginEvent) {
             const cb = this.loginEvent;
             this.loginEvent = null;
+            this.authState = 'connection_timeout';
+            this.lastLoginError = 'login_timeout';
+            this.logTraffic('System', { status: 'Login response timed out; closing socket' });
             cb(false);
+            if (this.ws === socket && socket.readyState === WebSocket.OPEN) socket.close(4000, 'login_timeout');
           }
         }, 10000);
 
