@@ -30,6 +30,15 @@ export function TopicCard({ topic, onClick, onFavoriteChange, onWatchChange, onD
     : [];
   const isDeleted = Boolean(topic.deleted) || locallyDeleted;
   const isBookmarked = locallyBookmarked !== null ? locallyBookmarked : Boolean(topic.is_bookmarked);
+  const matchedKeywords = Array.isArray(topic.matched_keywords) ? topic.matched_keywords : [];
+  const primaryColor = matchedKeywords[0]?.highlight_color || 'amber';
+  const alertBorderMap = {
+    amber: 'bg-amber-50/40 border-amber-300 ring-1 ring-amber-200',
+    blue: 'bg-blue-50/40 border-blue-300 ring-1 ring-blue-200',
+    pink: 'bg-pink-50/40 border-pink-300 ring-1 ring-pink-200',
+    green: 'bg-emerald-50/40 border-emerald-300 ring-1 ring-emerald-200',
+    purple: 'bg-purple-50/40 border-purple-300 ring-1 ring-purple-200',
+  };
   const ownUserId = stats?.self_user_id || '';
   const isOwnTopic = topic.feed_type === 'my' || Boolean(ownUserId && topic.author_id === ownUserId);
 
@@ -147,7 +156,9 @@ export function TopicCard({ topic, onClick, onFavoriteChange, onWatchChange, onD
         className={`rounded-lg shadow-sm border p-4 hover:shadow-md transition-shadow cursor-pointer ${
           isDeleted
             ? 'bg-gray-50 border-red-200 opacity-75'
-            : 'bg-white border-gray-200'
+            : (matchedKeywords.length > 0
+                ? (alertBorderMap[primaryColor] || alertBorderMap.amber)
+                : 'bg-white border-gray-200')
         }`}
       >
         <div className="flex items-start gap-3">
@@ -205,6 +216,15 @@ export function TopicCard({ topic, onClick, onFavoriteChange, onWatchChange, onD
                   🔖 Snapshot: {topic.snapshot_comments_count} comments
                 </span>
               )}
+              {matchedKeywords.map((mk) => (
+                <span
+                  key={mk.keyword}
+                  className="text-[11px] bg-amber-100 text-amber-900 border border-amber-300 px-1.5 py-0.5 rounded font-medium"
+                  title={`Keyword alert match: "${mk.keyword}"`}
+                >
+                  🔔 {mk.keyword}
+                </span>
+              ))}
             </div>
 
             <p className="text-gray-700 text-sm line-clamp-3 mb-3">{topic.title}</p>

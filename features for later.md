@@ -59,7 +59,7 @@ Added V2 Power-User Addons
 20. [done] Deleted/Edited Chat & Comment Retention (Addon): Keep original messages and comments in your local DB with a small red "deleted" or "edited" badge if another user removes or changes them.
 21. [done] Private User Notes & Tags (Addon): Attach local-only notes or tags (e.g., "alt account", "met in X club") to any user and display them on their expandable card.
 22. [done] Global Local Search (Addon): One search bar to query everything in your offline DB—old usernames, past bios, archived chats, deleted topics, and watch history.
-23. [inprogress] Keyword & Topic Alerts (Addon): Set custom keywords to highlight or notify you whenever a matching topic hits the Live Feed.
+23. [done] Keyword & Topic Alerts (Addon): Set custom keywords to highlight or notify you whenever a matching topic hits the Live Feed.
 24. [partial] Data Export & Backup/Restore (Addon): Export chats, user histories, or watch logs to JSON/CSV, plus full local DB backup and restore in Settings.
 25. [pending] Sync Queue & Rate-Limit Guard (Addon): Pause/resume background jobs, throttle requests during "Load All" runs, and log failed API calls to avoid rate limits.
 

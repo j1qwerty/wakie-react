@@ -1786,6 +1786,58 @@ class WakieTracker {
     return this.db.markVisitorsSeen(this.getActiveAccount());
   }
 
+  getKeywordAlerts() {
+    return this.db.getKeywordAlerts(this.getActiveAccount());
+  }
+
+  addKeywordAlert(keyword, opts = {}) {
+    const accountToken = this.getActiveAccount();
+    if (!accountToken) return { ok: false, error: 'no_account', message: 'No active account selected.' };
+    if (!keyword || !String(keyword).trim()) return { ok: false, error: 'keyword_required', message: 'Keyword is required.' };
+    const alert = this.db.addKeywordAlert(accountToken, keyword, opts);
+    return {
+      ok: Boolean(alert),
+      alert,
+      alerts: this.db.getKeywordAlerts(accountToken),
+      hits: this.db.getKeywordAlertHits(accountToken),
+      stats: this.db.getKeywordAlertStats(accountToken),
+    };
+  }
+
+  updateKeywordAlert(id, fields = {}) {
+    const accountToken = this.getActiveAccount();
+    if (!accountToken) return { ok: false, error: 'no_account' };
+    const alert = this.db.updateKeywordAlert(accountToken, id, fields);
+    if (!alert) return { ok: false, error: 'not_found' };
+    return { ok: true, alert, alerts: this.db.getKeywordAlerts(accountToken), stats: this.db.getKeywordAlertStats(accountToken) };
+  }
+
+  deleteKeywordAlert(id) {
+    const accountToken = this.getActiveAccount();
+    if (!accountToken) return { ok: false, error: 'no_account' };
+    this.db.deleteKeywordAlert(accountToken, id);
+    return { ok: true, alerts: this.db.getKeywordAlerts(accountToken), stats: this.db.getKeywordAlertStats(accountToken) };
+  }
+
+  getKeywordAlertHits(opts = {}) {
+    return this.db.getKeywordAlertHits(this.getActiveAccount(), opts);
+  }
+
+  markKeywordAlertsRead(ids = null) {
+    const accountToken = this.getActiveAccount();
+    if (!accountToken) return { ok: false, error: 'no_account' };
+    this.db.markKeywordAlertsRead(accountToken, ids);
+    return { ok: true, stats: this.db.getKeywordAlertStats(accountToken) };
+  }
+
+  getKeywordAlertStats() {
+    return this.db.getKeywordAlertStats(this.getActiveAccount());
+  }
+
+  getActiveAlertKeywords() {
+    return this.db.getActiveAlertKeywords(this.getActiveAccount());
+  }
+
   getUsersForApi() {
     return this.db.getAllUsers(this.activeAccountToken);
   }

@@ -320,6 +320,37 @@ class WakieDB {
       )
     `);
 
+    // Keyword & Topic Alerts (ADDON #23)
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS keyword_alerts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        account_token TEXT NOT NULL,
+        keyword TEXT NOT NULL,
+        notify INTEGER DEFAULT 1,
+        highlight_color TEXT DEFAULT 'amber',
+        is_active INTEGER DEFAULT 1,
+        created_at TEXT NOT NULL,
+        UNIQUE(account_token, keyword)
+      )
+    `);
+
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS keyword_alert_hits (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        account_token TEXT NOT NULL,
+        alert_id INTEGER,
+        keyword TEXT NOT NULL,
+        topic_id TEXT NOT NULL,
+        author_id TEXT,
+        author_name TEXT,
+        topic_title TEXT,
+        created_at TEXT,
+        detected_at TEXT NOT NULL,
+        is_read INTEGER DEFAULT 0,
+        UNIQUE(account_token, keyword, topic_id)
+      )
+    `);
+
     // ==================== Avatar / user picture history ====================
     // One row per distinct picture version a user has been seen with.
     // Files are downloaded asynchronously to back/avatars and served via /avatar_files.
@@ -2318,7 +2349,195 @@ class WakieDB {
           ELSE excluded.feed_type 
         END
     `, [topicId, accountToken, authorId, authorName, avatarUrl, title, likes, comments, feedType, attachmentsJson, createdAt, now, day, now]);
-    return { isNew: !existing, previous: existing || null };
+    const isNew = !existing;
+    if (isNew || feedType === 'live') {
+      this._matchKeywordAlertsForTopic(accountToken, {
+        topic_id: topicId,
+        author_id: authorId,
+        author_name: authorName,
+        title,
+        created_at: createdAt || now,
+        detected_at: now,
+        is_read: isNew ? 0 : 1,
+      });
+    }
+    return { isNew, previous: existing || null };
+  }
+
+  _matchKeywordAlertsForTopic(accountToken, topic) {
+    if (!accountToken || !topic?.topic_id || !topic?.title) return [];
+    const alerts = this._queryAll(
+      'SELECT * FROM keyword_alerts WHERE account_token = ? AND is_active = 1',
+      [accountToken]
+    );
+    if (!alerts.length) return [];
+    const lowerTitle = String(topic.title || '').toLowerCase();
+    const matched = [];
+    for (const al of alerts) {
+      const kw = String(al.keyword || '').trim().toLowerCase();
+      if (!kw || !lowerTitle.includes(kw)) continue;
+      this.db.run(`
+        INSERT OR IGNORE INTO keyword_alert_hits(
+          account_token, alert_id, keyword, topic_id, author_id, author_name, topic_title, created_at, detected_at, is_read
+        ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `, [
+        accountToken,
+        al.id,
+        al.keyword,
+        topic.topic_id,
+        topic.author_id || null,
+        topic.author_name || null,
+        topic.title || '',
+        topic.created_at || topic.detected_at,
+        topic.detected_at || new Date().toISOString(),
+        topic.is_read ? 1 : (al.notify ? 0 : 1),
+      ]);
+      matched.push(al.keyword);
+    }
+    return matched;
+  }
+
+  getActiveAlertKeywords(accountToken) {
+    if (!accountToken) return [];
+    return this._queryAll(
+      'SELECT id, keyword, highlight_color, notify FROM keyword_alerts WHERE account_token = ? AND is_active = 1 ORDER BY id DESC',
+      [accountToken]
+    );
+  }
+
+  getKeywordAlerts(accountToken) {
+    if (!accountToken) return [];
+    return this._queryAll(
+      'SELECT * FROM keyword_alerts WHERE account_token = ? ORDER BY created_at DESC, id DESC',
+      [accountToken]
+    ).map((r) => ({ ...r, notify: Boolean(r.notify), is_active: Boolean(r.is_active) }));
+  }
+
+  addKeywordAlert(accountToken, keyword, { notify = true, highlight_color = 'amber' } = {}) {
+    if (!accountToken) return null;
+    const cleanKw = String(keyword || '').trim().slice(0, 120);
+    if (!cleanKw) return null;
+    const now = new Date().toISOString();
+    const color = ['amber', 'blue', 'pink', 'green', 'purple'].includes(highlight_color) ? highlight_color : 'amber';
+    this._run(`
+      INSERT INTO keyword_alerts(account_token, keyword, notify, highlight_color, is_active, created_at)
+      VALUES(?, ?, ?, ?, 1, ?)
+      ON CONFLICT(account_token, keyword) DO UPDATE SET
+        notify = excluded.notify,
+        highlight_color = excluded.highlight_color,
+        is_active = 1
+    `, [accountToken, cleanKw, notify ? 1 : 0, color, now]);
+
+    const alert = this._queryOne(
+      'SELECT * FROM keyword_alerts WHERE account_token = ? AND keyword = ?',
+      [accountToken, cleanKw]
+    );
+    // Match against already-stored topics cleanly marked as already-read (historical backfill)
+    const recent = this._queryAll(
+      'SELECT topic_id, author_id, author_name, title, created_at, fetched_at FROM topics WHERE account_token = ? ORDER BY COALESCE(created_at, fetched_at) DESC LIMIT 300',
+      [accountToken]
+    );
+    const lowerKw = cleanKw.toLowerCase();
+    for (const t of recent) {
+      if (String(t.title || '').toLowerCase().includes(lowerKw)) {
+        this.db.run(`
+          INSERT OR IGNORE INTO keyword_alert_hits(
+            account_token, alert_id, keyword, topic_id, author_id, author_name, topic_title, created_at, detected_at, is_read
+          ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+        `, [
+          accountToken,
+          alert?.id || null,
+          cleanKw,
+          t.topic_id,
+          t.author_id || null,
+          t.author_name || null,
+          t.title || '',
+          t.created_at || t.fetched_at,
+          now,
+        ]);
+      }
+    }
+    this._save();
+    return alert ? { ...alert, notify: Boolean(alert.notify), is_active: Boolean(alert.is_active) } : null;
+  }
+
+  updateKeywordAlert(accountToken, id, fields = {}) {
+    if (!accountToken || !id) return null;
+    const existing = this._queryOne(
+      'SELECT * FROM keyword_alerts WHERE account_token = ? AND id = ?',
+      [accountToken, id]
+    );
+    if (!existing) return null;
+    const nextActive = fields.is_active !== undefined ? (fields.is_active ? 1 : 0) : existing.is_active;
+    const nextNotify = fields.notify !== undefined ? (fields.notify ? 1 : 0) : existing.notify;
+    const nextColor = fields.highlight_color || existing.highlight_color || 'amber';
+    this._run(
+      'UPDATE keyword_alerts SET is_active = ?, notify = ?, highlight_color = ? WHERE account_token = ? AND id = ?',
+      [nextActive, nextNotify, nextColor, accountToken, id]
+    );
+    const row = this._queryOne('SELECT * FROM keyword_alerts WHERE account_token = ? AND id = ?', [accountToken, id]);
+    return row ? { ...row, notify: Boolean(row.notify), is_active: Boolean(row.is_active) } : null;
+  }
+
+  deleteKeywordAlert(accountToken, id) {
+    if (!accountToken || !id) return false;
+    this._run('DELETE FROM keyword_alerts WHERE account_token = ? AND id = ?', [accountToken, id]);
+    return true;
+  }
+
+  getKeywordAlertHits(accountToken, { unreadOnly = false, keyword = null, limit = 100 } = {}) {
+    if (!accountToken) return [];
+    const conditions = ['h.account_token = ?'];
+    const params = [accountToken];
+    if (unreadOnly) conditions.push('h.is_read = 0');
+    if (keyword) {
+      conditions.push('h.keyword = ?');
+      params.push(keyword);
+    }
+    const lim = Math.max(1, Math.min(Number(limit) || 100, 300));
+    params.push(lim);
+    return this._queryAll(`
+      SELECT h.*, u.avatar_url AS author_avatar
+      FROM keyword_alert_hits h
+      LEFT JOIN users u ON u.account_token = h.account_token AND u.user_id = h.author_id
+      WHERE ${conditions.join(' AND ')}
+      ORDER BY h.is_read ASC, h.detected_at DESC, h.id DESC
+      LIMIT ?
+    `, params).map((r) => ({ ...r, is_read: Boolean(r.is_read) }));
+  }
+
+  markKeywordAlertsRead(accountToken, hitIds = null) {
+    if (!accountToken) return 0;
+    if (Array.isArray(hitIds) && hitIds.length > 0) {
+      const clean = hitIds.map((x) => Number(x)).filter((x) => Number.isFinite(x));
+      if (!clean.length) return 0;
+      const placeholders = clean.map(() => '?').join(',');
+      this._run(
+        `UPDATE keyword_alert_hits SET is_read = 1 WHERE account_token = ? AND id IN (${placeholders})`,
+        [accountToken, ...clean]
+      );
+      return clean.length;
+    }
+    this._run('UPDATE keyword_alert_hits SET is_read = 1 WHERE account_token = ? AND is_read = 0', [accountToken]);
+    return 1;
+  }
+
+  getKeywordAlertStats(accountToken) {
+    if (!accountToken) return { alerts_count: 0, active_count: 0, total_hits: 0, unread_hits: 0 };
+    const aRow = this._queryOne(
+      'SELECT COUNT(*) AS total, SUM(CASE WHEN is_active = 1 THEN 1 ELSE 0 END) AS active FROM keyword_alerts WHERE account_token = ?',
+      [accountToken]
+    );
+    const hRow = this._queryOne(
+      'SELECT COUNT(*) AS total, SUM(CASE WHEN is_read = 0 THEN 1 ELSE 0 END) AS unread FROM keyword_alert_hits WHERE account_token = ?',
+      [accountToken]
+    );
+    return {
+      alerts_count: aRow ? (aRow.total || 0) : 0,
+      active_count: aRow ? (aRow.active || 0) : 0,
+      total_hits: hRow ? (hRow.total || 0) : 0,
+      unread_hits: hRow ? (hRow.unread || 0) : 0,
+    };
   }
 
   getTopicById(accountToken, topicId) {
@@ -4400,6 +4619,7 @@ class WakieDB {
     const savedTopicsCount = this._queryOne('SELECT COUNT(*) as count FROM topic_bookmarks WHERE account_token = ?', [accountToken]);
     const newTopicsCounts = this.getNewTopicsCounts(accountToken);
     const newVisitorsCount = this.getNewVisitorsCount(accountToken);
+    const alertStats = this.getKeywordAlertStats(accountToken);
 
     return {
       total_topics: totalTopics ? totalTopics.count : 0,
@@ -4409,6 +4629,8 @@ class WakieDB {
       saved_topics: savedTopicsCount ? savedTopicsCount.count : 0,
       new_topics_count: newTopicsCounts.all || 0,
       new_topics_counts: newTopicsCounts,
+      keyword_alerts_unread: alertStats.unread_hits || 0,
+      keyword_alerts_count: alertStats.active_count || 0,
       users_count: usersCount ? usersCount.count : 0,
       stored_visitors: visitorCount ? visitorCount.count : 0,
       new_visitors_count: newVisitorsCount,
@@ -4693,6 +4915,8 @@ class WakieDB {
     this._run('DELETE FROM watch_users WHERE account_token = ?', [accountToken]);
     this._run('DELETE FROM user_notes WHERE account_token = ?', [accountToken]);
     this._run('DELETE FROM topic_bookmarks WHERE account_token = ?', [accountToken]);
+    this._run('DELETE FROM keyword_alert_hits WHERE account_token = ?', [accountToken]);
+    this._run('DELETE FROM keyword_alerts WHERE account_token = ?', [accountToken]);
     this._run('DELETE FROM fave_events WHERE account_token = ?', [accountToken]);
     this._run('DELETE FROM app_accounts WHERE token = ?', [accountToken]);
   }

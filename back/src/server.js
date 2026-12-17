@@ -157,6 +157,7 @@ app.get('/topics', (req, res) => {
   applyAvatarUrls(topics, ['author_id'], map);
   const watchMap = tracker.getWatchUsersMap();
   const bookmarkMap = tracker.getTopicBookmarkMap();
+  const activeKeywords = tracker.getActiveAlertKeywords();
   for (const t of topics) {
     t.is_watching = Boolean(t.author_id && watchMap[t.author_id]);
     const bm = bookmarkMap[t.topic_id];
@@ -164,6 +165,14 @@ app.get('/topics', (req, res) => {
     if (bm) {
       t.bookmarked_at = bm.bookmarked_at;
       t.snapshot_comments_count = bm.snapshot_comments_count;
+    }
+    if (activeKeywords.length > 0 && t.title) {
+      const lower = String(t.title).toLowerCase();
+      t.matched_keywords = activeKeywords
+        .filter((k) => lower.includes(String(k.keyword || '').toLowerCase()))
+        .map((k) => ({ keyword: k.keyword, highlight_color: k.highlight_color || 'amber' }));
+    } else {
+      t.matched_keywords = [];
     }
   }
 
@@ -188,6 +197,53 @@ app.post('/topics/mark_seen', (req, res) => {
   const { feed_type } = req.body || {};
   const counts = tracker.markFeedSeen(feed_type || 'all');
   sendJson(res, { ok: true, new_topics_counts: counts, new_topics_count: counts.all || 0 });
+});
+
+app.get('/keyword_alerts', (req, res) => {
+  const { unread_only, keyword, limit } = req.query;
+  const alerts = tracker.getKeywordAlerts();
+  const hits = tracker.getKeywordAlertHits({
+    unreadOnly: unread_only === '1' || unread_only === 'true',
+    keyword: keyword || null,
+    limit: parseInt(limit, 10) || 100,
+  });
+  applyAvatarUrls(hits, ['author_id'], tracker.getCurrentAvatarMap());
+  sendJson(res, {
+    ok: true,
+    alerts,
+    hits,
+    stats: tracker.getKeywordAlertStats(),
+  });
+});
+
+app.post('/keyword_alerts', (req, res) => {
+  const { keyword, notify, highlight_color } = req.body || {};
+  const result = tracker.addKeywordAlert(keyword, {
+    notify: notify !== undefined ? Boolean(notify) : true,
+    highlight_color: highlight_color || 'amber',
+  });
+  if (!result.ok) return sendJson(res, result, apiErrorStatus(result));
+  applyAvatarUrls(result.hits || [], ['author_id'], tracker.getCurrentAvatarMap());
+  sendJson(res, result);
+});
+
+app.post('/keyword_alerts/update', (req, res) => {
+  const { id, is_active, notify, highlight_color } = req.body || {};
+  if (!id) return sendJson(res, { error: 'id required' }, 400);
+  const result = tracker.updateKeywordAlert(Number(id), { is_active, notify, highlight_color });
+  if (!result.ok) return sendJson(res, result, 404);
+  sendJson(res, result);
+});
+
+app.post('/keyword_alerts/delete', (req, res) => {
+  const { id } = req.body || {};
+  if (!id) return sendJson(res, { error: 'id required' }, 400);
+  sendJson(res, tracker.deleteKeywordAlert(Number(id)));
+});
+
+app.post('/keyword_alerts/mark_read', (req, res) => {
+  const { ids } = req.body || {};
+  sendJson(res, tracker.markKeywordAlertsRead(Array.isArray(ids) ? ids : null));
 });
 
 app.post('/topics/create', async (req, res) => {

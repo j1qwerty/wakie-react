@@ -181,6 +181,15 @@ export const notificationsApi = {
   load: () => api.post('/load_notifications', {}),
 };
 
+export const alertsApi = {
+  get: (params = {}) => api.get('/keyword_alerts', params),
+  add: (keyword, highlightColor = 'amber', notify = true) =>
+    api.post('/keyword_alerts', { keyword, highlight_color: highlightColor, notify }),
+  update: (id, fields = {}) => api.post('/keyword_alerts/update', { id, ...fields }),
+  remove: (id) => api.post('/keyword_alerts/delete', { id }),
+  markRead: (ids = null) => api.post('/keyword_alerts/mark_read', { ids }),
+};
+
 export const scheduledApi = {
   get: (params = {}) => api.get('/scheduled_posts', params),
   create: (title, scheduledAt) => api.post('/scheduled_posts', { title, scheduled_at: scheduledAt }),

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useApp } from '../../context/AppContext';
-import { topicsApi, connectionApi } from '../../services/api';
+import { topicsApi, connectionApi, alertsApi } from '../../services/api';
 import { TopicCard } from '../../components/feed';
 import { Button, Input, Tabs, PageLoader, EmptyState } from '../../components/ui';
 
@@ -42,6 +42,12 @@ export function FeedPage() {
   const [postingTopic, setPostingTopic] = useState(false);
   const [postTopicMessage, setPostTopicMessage] = useState('');
   const [postTopicError, setPostTopicError] = useState('');
+  const [showAlertsPanel, setShowAlertsPanel] = useState(false);
+  const [alertsList, setAlertsList] = useState([]);
+  const [alertHits, setAlertHits] = useState([]);
+  const [newAlertKw, setNewAlertKw] = useState('');
+  const [newAlertColor, setNewAlertColor] = useState('amber');
+  const [savingAlert, setSavingAlert] = useState(false);
   const pageSize = 20;
   const lastRefreshKeyRef = useRef(refreshKey);
   const loadAllCancelledRef = useRef(false);
@@ -352,6 +358,58 @@ export function FeedPage() {
     fetchStatus();
   }, [feedType, fetchStatus]);
 
+  const loadAlerts = useCallback(async () => {
+    try {
+      const res = await alertsApi.get({ limit: 50 });
+      setAlertsList(res.alerts || []);
+      setAlertHits(res.hits || []);
+    } catch (err) {
+      console.error('Failed to load keyword alerts:', err);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (showAlertsPanel) {
+      loadAlerts();
+    }
+  }, [showAlertsPanel, loadAlerts, stats.keyword_alerts_unread]);
+
+  const handleAddAlert = async (e) => {
+    e.preventDefault();
+    const kw = newAlertKw.trim();
+    if (!kw || savingAlert) return;
+    setSavingAlert(true);
+    try {
+      const res = await alertsApi.add(kw, newAlertColor, true);
+      setAlertsList(res.alerts || []);
+      setAlertHits(res.hits || []);
+      setNewAlertKw('');
+      fetchTopics(false, null, 0);
+      fetchStatus();
+    } catch (err) {
+      console.error('Failed to add keyword alert:', err);
+    } finally {
+      setSavingAlert(false);
+    }
+  };
+
+  const handleDeleteAlert = async (id) => {
+    try {
+      const res = await alertsApi.remove(id);
+      setAlertsList(res.alerts || []);
+      fetchTopics(false, null, 0);
+      fetchStatus();
+    } catch (err) {}
+  };
+
+  const handleMarkAlertsRead = async () => {
+    try {
+      await alertsApi.markRead();
+      setAlertHits((prev) => prev.map((h) => ({ ...h, is_read: true })));
+      fetchStatus();
+    } catch (err) {}
+  };
+
   const handleWatchChange = useCallback((userId, nextWatching) => {
     setTopics(prev =>
       prev.map(t => (t.author_id === userId ? { ...t, is_watching: Boolean(nextWatching) } : t))
@@ -451,6 +509,23 @@ export function FeedPage() {
                 )}
               </Button>
             )}
+            <button
+              type="button"
+              onClick={() => setShowAlertsPanel((v) => !v)}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                showAlertsPanel || (stats.keyword_alerts_unread > 0)
+                  ? 'bg-amber-50 border-amber-300 text-amber-800 hover:bg-amber-100'
+                  : 'bg-white border-gray-300 text-gray-700 hover:bg-gray-50'
+              }`}
+              title="Manage Keyword & Topic Alerts for Live Feed"
+            >
+              <span>🔔 Keyword Alerts</span>
+              {stats.keyword_alerts_unread > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-red-600 text-white text-[10px]">
+                  {stats.keyword_alerts_unread}
+                </span>
+              )}
+            </button>
           </div>
 
           {(loadAllProgress || fetchStatusMsg) && (
@@ -460,6 +535,92 @@ export function FeedPage() {
           )}
         </div>
       </div>
+
+      {showAlertsPanel && (
+        <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div>
+              <h3 className="text-sm font-bold text-amber-950">Keyword &amp; Topic Alerts</h3>
+              <p className="text-xs text-amber-800">Highlight matching topics in the Feed and log unread local hits when matching topics arrive live.</p>
+            </div>
+            {alertHits.some((h) => !h.is_read) && (
+              <Button size="sm" variant="outline" onClick={handleMarkAlertsRead}>
+                Mark all hits read
+              </Button>
+            )}
+          </div>
+
+          <form onSubmit={handleAddAlert} className="flex flex-wrap gap-2 items-center">
+            <Input
+              placeholder="Add keyword (e.g., guitar, anime, travel)..."
+              value={newAlertKw}
+              onChange={(e) => setNewAlertKw(e.target.value)}
+              className="flex-1 min-w-[200px]"
+            />
+            <select
+              value={newAlertColor}
+              onChange={(e) => setNewAlertColor(e.target.value)}
+              className="px-2.5 py-2 text-xs border border-amber-300 rounded-lg bg-white text-gray-800"
+            >
+              <option value="amber">Amber highlight</option>
+              <option value="blue">Blue highlight</option>
+              <option value="pink">Pink highlight</option>
+              <option value="green">Green highlight</option>
+              <option value="purple">Purple highlight</option>
+            </select>
+            <Button type="submit" size="sm" variant="primary" loading={savingAlert}>
+              + Add Alert
+            </Button>
+          </form>
+
+          {alertsList.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {alertsList.map((al) => (
+                <span
+                  key={al.id}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border ${
+                    al.is_active ? 'bg-white border-amber-300 text-amber-900' : 'bg-gray-100 border-gray-300 text-gray-500 line-through'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => alertsApi.update(al.id, { is_active: !al.is_active }).then(() => { loadAlerts(); fetchTopics(false, null, 0); fetchStatus(); })}
+                    className="cursor-pointer"
+                    title="Click to pause/resume keyword alert"
+                  >
+                    🔔 {al.keyword}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteAlert(al.id)}
+                    className="text-red-600 hover:text-red-800 font-bold ml-0.5 cursor-pointer"
+                    title="Remove keyword alert"
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+
+          {alertHits.length > 0 && (
+            <div className="bg-white border border-amber-200 rounded-lg divide-y divide-gray-100 max-h-48 overflow-y-auto">
+              {alertHits.slice(0, 20).map((hit) => (
+                <div key={hit.id} className={`px-3 py-2 text-xs flex items-center justify-between gap-2 ${!hit.is_read ? 'bg-amber-50/50' : ''}`}>
+                  <div className="min-w-0 flex-1">
+                    <span className="inline-block px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-semibold mr-1.5">
+                      {hit.keyword}
+                    </span>
+                    <span className="font-medium text-gray-800">{hit.author_name || 'Unknown'}:</span>{' '}
+                    <span className="text-gray-700">{hit.topic_title}</span>
+                  </div>
+                  {!hit.is_read && <span className="px-1.5 py-0.5 rounded bg-red-100 text-red-700 text-[10px] font-semibold shrink-0">NEW</span>}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       <form onSubmit={handleCreateTopic} className="bg-white rounded-lg shadow-sm border border-gray-200 p-3 space-y-2">
         <textarea

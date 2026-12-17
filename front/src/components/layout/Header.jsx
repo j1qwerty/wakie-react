@@ -212,9 +212,9 @@ export function Header() {
                   {stats.new_visitors_count}
                 </span>
               )}
-              {item.path === '/notifications' && stats.notification_unread > 0 && (
+              {item.path === '/notifications' && (Number(stats.notification_unread || 0) + Number(stats.keyword_alerts_unread || 0)) > 0 && (
                 <span className="ml-1.5 text-xs bg-red-100 text-red-700 px-1.5 py-0.5 rounded-full">
-                  {stats.notification_unread}
+                  {Number(stats.notification_unread || 0) + Number(stats.keyword_alerts_unread || 0)}
                 </span>
               )}
               {item.path === '/watch' && stats.watch_users_count > 0 && (
