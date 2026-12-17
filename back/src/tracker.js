@@ -60,6 +60,7 @@ class WakieTracker {
     this.myTopicsSync = {
       running: false,
       cancelled: false,
+      paused: false,
       phase: 'idle',
       topics_scanned: 0,
       pages_fetched: 0,
@@ -442,6 +443,36 @@ class WakieTracker {
         chatModule.handleMessageRemoved(this, data);
       } else if (action === 'topic.updated') {
         this._handleTopicUpdated(data.content || data);
+      } else if (action === 'feed.card.created' || action === 'topic.created') {
+        // Standalone live-feed push (previously only handled inside _handleBulk)
+        const raw = data.content || {};
+        const content = raw.content && typeof raw.content === 'object' ? raw.content : raw;
+        const parsed = feedModule.parseSingleTopic(this, content, 'live');
+        if (parsed) this.liveFeed[parsed.topic_id] = parsed;
+      } else if (action === 'feed.personal.card.created' || action === 'feed.personal.topic.created') {
+        // New topic from a faved user in the personal feed
+        const raw = data.content || {};
+        const content = raw.content && typeof raw.content === 'object' ? raw.content : raw;
+        const parsed = feedModule.parseSingleTopic(this, content, 'personal');
+        if (parsed) this.personalFeed[parsed.topic_id] = parsed;
+      } else if (action === 'author.updated') {
+        this._handleAuthorUpdated(data.content || data);
+      } else if (action === 'feed.carousel.cards.created') {
+        // Carousel cards pushed after feed.carousel.next — kept in memory for the Discover row
+        const cards = Array.isArray(data.content) ? data.content : (data.content?.cards || []);
+        if (cards.length > 0) {
+          this.carouselFeedCards = [...(this.carouselFeedCards || []), ...cards].slice(-60);
+        }
+      } else if (action === 'feed.carousel.cards.removed') {
+        const removedId = (data.content && (data.content.id || data.content.topic_id)) || null;
+        if (removedId && Array.isArray(this.carouselFeedCards)) {
+          this.carouselFeedCards = this.carouselFeedCards.filter(
+            (c) => (c?.content?.id || c?.id) !== removedId
+          );
+        }
+      } else if (['feed.personal.counter.updated', 'gift.new_counter.updated', 'talk.request.counter_updated', 'club.counter.updated', 'club.air.updated', 'club.item.updated', 'club.wave.updated', 'connection.reset'].includes(action)) {
+        // Passive counters/state pushes — logged for the traffic panel; no action needed yet.
+        this.logTraffic('Push', { action, content: data.content });
       }
 
       if (action === 'chat.counter.updated' || msgType === 'chat.counter.updated') {
@@ -494,8 +525,27 @@ class WakieTracker {
         this._handleChatCounterUpdate(item);
       } else if (itAction === 'topic.updated') {
         this._handleTopicUpdated(item.content || item);
-      } else if (itAction === 'visitor.counter.updated') {
-        this._handleVisitorCounterUpdate(item);
+      } else if (itAction === 'feed.personal.card.created' || itAction === 'feed.personal.topic.created') {
+        const raw = item.content || {};
+        const content = raw.content && typeof raw.content === 'object' ? raw.content : raw;
+        const parsed = feedModule.parseSingleTopic(this, content, 'personal');
+        if (parsed) this.personalFeed[parsed.topic_id] = parsed;
+      } else if (itAction === 'author.updated') {
+        this._handleAuthorUpdated(item.content || item);
+      } else if (itAction === 'feed.carousel.cards.created') {
+        const cards = Array.isArray(item.content) ? item.content : (item.content?.cards || []);
+        if (cards.length > 0) {
+          this.carouselFeedCards = [...(this.carouselFeedCards || []), ...cards].slice(-60);
+        }
+      } else if (itAction === 'feed.carousel.cards.removed') {
+        const removedId = (item.content && (item.content.id || item.content.topic_id)) || null;
+        if (removedId && Array.isArray(this.carouselFeedCards)) {
+          this.carouselFeedCards = this.carouselFeedCards.filter(
+            (c) => (c?.content?.id || c?.id) !== removedId
+          );
+        }
+      } else if (itAction === 'author.updated') {
+        this._handleAuthorUpdated(item.content || item);
       } else if (itAction === 'activity.counter.updated' || itAction === 'activity.updated') {
         this._handleActivityUpdate(item);
       }
@@ -515,6 +565,34 @@ class WakieTracker {
 
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify(bulkResponse));
+    }
+  }
+
+  _handleAuthorUpdated(payload) {
+    // author.updated: passive real-time user status/name/boost updates.
+    // Free signal: updates users.last_seen/status/name without visiting profiles.
+    const content = payload.content && typeof payload.content === 'object' ? payload.content : payload;
+    const userId = content.id || content.user_id;
+    if (!userId) return;
+    const accountToken = this.getActiveAccount();
+    if (!accountToken) return;
+    try {
+      this.db.applyAuthorUpdate(accountToken, userId, content);
+      if (this.isWatchingUser && this.isWatchingUser(userId)) {
+        const parts = [];
+        if (content.status) parts.push(`status: ${content.status}`);
+        if (content.name) parts.push(`name: ${content.name}`);
+        this.db.upsertWatchActivities(accountToken, userId, [{
+          activity_type: 'status',
+          object_id: `author_updated:${userId}:${Date.now()}`,
+          title: 'Live status update',
+          text: parts.join(' · ') || 'profile signal',
+          activity_at: new Date().toISOString(),
+          metadata: { status: content.status || null, name: content.name || null },
+        }]);
+      }
+    } catch (e) {
+      this.logTraffic('Error', { error: e.message, where: '_handleAuthorUpdated' });
     }
   }
 
@@ -642,7 +720,13 @@ class WakieTracker {
       countryTitle,
       this.userBasicInfo.about,
       avatarUrl,
-      mergedStats
+      mergedStats,
+      {
+        settings: profile.settings && typeof profile.settings === 'object' ? profile.settings : null,
+        show: profile.show && typeof profile.show !== 'string' ? profile.show : null,
+        params: profile.params && typeof profile.params === 'object' ? profile.params : null,
+        is_private: profile.is_private,
+      }
     );
 
     if (this.currentToken) {
@@ -1210,6 +1294,70 @@ class WakieTracker {
     return { ok: true, direction: dir, faves, nextCursor, hasMore, count: faves.length };
   }
 
+  // ---- Wakie-native fave actions (#13) ---------------------------------------
+  // faves.add / faves.remove / faves.confirm / faves.decline / faves.find_faved
+  async faveUser(userId) {
+    if (!userId) return { ok: false, error: 'user_id_required' };
+    if (!this.isConnected || !this.ws) return { ok: false, error: 'offline', message: 'Connect to Wakie first.' };
+    const res = await this.apiRequest('faves.add', { user_id: userId }, 20000);
+    if (res && res.ok === false) return this._apiError(res);
+    // Refresh the sent faves list so the new fave/request shows up immediately.
+    this.fetchFaves().catch(() => {});
+    return { ok: true, result: res.content };
+  }
+
+  async unfaveUser(userId) {
+    if (!userId) return { ok: false, error: 'user_id_required' };
+    if (!this.isConnected || !this.ws) return { ok: false, error: 'offline', message: 'Connect to Wakie first.' };
+    const res = await this.apiRequest('faves.remove', { user_id: userId }, 20000);
+    if (res && res.ok === false) return this._apiError(res);
+    this.fetchFaves().catch(() => {});
+    return { ok: true, result: res.content };
+  }
+
+  async confirmFaveRequest(userId) {
+    if (!userId) return { ok: false, error: 'user_id_required' };
+    if (!this.isConnected || !this.ws) return { ok: false, error: 'offline', message: 'Connect to Wakie first.' };
+    const res = await this.apiRequest('faves.confirm', { user_id: userId }, 20000);
+    if (res && res.ok === false) return this._apiError(res);
+    this.fetchFaves().catch(() => {});
+    return { ok: true };
+  }
+
+  async declineFaveRequest(userId) {
+    if (!userId) return { ok: false, error: 'user_id_required' };
+    if (!this.isConnected || !this.ws) return { ok: false, error: 'offline', message: 'Connect to Wakie first.' };
+    const res = await this.apiRequest('faves.decline', { user_id: userId }, 20000);
+    if (res && res.ok === false) return this._apiError(res);
+    this.fetchFaves().catch(() => {});
+    return { ok: true };
+  }
+
+  async findFaved(input) {
+    if (!input || !String(input).trim()) return { ok: true, faves: [] };
+    if (!this.isConnected || !this.ws) return { ok: false, error: 'offline', message: 'Connect to Wakie first.' };
+    const res = await this.apiRequest('faves.find_faved', { input: String(input).trim() }, 20000);
+    if (res && res.ok === false) return this._apiError(res);
+    const items = Array.isArray(res.content)
+      ? res.content
+      : (Array.isArray(res.content?.items) ? res.content.items : []);
+    return { ok: true, faves: items.map((it) => this._normalizePublicFave(it, 'received')) };
+  }
+
+  // Own privacy settings (#13): forwards settings fields to `user.update` and
+  // re-fetches the own profile so the local DB reflects Wakie's state.
+  async updateOwnSettings(settings = {}) {
+    if (!settings || typeof settings !== 'object' || Object.keys(settings).length === 0) {
+      return { ok: false, error: 'no_settings' };
+    }
+    if (!this.isConnected || !this.ws) return { ok: false, error: 'offline', message: 'Connect to Wakie first.' };
+    const res = await this.apiRequest('user.update', { settings }, 20000);
+    if (res && res.ok === false) return this._apiError(res);
+    try { await this.apiRequest('user.get_own_profile', {}, 15000); } catch (e) {}
+    const profile = this.getProfile();
+    return { ok: true, settings: profile?.settings || res.content?.settings || null };
+  }
+
   async fetchPublicTopics(userId, lastId = null, limit = 20, { force = false } = {}) {
     if (!userId) return { ok: false, error: 'user_id_required' };
     if (this.isStealthMode() && !force) {
@@ -1311,6 +1459,36 @@ class WakieTracker {
 
   getNotificationStats() {
     return this.db.getNotificationStats(this.getActiveAccount());
+  }
+
+  // #13/32: mark notifications as read on Wakie (activity.mark_read) + locally.
+  async markNotificationsRead(ids = null) {
+    const accountToken = this.getActiveAccount();
+    if (!accountToken) return { ok: false, error: 'no_account' };
+    const local = this.db.markNotificationsRead(accountToken, ids);
+    if (!this.isConnected || !this.ws) {
+      return { ok: true, local_only: true, marked: local };
+    }
+    try {
+      // activity.mark_read takes ONE id (string) per call: { id: "<notification_id>" }.
+      const targets = ids && ids.length
+        ? ids
+        : (this.db.getNotifications(accountToken, { status: 'new', limit: 200 }) || []).map((n) => n.notification_id);
+      let markedWakie = 0;
+      let lastErr = null;
+      for (const nid of targets.slice(0, 200)) {
+        try {
+          const res = await this.apiRequest('activity.mark_read', { id: nid }, 15000);
+          if (res && res.ok === false) { lastErr = this._apiError(res); } else { markedWakie += 1; }
+        } catch (e) { lastErr = e.message; }
+      }
+      if (markedWakie === 0 && lastErr) {
+        return { ok: true, local_only: true, marked: local, wakie_error: lastErr };
+      }
+      return { ok: true, marked: local, marked_on_wakie: markedWakie, wakie: true };
+    } catch (e) {
+      return { ok: true, local_only: true, marked: local, wakie_error: e.message };
+    }
   }
 
   // ==================== Scheduled posts ====================
@@ -1432,8 +1610,8 @@ class WakieTracker {
     }
   }
 
-  getFavesForApi(direction = null, search = null) {
-    return this.db.getFaves(this.activeAccountToken, direction, search);
+  getFavesForApi(direction = null, search = null, { requestStatus = null } = {}) {
+    return this.db.getFaves(this.activeAccountToken, direction, search, { requestStatus });
   }
 
   getFaveEvents(options = {}) {
@@ -1507,7 +1685,7 @@ class WakieTracker {
       scheduler: Boolean(this.schedulerBusy),
       watch: Boolean(this.watchSyncBusy),
       chats: Boolean(this.chatsSyncBusy),
-      my_topics: Boolean(this.myTopicsSync?.running || this._myTopicQueueRunning),
+      my_topics: Boolean(this.myTopicsSync?.running),
     };
     const active = Object.keys(components).filter((key) => components[key]);
     return {
@@ -1827,57 +2005,81 @@ class WakieTracker {
   }
 
   getMyTopicsSyncStatus() {
+    const accountToken = this.getActiveAccount();
+    let pendingChanges = 0;
+    let pendingComments = 0;
+    let pendingLikes = 0;
+    if (accountToken) {
+      try {
+        const pending = this.db.getMyTopicsNeedingSync(accountToken, { forceAll: false });
+        pendingChanges = pending.length;
+        pendingComments = pending.filter((t) => t.needComments).length;
+        pendingLikes = pending.filter((t) => t.needLikes).length;
+      } catch {}
+    }
     return {
       ...this.myTopicsSync,
-      bg_queue_running: Boolean(this._myTopicQueueRunning),
-      bg_queue_size: this._myTopicSyncQueue.size,
+      pending_changes: pendingChanges,
+      pending_comments: pendingComments,
+      pending_likes: pendingLikes,
+      pausable: true,
     };
   }
 
+  // Change tracking ONLY — never triggers network activity by itself.
+  // When a My topic appears on any feed with changed comment/like/react counters,
+  // the diff is already persisted in the DB (topics.synced_*_count vs live counters)
+  // and surfaced as `pending_changes` in the sync status. Details are fetched only
+  // when the user explicitly runs startMyTopicsFullSync().
   _enqueueMyTopicSync(topicId, { needComments = false, needLikes = false } = {}) {
     if (!topicId || (!needComments && !needLikes)) return;
+    if (!this._myTopicSyncQueue) this._myTopicSyncQueue = new Map();
     const prev = this._myTopicSyncQueue.get(topicId) || { needComments: false, needLikes: false };
     this._myTopicSyncQueue.set(topicId, {
       needComments: prev.needComments || needComments,
       needLikes: prev.needLikes || needLikes,
+      detected_at: new Date().toISOString(),
     });
-    if (!this._myTopicQueueRunning && !this.myTopicsSync.running) {
-      this._drainMyTopicQueue().catch(() => {});
-    }
+    // No auto-drain: manual sync only.
   }
 
-  async _drainMyTopicQueue() {
-    if (this._myTopicQueueRunning) return;
-    this._myTopicQueueRunning = true;
-    try {
-      while (this._myTopicSyncQueue.size > 0) {
-        if (!this.isConnected || !this.ws || this.isSyncPaused() || this.myTopicsSync.running) break;
-        const next = this._myTopicSyncQueue.entries().next();
-        if (next.done) break;
-        const [topicId, opts] = next.value;
-        this._myTopicSyncQueue.delete(topicId);
-        try {
-          if (opts.needComments) {
-            await this.syncAllTopicComments(topicId, { stopCheck: () => !this.isConnected || this.isSyncPaused() || this.myTopicsSync.running });
-          }
-          if (opts.needLikes && this.isConnected && !this.isSyncPaused()) {
-            await this.fetchLikesListSync(topicId, 'topic', null, 50);
-          }
-        } catch {}
-        await new Promise((r) => setTimeout(r, Math.max(250, this.getRateLimitMs())));
-      }
-    } finally {
-      this._myTopicQueueRunning = false;
+  // Wait while paused. Resolves false if cancelled/stopped, true to continue.
+  async _waitForMyTopicSyncResume() {
+    while (this.myTopicsSync.paused && !this.myTopicsSync.cancelled) {
+      this.myTopicsSync.phase = 'paused';
+      this.myTopicsSync.updated_at = new Date().toISOString();
+      await new Promise((r) => setTimeout(r, 700));
     }
+    return !this.myTopicsSync.cancelled;
   }
 
   stopMyTopicsFullSync() {
     if (this.myTopicsSync.running) {
       this.myTopicsSync.cancelled = true;
+      this.myTopicsSync.paused = false;
       this.myTopicsSync.phase = 'stopping';
       this.myTopicsSync.updated_at = new Date().toISOString();
     }
     this._myTopicSyncQueue.clear();
+    return this.getMyTopicsSyncStatus();
+  }
+
+  pauseMyTopicsFullSync() {
+    if (this.myTopicsSync.running && !this.myTopicsSync.paused) {
+      this.myTopicsSync.paused = true;
+      this.myTopicsSync.phase = 'pausing';
+      this.myTopicsSync.updated_at = new Date().toISOString();
+    }
+    return this.getMyTopicsSyncStatus();
+  }
+
+  resumeMyTopicsFullSync() {
+    if (this.myTopicsSync.running && this.myTopicsSync.paused) {
+      this.myTopicsSync.paused = false;
+      this.myTopicsSync.phase = 'resuming';
+      this.myTopicsSync.resumed_at = new Date().toISOString();
+      this.myTopicsSync.updated_at = new Date().toISOString();
+    }
     return this.getMyTopicsSyncStatus();
   }
 
@@ -1890,6 +2092,7 @@ class WakieTracker {
     this.myTopicsSync = {
       running: true,
       cancelled: false,
+      paused: false,
       phase: 'topics',
       topics_scanned: 0,
       pages_fetched: 0,
@@ -1916,6 +2119,8 @@ class WakieTracker {
         const seenCursors = new Set();
         let lastId = null;
         while (!this.myTopicsSync.cancelled && this.isConnected && !this.isSyncPaused()) {
+          if (!(await this._waitForMyTopicSyncResume())) break;
+          if (!this.isConnected) break;
           const content = { direction: 'desc', limit: 50 };
           if (userId) content.user_id = userId;
           if (lastId) content.last_id = lastId;
@@ -1949,6 +2154,8 @@ class WakieTracker {
 
           for (let i = 0; i < targets.length; i++) {
             if (this.myTopicsSync.cancelled || !this.isConnected || this.isSyncPaused()) break;
+            if (!(await this._waitForMyTopicSyncResume())) break;
+            if (!this.isConnected) break;
             const t = targets[i];
             this.myTopicsSync.current_topic_id = t.topic_id;
             this.myTopicsSync.queue_remaining = targets.length - i;
@@ -1970,7 +2177,9 @@ class WakieTracker {
           this.myTopicsSync.current_topic_id = null;
         }
 
-        this.myTopicsSync.phase = this.myTopicsSync.cancelled ? 'stopped' : 'done';
+        this.myTopicsSync.phase = this.myTopicsSync.cancelled
+          ? 'stopped'
+          : (this.myTopicsSync.error ? 'error' : 'done');
       } catch (e) {
         this.myTopicsSync.error = e.message || 'my_topics_sync_failed';
         this.myTopicsSync.phase = 'error';
@@ -2122,37 +2331,6 @@ class WakieTracker {
     return { ok: true, reasons: { comment: { violate: fallbackCommentReasons } }, source: 'fallback' };
   }
 
-  async reportComment(commentId, reason = 'spam', text = '', topicId = null) {
-    if (!commentId) return { ok: false, error: 'comment_id_required' };
-    if (!this.isConnected || !this.ws) {
-      return { ok: false, error: 'offline', message: 'Connect to Wakie first.' };
-    }
-    const cleanReason = reason || 'spam';
-    const cleanText = typeof text === 'string' ? text.trim() : '';
-    const base = {
-      content_id: commentId,
-      content_type: 'topic_comment',
-      reason: cleanReason,
-      ...(cleanText ? { text: cleanText } : {}),
-    };
-    const attempts = [
-      { action: 'moderation.complaint.create', content: base },
-      { action: 'moderation.complain', content: base },
-      { action: 'complaint.create', content: base },
-      { action: 'topic.comment.complain', content: { id: commentId, reason: cleanReason, ...(cleanText ? { text: cleanText } : {}) } },
-    ];
-    const res = await this._tryApiActions(attempts);
-    if (!res.ok) return res;
-
-    const accountToken = this.getActiveAccount();
-    if (accountToken) {
-      this.db.updateCommentFromPush(accountToken, commentId, {
-        complaint: { is_set: true, text: cleanText || cleanReason },
-      });
-    }
-    return { ok: true, action: res.action, comments: topicId ? this.getComments(topicId) : undefined };
-  }
-
   async hideComment(commentId, hide = true, topicId = null) {
     if (!commentId) return { ok: false, error: 'comment_id_required' };
     if (!this.isConnected || !this.ws) {
@@ -2197,6 +2375,88 @@ class WakieTracker {
       ...(commentId ? [{ action: 'topic.comment.kick', content: { topic_id: topicId, user_id: userId, comment_id: commentId } }] : []),
     ];
     return this._tryApiActions(attempts);
+  }
+
+  // #17 Reporting: real actions + payload schemas confirmed live against Wakie:
+  //  - topic.complaint {id, reason:'other', text?}
+  //  - topic.comment.complaint {id, reason:'other', text?}
+  //  - user.complaint {id, reason:'other', content_type: 'username'|'profile_bio'|'profile_avatar', text?}
+  //  - club.chat.complaint {club_id, message_id, reason:'other', text?}
+  // Wakie only accepts reason:'other' (the violate-list names like 'spam' return reason_bad_value);
+  // the chosen category goes into `text`.
+  async reportTopic(topicId, reason = 'other', text = '') {
+    if (!topicId) return { ok: false, error: 'topic_id_required' };
+    if (!this.isConnected || !this.ws) {
+      return { ok: false, error: 'offline', message: 'Connect to Wakie first.' };
+    }
+    const cleanText = typeof text === 'string' ? text.trim() : '';
+    const res = await this._tryApiActions([
+      { action: 'topic.complaint', content: { id: topicId, reason: 'other', ...(cleanText ? { text: cleanText } : {}) } },
+    ]);
+    if (!res.ok) return res;
+    const accountToken = this.getActiveAccount();
+    if (accountToken) {
+      this.db.markTopicReported(accountToken, topicId, true);
+    }
+    return { ok: true, action: res.action, response: res.response };
+  }
+
+  async reportComment(commentId, reason = 'other', text = '', topicId = null) {
+    if (!commentId) return { ok: false, error: 'comment_id_required' };
+    if (!this.isConnected || !this.ws) {
+      return { ok: false, error: 'offline', message: 'Connect to Wakie first.' };
+    }
+    const cleanText = typeof text === 'string' ? text.trim() : '';
+    const res = await this._tryApiActions([
+      { action: 'topic.comment.complaint', content: { id: commentId, reason: 'other', ...(cleanText ? { text: cleanText } : {}) } },
+    ]);
+    if (!res.ok) return res;
+
+    const accountToken = this.getActiveAccount();
+    if (accountToken) {
+      this.db.updateCommentFromPush(accountToken, commentId, {
+        complaint: { is_set: true, text: cleanText || 'other' },
+      });
+    }
+    return { ok: true, action: res.action, comments: topicId ? this.getComments(topicId) : undefined };
+  }
+
+  async reportUser(userId, reason = 'other', text = '', contentType = 'username') {
+    if (!userId) return { ok: false, error: 'user_id_required' };
+    if (!this.isConnected || !this.ws) {
+      return { ok: false, error: 'offline', message: 'Connect to Wakie first.' };
+    }
+    const cleanText = typeof text === 'string' ? text.trim() : '';
+    const validTypes = ['username', 'profile_bio', 'profile_avatar'];
+    const type = validTypes.includes(contentType) ? contentType : 'username';
+    const res = await this._tryApiActions([
+      { action: 'user.complaint', content: { id: userId, reason: 'other', content_type: type, ...(cleanText ? { text: cleanText } : {}) } },
+    ]);
+    return res.ok ? { ok: true, action: res.action, response: res.response } : res;
+  }
+
+  async reportClubChatMessage(clubId, messageId = null, reason = 'other', text = '') {
+    if (!clubId) return { ok: false, error: 'club_id_required' };
+    if (!messageId) return { ok: false, error: 'message_id_required' };
+    if (!this.isConnected || !this.ws) {
+      return { ok: false, error: 'offline', message: 'Connect to Wakie first.' };
+    }
+    const cleanText = typeof text === 'string' ? text.trim() : '';
+    const res = await this._tryApiActions([
+      { action: 'club.chat.complaint', content: { club_id: clubId, message_id: messageId, reason: 'other', ...(cleanText ? { text: cleanText } : {}) } },
+    ]);
+    return res.ok ? { ok: true, action: res.action, response: res.response } : res;
+  }
+
+  // #17 Blocked users list (profile-level blocking, distinct from chat blocking).
+  async getBlockedUsers() {
+    if (!this.isConnected || !this.ws) {
+      return { ok: false, error: 'offline', message: 'Connect to Wakie first.' };
+    }
+    const res = await this.apiRequest('user.get_blocked_list', {}, 45000);
+    if (res && res.ok === false) return this._apiError(res);
+    const list = Array.isArray(res && res.content) ? res.content : [];
+    return { ok: true, blocked_users: list };
   }
 
   getTopicLikes(topicId) {

@@ -3,7 +3,7 @@ import { useParams, useSearchParams, useNavigate, Link } from 'react-router-dom'
 import { useApp } from '../../context/AppContext';
 import { topicsApi } from '../../services/api';
 import { TopicCard } from '../../components/feed';
-import { Avatar, Badge, Button, Card, CopyButton, EmptyState, PageLoader, RichText } from '../../components/ui';
+import { Avatar, Badge, Button, Card, CopyButton, EmptyState, PageLoader, RichText, FetchFromWakieIcon } from '../../components/ui';
 import { useDraft } from '../../hooks/useDraft';
 
 const formatDate = (s) => {
@@ -164,8 +164,9 @@ export function TopicDetailPage() {
             </p>
             {connected && (
               <div>
-                <Button size="sm" variant="primary" onClick={() => loadTopic(true)}>
-                  Fetch Topic from Wakie
+                <Button size="sm" variant="primary" onClick={() => loadTopic(true)} title="Fetch this topic from Wakie (cloud)">
+                  <FetchFromWakieIcon className="w-4 h-4" />
+                  Fetch Topic
                 </Button>
               </div>
             )}
@@ -176,8 +177,9 @@ export function TopicDetailPage() {
       <Card
         title={`Comments (${comments.length})`}
         actions={connected && (
-          <Button size="sm" variant="outline" onClick={handleLoadLiveComments} loading={loadingComments}>
-            Refresh Comments
+          <Button size="sm" variant="outline" onClick={handleLoadLiveComments} loading={loadingComments} title="Fetch comments from Wakie (cloud)">
+            <FetchFromWakieIcon className="w-4 h-4" />
+            Fetch Comments
           </Button>
         )}
       >
@@ -229,7 +231,7 @@ export function TopicDetailPage() {
         {comments.length === 0 ? (
           <EmptyState
             title="No comments loaded"
-            description={connected ? 'Click Refresh Comments above to fetch comments from Wakie.' : 'No comments cached for this topic.'}
+            description={connected ? 'Click Fetch Comments above to fetch comments from Wakie (☁).' : 'No comments cached for this topic.'}
           />
         ) : (
           <div className="space-y-3">

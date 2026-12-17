@@ -126,7 +126,7 @@ Status legend:
 | `user.mention.get_list` | `{}` | `[ <AuthorObject>, ... ]` | Candidate users for `@mention` autocomplete. | **Missing (Confirmed)** |
 | `user.block` | `{ id: "<user_id>" }` | `ok: true` / error | Errors: `id_missing`, `id_bad_id`. Blocks user on Wakie. | **Implemented** (`POST /user/block`) |
 | `user.unblock` | `{ id: "<user_id>" }` | `ok: true` / error | Errors: `id_missing`, `id_bad_id`. Unblocks user on Wakie. | **Implemented** (`POST /user/unblock`) |
-| `user.get_blocked_list` | `{}` | `[ { id, created, user: <AuthorObject> }, ... ]` | Returns users blocked by account (`params.blocked_users` count). | **Missing (Confirmed)** |
+| `user.get_blocked_list` | `{}` | `[ { id, created, user: <AuthorObject> }, ... ]` | Returns users blocked by account (`params.blocked_users` count). | **Implemented (live-verified)** |
 
 ### 3.5 Faves (Followers & Requests)
 
@@ -188,17 +188,17 @@ Status legend:
 | --- | --- | --- | --- | --- |
 | `visitor.get_list_v2` | `{ direction: "desc", is_reset_new_counter: bool, limit: 20..100, last_id?: "<visitor_id>" }` | `{ count: number, new_count: number, content: [ { id, last_visit, is_new, price, preview, avatar_sizes, visits: { count, text }, user: <AuthorObject>\|null }, ... ] }` | Paginates full visitor history via `last_id`. `user: null` = locked (non-premium) visitor with blurred/preview avatar. | **Implemented** |
 | `activity.get` | `{}` (or pagination params) | `[ { id, status: "read"\|"unread", created, updated, text, content_type, content: {...}, author: <AuthorObject>, club }, ... ]` | `content_type` seen: `goto_topic`, `topic_comment`, `topic_comment_quote`, `topic_comment_like`, `topic_like`. | **Implemented** |
-| `activity.mark_read` | `{ id: "<notification_id>" }` | `ok: true` | Errors: `id_missing`, `activity_item_not_found` (`Talk not found.`). Marks a notification read on Wakie. | **Missing (Confirmed)** |
+| `activity.mark_read` | `{ id: "<notification_id>" }` | `ok: true` | Errors: `id_missing`, `id_bad_type` (arrays rejected). Marks a notification read on Wakie. | **Implemented** (Mark-all-read loops unread ids) |
 
 ### 3.9 Paid Features, Gifts & Talk Requests
 
 | Action | Request `content` | Response `content` | Error Codes / Notes | App Status |
 | --- | --- | --- | --- | --- |
-| `paidfeatures.get` | `{}` | `{ coins_balance, active_sub, visitor_open_cost, gifts_urls, gifts_objects, available_rockets, rockets, special_offer, visitors, chat_request, talk_request, ... }` | Full store, coin balance, subscription & promotion entitlements. | **Missing (Confirmed)** |
-| `paidfeatures.gifts.get_list` | `{}` | `[ { id, caption, cost, original_cost, type, url, animated_url, foreground_url, background_url, is_new, is_in_wishlist }, ... ]` (120 gifts) | Full virtual gifts catalog. | **Missing (Confirmed)** |
+| `paidfeatures.get` | `{}` | `{ coins_balance, active_sub, visitor_open_cost, gifts_urls, gifts_objects, available_rockets, rockets, special_offer, visitors, chat_request, talk_request, ... }` | Full store, coin balance, subscription & promotion entitlements. | **Implemented** (`/gifts/store`) |
+| `paidfeatures.gifts.get_list` | `{}` | `[ { id, caption, cost, original_cost, type, url, animated_url, foreground_url, background_url, is_new, is_in_wishlist }, ... ]` (120 gifts) | Full virtual gifts catalog. | **Implemented (live-verified: 120 items)** |
 | `paidfeatures.gifts.get_user_list` | `{ user_id: "<user_id>" }` | `{ gifts: [ { count, gift: {...} } ], total_gifts: number, is_hidden: bool }` | Slow (`20–40s`). Gifts received by user. | **Implemented** (`GiftsCard`) |
 | `paidfeatures.gifts.get_wishlist` | `{ user_id: "<user_id>" }` | `[ ... ]` | Slow (`20–40s`). User's gift wishlist. | **Implemented** (`GiftsCard`) |
-| `paidfeatures.gifts.send` | `{ user_id: "<user_id>", gift_id: "<gift_id>", ... }` | Gift transaction | Errors: `user_id_missing`, `gift_id_missing`. Send a virtual gift. | **Missing (Confirmed)** |
+| `paidfeatures.gifts.send` | `{ user_id: "<user_id>", gift_id: "<gift_id>" }` | Gift transaction | Errors: `user_id_missing`, `gift_id_missing`, `gift_id_not_found`, `balance_empty` ("Please, top-up your balance."). Send a virtual gift. | **Implemented (live-verified error path)** |
 | `talk.request.get_list` | `{}` | `[ ... ]` | Active "Let's talk" call requests. | **Implemented** (`DiscoverPage`) |
 | `talk.request.get_attached_gift` | `{}` | `null` or gift | Gift attached to an incoming/outgoing talk request. | **Missing (Confirmed)** |
 
@@ -207,10 +207,10 @@ Status legend:
 | Action | Request `content` | Response `content` | Error Codes / Notes | App Status |
 | --- | --- | --- | --- | --- |
 | `moderation.get_reasons_list` | `{}` | `{ comment: { violate }, topic: { violate }, username: { violate }, profile_avatar: { violate }, profile_bio: { violate }, profile_background: { violate }, club_chat_message: { violate } }` | Each reason item: `{ text, reason, is_need_clarify }`. | **Implemented** |
-| `topic.complaint` | `{ id: "<topic_id>", reason?: "<reason>", text?: "<note>" }` | `ok: true` / error | Error: `id_missing`. Report a topic. | **Missing (Confirmed)** |
-| `topic.comment.complaint` | `{ id: "<comment_id>", reason?: "<reason>", text?: "<note>" }` | `null` (`ok: true`) | Error: `id_missing`. Report a comment (**real action**, whereas `tracker.js` currently tries `moderation.complaint.create` which 404s!). | **Bug in app** (`tracker.js` uses 404 action) |
-| `user.complaint` | `{ id: "<user_id>", reason?: "<reason>", text?: "<note>" }` | `ok: true` / error | Error: `id_missing`. Report a user profile. | **Missing (Confirmed)** |
-| `club.chat.complaint` | `{ club_id: "<club_id>", ... }` | `ok: true` / error | Error: `club_id_missing`. Report a club chat message. | **Missing (Confirmed)** |
+| `topic.complaint` | `{ id: "<topic_id>", reason: 'other', text?: "<note>" }` | `ok: true` / error | reason must be `'other'` (others → `reason_bad_value`); fake id → `id_not_found`. Report a topic. | **Implemented (live-verified)** |
+| `topic.comment.complaint` | `{ id: "<comment_id>", reason: 'other', text?: "<note>" }` | `null` (`ok: true`) | reason must be `'other'`. Report a comment. | **Implemented (live-verified)** |
+| `user.complaint` | `{ id: "<user_id>", reason: 'other', content_type: 'username'\|'profile_bio'\|'profile_avatar', text?: "<note>" }` | `ok: true` / error | `content_type` required (`content_type_missing`); invalid values → `content_type_bad_value`. Report a user profile. | **Implemented (live-verified)** |
+| `club.chat.complaint` | `{ club_id: "<club_id>", message_id: "<message_id>", reason: 'other', text? }` | `ok: true` / error | `message_id` required (`message_id_missing`); fake club → `id_does_not_exist`. Report a club chat message. | **Implemented (live-verified)** |
 
 ---
 
@@ -356,7 +356,7 @@ Verified via sequential `POST /ws_probe` against `wss://wizdom.wakie.com/v2/`:
 
 1. **Sequential probing rule:** Never burst parallel `ws_probe` calls — parallel probes cause false timeouts. Unknown actions return `action_404` in `< 500ms`; `club.*` and `paidfeatures.gifts.*` legitimately take `20–40s` on Wakie.
 2. **Mismatches / Bugs found in current backend (`back/src/tracker.js`):**
-   - `reportComment()` tries `moderation.complaint.create`, `moderation.complain`, `complaint.create`, `topic.comment.complain` — **all 4 return `action_404`**. The real action is **`topic.comment.complaint`** (`{ id: commentId, reason?, text? }`).
+   - `reportComment()` previously tried `moderation.complaint.create`, `moderation.complain`, `complaint.create`, `topic.comment.complain` — **all 4 returned `action_404`**. **Fixed**: the real action is **`topic.comment.complaint`** (`{ id: commentId, reason: 'other', text? }`) — live-verified (reason must be exactly `'other'`; violate-list names like `spam`/`violate` return `reason_bad_value`).
    - `hideComment()` tries `topic.comment.hide` / `unhide` / `comment.hide` / `unhide` — **all return `action_404`**.
    - `kickTopicUser()` tries `topic.kick` / `topic.user.kick` / `topic.participant.kick` / `topic.participants.kick` / `topic.comment.kick` — **all return `action_404`**.
    - `processMessage()` only handles `feed.card.created` inside `_handleBulk()`, not as a standalone push event, and neither `processMessage()` nor `_handleBulk()` handles **`feed.personal.card.created`** or **`author.updated`** (live user status/name updates).

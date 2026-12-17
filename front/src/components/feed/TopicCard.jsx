@@ -6,13 +6,15 @@ import { topicsApi, resolveWakieImageUrl } from '../../services/api';
 import { ReactionSummaryBar } from './ReactionSummaryBar';
 import { TopicCommentsModal } from './TopicCommentsModal';
 
-export function TopicCard({ topic, onClick, onFavoriteChange, onWatchChange, onDeleted, onBookmarkChange }) {
+function TopicCardInner({ topic, onClick, onFavoriteChange, onWatchChange, onDeleted, onBookmarkChange, onHideUserChange }) {
   const { connected, stats } = useApp();
   const [locallyDeleted, setLocallyDeleted] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [locallyBookmarked, setLocallyBookmarked] = useState(null);
   const [bookmarkBusy, setBookmarkBusy] = useState(false);
   const [showComments, setShowComments] = useState(false);
+  const [reporting, setReporting] = useState(false);
+  const [hidingUser, setHidingUser] = useState(false);
   const [likesData, setLikesData] = useState({
     count: topic.likes || 0,
     users: [],
@@ -41,6 +43,21 @@ export function TopicCard({ topic, onClick, onFavoriteChange, onWatchChange, onD
   };
   const ownUserId = stats?.self_user_id || '';
   const isOwnTopic = topic.feed_type === 'my' || Boolean(ownUserId && topic.author_id === ownUserId);
+
+  // ---- Boosted topic visuals -------------------------------------------------
+  // Wakie renders boosted topics with the author's custom background (Wakie Plus
+  // background_image pattern or background_color tint). We mirror that:
+  //  - custom image → image layer + soft white overlay for readability
+  //  - custom color → tinted card bg + matching border + swatch on the badge
+  //  - default boost → indigo gradient tint + 🚀 badge
+  const isBoosted = Boolean(topic.is_boosted);
+  const boostColorInt = Number(topic.background_color) || 0;
+  const hasBoostImage = isBoosted && Boolean(topic.background_image);
+  const hasBoostColor = isBoosted && !hasBoostImage && boostColorInt > 0;
+  const boostColorHex = boostColorInt > 0
+    ? `#${boostColorInt.toString(16).padStart(6, '0')}`
+    : null;
+  const isDefaultBoost = isBoosted && !hasBoostImage && !hasBoostColor;
 
   const activeCounters = Object.keys(likesData.counters || {}).length > 0
     ? likesData.counters
@@ -142,6 +159,44 @@ export function TopicCard({ topic, onClick, onFavoriteChange, onWatchChange, onD
     }
   };
 
+  // #17: report this topic to Wakie moderators (topic.complaint, reason=other).
+  const handleReport = async (e) => {
+    e.stopPropagation();
+    if (reporting) return;
+    if (!connected) {
+      alert('Connect to Wakie first to report a topic.');
+      return;
+    }
+    if (!window.confirm('Report this topic to Wakie moderators?')) return;
+    setReporting(true);
+    try {
+      await topicsApi.reportTopic(topic.topic_id, 'other', 'Reported from WakeUp app');
+      alert('Topic reported to Wakie.');
+    } catch (err) {
+      alert(err.message || 'Report failed.');
+    } finally {
+      setReporting(false);
+    }
+  };
+
+  // #17: local filter — hide all of this author's topics from local feeds.
+  const handleHideUser = async (e) => {
+    e.stopPropagation();
+    if (hidingUser) return;
+    if (!topic.author_id || topic.author_id === ownUserId) return;
+    if (!window.confirm(`Hide all topics by ${topic.author_name || 'this user'} from your feeds? (local only — Wakie is not notified)`)) return;
+    setHidingUser(true);
+    try {
+      await topicsApi.toggleHiddenUser(topic.author_id, true, topic.author_name, topic.avatar_url);
+      alert(`${topic.author_name || 'User'} hidden. Their topics will disappear from feeds after reload. Manage in Settings → Privacy.`);
+      if (onHideUserChange) onHideUserChange(topic.author_id);
+    } catch (err) {
+      alert(err.message || 'Hide failed.');
+    } finally {
+      setHidingUser(false);
+    }
+  };
+
   const toggleComments = (e) => {
     if (e) e.stopPropagation();
     if (!showComments) {
@@ -156,14 +211,34 @@ export function TopicCard({ topic, onClick, onFavoriteChange, onWatchChange, onD
     <>
       <div
         onClick={onClick || toggleComments}
-        className={`rounded-lg shadow-sm border p-4 hover:shadow-md transition-shadow cursor-pointer ${
+        className={`rounded-lg shadow-sm border p-4 hover:shadow-md transition-shadow cursor-pointer relative overflow-hidden ${
           isDeleted
             ? 'bg-gray-50 border-red-200 opacity-75'
             : (matchedKeywords.length > 0
                 ? (alertBorderMap[primaryColor] || alertBorderMap.amber)
-                : 'bg-white border-gray-200')
+                : (hasBoostColor
+                    ? 'border-gray-200'
+                    : isDefaultBoost
+                      ? 'bg-indigo-50/80 border-indigo-200'
+                      : 'bg-white border-gray-200'))
         }`}
+        style={hasBoostColor ? { backgroundColor: `${boostColorHex}1f`, borderColor: `${boostColorHex}66` } : undefined}
       >
+        {hasBoostImage && (
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 pointer-events-none"
+            style={{
+              backgroundImage: `url(${topic.background_image})`,
+              backgroundSize: 'cover',
+              backgroundPosition: 'center',
+              opacity: 0.35,
+            }}
+          />
+        )}
+        {hasBoostImage && (
+          <div aria-hidden="true" className="absolute inset-0 pointer-events-none bg-gradient-to-b from-white/85 via-white/75 to-white/60" />
+        )}
         <div className="flex items-start gap-3">
           <div className="flex flex-col items-center gap-1 shrink-0">
             <Avatar src={topic.avatar_url} name={topic.author_name} size="lg" />
@@ -202,6 +277,32 @@ export function TopicCard({ topic, onClick, onFavoriteChange, onWatchChange, onD
                   <span className="font-medium text-gray-900 truncate">{topic.author_name}</span>
                 )}
                 <Badge className={feedTypeColors[topic.feed_type] || ''}>{topic.feed_type}</Badge>
+                {isBoosted && (
+                  <span
+                    title={hasBoostImage
+                      ? 'Boosted topic with custom background pattern'
+                      : hasBoostColor
+                        ? `Boosted topic with custom background color (${boostColorHex})`
+                        : 'Boosted topic (default promotion)'}
+                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-semibold border ${
+                      hasBoostImage || hasBoostColor
+                        ? 'bg-white/80 border-purple-300 text-purple-800'
+                        : 'bg-indigo-100 border-indigo-300 text-indigo-800'
+                    }`}
+                  >
+                    <svg className="w-3 h-3" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true">
+                      <path d="M11.3 1.046a1 1 0 011.26-.29l6.15 3.05a1 1 0 01.28 1.6L15.2 9.2l-1.06 6.05a1 1 0 01-1.66.53l-4.36-4.36-4.15 4.15a.75.75 0 11-1.06-1.06l4.15-4.15L2.7 6.0a1 1 0 01.53-1.66l6.05-1.06 1.8-1.79.22-.04z" />
+                    </svg>
+                    Boosted
+                    {hasBoostColor && (
+                      <span
+                        aria-hidden="true"
+                        className="inline-block w-2.5 h-2.5 rounded-full border border-white shadow"
+                        style={{ backgroundColor: boostColorHex }}
+                      />
+                    )}
+                  </span>
+                )}
                 {isDeleted && (
                   <span
                     title={topic.deleted_at ? `Deleted from Wakie (${new Date(topic.deleted_at).toLocaleString()})` : 'Deleted from Wakie'}
@@ -232,6 +333,24 @@ export function TopicCard({ topic, onClick, onFavoriteChange, onWatchChange, onD
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0">
+                {isOwnTopic && !isDeleted && (
+                  <button
+                    type="button"
+                    disabled={deleting || !connected}
+                    onClick={handleDelete}
+                    title={connected ? 'Delete topic from Wakie' : 'Connect to delete'}
+                    aria-label="Delete topic"
+                    className="flex items-center justify-center w-7 h-7 rounded-full bg-red-50 hover:bg-red-100 text-red-600 transition-colors border border-red-100 disabled:opacity-50 shrink-0"
+                  >
+                    {deleting ? (
+                      <span className="inline-block w-3.5 h-3.5 border-2 border-red-400 border-t-transparent rounded-full animate-spin" />
+                    ) : (
+                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6M9 7V4a1 1 0 011-1h4a1 1 0 011 1v3M4 7h16" />
+                      </svg>
+                    )}
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled={bookmarkBusy}
@@ -246,6 +365,42 @@ export function TopicCard({ topic, onClick, onFavoriteChange, onWatchChange, onD
                   <span aria-hidden="true">{isBookmarked ? '🔖' : '📑'}</span>
                   <span>{isBookmarked ? 'Saved' : 'Save'}</span>
                 </button>
+                {!isOwnTopic && !isDeleted && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={reporting || !connected}
+                      onClick={handleReport}
+                      title={connected ? 'Report topic to Wakie moderators (topic.complaint)' : 'Connect to report'}
+                      aria-label="Report topic"
+                      className="flex items-center justify-center w-7 h-7 rounded-full bg-orange-50 hover:bg-orange-100 text-orange-600 transition-colors border border-orange-100 disabled:opacity-50 shrink-0"
+                    >
+                      {reporting ? (
+                        <span className="inline-block w-3.5 h-3.5 border-2 border-orange-400 border-t-transparent rounded-full animate-spin" />
+                      ) : (
+                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 21v-4m0 0V5a2 2 0 012-2h6.5l1 1H21l-3 6 3 6h-8.5l-1-1H5a2 2 0 00-2 2zm9-13.5V9" />
+                        </svg>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={hidingUser || !topic.author_id || topic.author_id === ownUserId}
+                      onClick={handleHideUser}
+                      title="Hide this user's topics from my feeds (local filter)"
+                      aria-label="Hide user's topics"
+                      className="flex items-center justify-center w-7 h-7 rounded-full bg-gray-50 hover:bg-gray-200 text-gray-500 transition-colors border border-gray-200 disabled:opacity-50 shrink-0"
+                    >
+                      {hidingUser ? (
+                        <span className="inline-block w-3.5 h-3.5 border-2 border-gray-400 border-t-transparent rounded-full animate-spin" />
+                      ) : (
+                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21" />
+                        </svg>
+                      )}
+                    </button>
+                  </>
+                )}
                 <CopyButton
                   value={topic.topic_url || `https://wakie.com/topic/${topic.topic_id}`}
                   title={`Copy topic link (${topic.topic_url || `https://wakie.com/topic/${topic.topic_id}`})`}
@@ -291,21 +446,6 @@ export function TopicCard({ topic, onClick, onFavoriteChange, onWatchChange, onD
             <div className="flex items-center justify-between gap-2 flex-wrap text-xs text-gray-500 mt-2">
               <span>{formatDate(topic.created_at)}</span>
               <div className="flex items-center gap-2 flex-wrap">
-                {isOwnTopic && !isDeleted && (
-                  <button
-                    type="button"
-                    disabled={deleting || !connected}
-                    onClick={handleDelete}
-                    title={connected ? 'Delete topic from Wakie' : 'Connect to delete'}
-                    className="flex items-center gap-1 px-2.5 py-1 bg-red-50 hover:bg-red-100 text-red-600 rounded-full transition-colors border border-red-100 disabled:opacity-50"
-                  >
-                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6M9 7V4a1 1 0 011-1h4a1 1 0 011 1v3M4 7h16" />
-                    </svg>
-                    <span className="font-medium">{deleting ? 'Deleting...' : 'Delete'}</span>
-                  </button>
-                )}
-
                 <ReactionSummaryBar
                   counters={activeCounters}
                   totalLikes={activeLikesCount}
@@ -373,4 +513,17 @@ export function TopicCard({ topic, onClick, onFavoriteChange, onWatchChange, onD
   );
 }
 
+// Memoized: feed pages render 50+ cards and re-render on every poll — memo
+// skips cards whose topic row + callbacks didn't change.
+function propsEqual(prev, next) {
+  return prev.topic === next.topic
+    && prev.onClick === next.onClick
+    && prev.onFavoriteChange === next.onFavoriteChange
+    && prev.onWatchChange === next.onWatchChange
+    && prev.onDeleted === next.onDeleted
+    && prev.onBookmarkChange === next.onBookmarkChange
+    && prev.onHideUserChange === next.onHideUserChange;
+}
+
+export const TopicCard = React.memo(TopicCardInner, propsEqual);
 export default TopicCard;

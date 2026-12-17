@@ -32,3 +32,17 @@
 | F8 | Medium | Parallel ws_probe bursts cause flaky timeouts; unknown actions 404 fast. Probe sequentially with real IDs. | Method note |
 | F9 | Medium | No chat-send WS action exists under any probed name (chat.message.create/send/new, chat.send, message.create all 404) — message sending is likely HTTP-based or undocumented. Chat send + fave requests list remain open. | Open |
 | F10 | Low | Backend event loop stalls for seconds when sql.js writes the 23 MB DB during background polls — /health can time out briefly. | Known risk; DB compaction/export could help |
+
+## Session 3 additions (wrap-up run)
+| ID | Priority | Finding | Status |
+| --- | --- | --- | --- |
+| F11 | High | **Complaint payload schema confirmed live**: all complaint actions (`topic.complaint`, `topic.comment.complaint`, `user.complaint`, `club.chat.complaint`) only accept `reason:"other"` — violate-list names (`spam`, `violate`, `porno`…) return `reason_bad_value`. `user.complaint` also requires `content_type` (`username`/`profile_bio`/`profile_avatar`); `club.chat.complaint` requires `message_id`. The category text goes in the `text` field. | Verified & wired |
+| F12 | High | `activity.mark_read` takes exactly ONE id per call (`{id}`); arrays → `id_bad_type`. Mark-all-read loops unread ids locally with rate-limit-friendly sequential calls. | Implemented |
+| F13 | High | **`/users` rendered 3314 UserCards at once (3.6 MB JSON) and wedged the browser tab.** Same pattern on Faves (839 cards). Fixed with incremental rendering (60 + Load more) + memoized TopicCard/MessageBubble. | Fixed |
+| F14 | Medium | Wakie WS drops every 30–60s with code 1000 (duplicate connection from another client) — auto-reconnect recovers it, but live probes must retry around drops. | Known |
+| F15 | Low | Avatar upload has no WS action (not implementable client-side); profile name/bio/privacy edit via `user.update` works. | Documented |
+
+## Final verification summary (Session 3)
+- All 17 routes render without errors (headless browser walk).
+- Mark-all-read, blocked-users fetch, hidden-users flow, Send Gift modal verified in-browser.
+- `vite build` clean after every change.

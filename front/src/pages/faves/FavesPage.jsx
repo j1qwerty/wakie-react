@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { favesApi } from '../../services/api';
-import { Avatar, Badge, Button, Card, EmptyState, Input, PageLoader, Tabs, FavoriteStarButton, WatchEyeButton, ScrollTopButton} from '../../components/ui';
+import { Avatar, Badge, Button, Card, EmptyState, Input, PageLoader, Tabs, FavoriteStarButton, WatchEyeButton, ScrollTopButton, FetchFromWakieIcon} from '../../components/ui';
 
 const formatDateTime = (dateStr) => {
   if (!dateStr) return '—';
@@ -87,8 +87,39 @@ export function FavesPage({ embedded = false } = {}) {
 
   const received = useMemo(() => faves.filter((f) => f.direction === 'received'), [faves]);
   const sent = useMemo(() => faves.filter((f) => f.direction === 'sent'), [faves]);
+  const incomingRequests = useMemo(() => faves.filter((f) => f.direction === 'received' && f.is_request), [faves]);
+  const outgoingRequests = useMemo(() => faves.filter((f) => f.direction === 'sent' && f.is_request), [faves]);
   const activeList = direction === 'received' ? received : sent;
 
+  const [requestBusy, setRequestBusy] = useState({});
+
+  const handleFaveRequestAction = async (userId, action) => {
+    if (!userId || requestBusy[userId]) return;
+    setRequestBusy((prev) => ({ ...prev, [userId]: action }));
+    setStatusNote('');
+    try {
+      const res = action === 'confirm'
+        ? await favesApi.confirm(userId)
+        : action === 'decline'
+          ? await favesApi.decline(userId)
+          : await favesApi.remove(userId);
+      if (res?.ok === false) {
+        setStatusNote(res.message || res.error || `Failed to ${action} request`);
+      } else {
+        setStatusNote(action === 'confirm' ? 'Fave request accepted' : action === 'decline' ? 'Fave request declined' : 'Fave request cancelled');
+        await handleSyncFaves();
+      }
+      setTimeout(() => setStatusNote(''), 3500);
+    } catch (err) {
+      setStatusNote(err.message || `Failed to ${action} request`);
+    } finally {
+      setRequestBusy((prev) => ({ ...prev, [userId]: false }));
+    }
+  };
+
+  // Incremental rendering: 800+ fave cards at once freeze the tab — 60 + Load more.
+  const FAVE_PAGE = 60;
+  const [faveVisibleCount, setFaveVisibleCount] = useState(FAVE_PAGE);
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return activeList;
@@ -98,6 +129,8 @@ export function FavesPage({ embedded = false } = {}) {
       (f.country || '').toLowerCase().includes(q)
     );
   }, [activeList, search]);
+
+  useEffect(() => { setFaveVisibleCount(FAVE_PAGE); }, [direction]);
 
   const filteredEvents = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -119,6 +152,7 @@ export function FavesPage({ embedded = false } = {}) {
   const counts = {
     received: Math.max(rawCounts.faved_me || 0, received.length),
     sent: Math.max(rawCounts.my_faves || 0, sent.length),
+    requests: Math.max(rawCounts.incoming_requests || 0, incomingRequests.length),
     history: eventStats.total || events.length,
   };
 
@@ -142,8 +176,9 @@ export function FavesPage({ embedded = false } = {}) {
           </p>
         )}
         {connected && (
-          <Button size={embedded ? 'sm' : 'md'} variant="primary" onClick={handleSyncFaves} loading={syncing}>
-            Refresh Faves
+          <Button size={embedded ? 'sm' : 'md'} variant="primary" onClick={handleSyncFaves} loading={syncing} title="Fetch fave lists from Wakie (cloud)">
+            <FetchFromWakieIcon className="w-4 h-4" />
+            Fetch Faves
           </Button>
         )}
       </div>
@@ -166,23 +201,160 @@ export function FavesPage({ embedded = false } = {}) {
         tabs={[
           { id: 'received', label: 'Faved Me (who faved me)', count: counts.received },
           { id: 'sent', label: 'I Faved (whom I faved)', count: counts.sent },
+          {
+            id: 'requests',
+            label: 'Requests',
+            count: (rawCounts.incoming_requests || incomingRequests.length) + (rawCounts.outgoing_requests || outgoingRequests.length) || undefined,
+          },
           { id: 'history', label: 'Unfaves & Fave Log', count: counts.history },
         ]}
       />
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-sm text-gray-500">
-          {direction === 'history' ? `${filteredEvents.length} events shown` : `${filtered.length} shown`}
+          {direction === 'history'
+            ? `${filteredEvents.length} events shown`
+            : direction === 'requests'
+              ? `${incomingRequests.length + outgoingRequests.length} pending requests`
+              : `${filtered.length} shown`}
         </span>
-        <Input
-          placeholder={direction === 'history' ? 'Search events by name, past name, or ID...' : 'Search faves by name, country, or ID...'}
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="sm:w-80"
-        />
+        <div className="flex items-center gap-2">
+          {(direction === 'received' || direction === 'sent') && connected && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={async () => {
+                const q = search.trim();
+                if (!q) return;
+                try {
+                  const res = await favesApi.searchServer(q);
+                  if (res?.ok !== false) {
+                    setStatusNote(`Wakie server search for "${q}": ${(res.faves || []).length} match(es)`);
+                    setTimeout(() => setStatusNote(''), 4000);
+                  }
+                } catch (err) {
+                  setStatusNote(err.message || 'Server fave search failed');
+                }
+              }}
+              disabled={!search.trim()}
+              title="Search this name on Wakie's servers within your faves (faves.find_faved)"
+            >
+              ☁ Search on Wakie
+            </Button>
+          )}
+          <Input
+            placeholder={direction === 'history' ? 'Search events by name, past name, or ID...' : 'Search faves by name, country, or ID...'}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="sm:w-80"
+          />
+        </div>
       </div>
 
-      {direction === 'history' ? (
+      {direction === 'requests' ? (
+        <div className="space-y-4">
+          <div>
+            <h3 className="text-sm font-bold text-gray-800 mb-2 flex items-center gap-2">
+              Incoming fave requests
+              <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 text-xs font-semibold">{incomingRequests.length}</span>
+            </h3>
+            {incomingRequests.length === 0 ? (
+              <Card><EmptyState title="No pending incoming requests" description="When a private-profile user asks to fave you, their request appears here for you to accept or decline." /></Card>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {incomingRequests.map((f) => (
+                  <Card key={`req:${f.user_id}`} className="border-blue-200 bg-blue-50/40">
+                    <div className="flex items-center gap-3">
+                      <Avatar src={f.avatar_url} name={f.name} size="lg" subtitle={f.name} />
+                      <div className="flex-1 min-w-0">
+                        <button
+                          type="button"
+                          className="font-semibold text-gray-900 hover:text-blue-600 truncate"
+                          onClick={() => navigate(`/users/${f.user_id}`)}
+                        >
+                          {f.name || 'Unknown'}
+                        </button>
+                        <div className="text-xs text-gray-500 flex flex-wrap gap-x-2">
+                          {f.country && <span>{f.country}</span>}
+                          {f.gender && <span>{f.gender}</span>}
+                          {f.age && <span>{f.age} yrs</span>}
+                        </div>
+                        <div className="text-[11px] text-gray-500 mt-0.5">Requested: {formatDateTime(f.fave_created_at)}</div>
+                      </div>
+                      <div className="flex flex-col gap-1.5 shrink-0">
+                        <Button
+                          size="sm"
+                          variant="success"
+                          loading={requestBusy[f.user_id] === 'confirm'}
+                          disabled={requestBusy[f.user_id]}
+                          onClick={() => handleFaveRequestAction(f.user_id, 'confirm')}
+                          title="Accept this fave request (faves.confirm)"
+                        >
+                          ✓ Accept
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          loading={requestBusy[f.user_id] === 'decline'}
+                          disabled={requestBusy[f.user_id]}
+                          onClick={() => handleFaveRequestAction(f.user_id, 'decline')}
+                          title="Decline this fave request (faves.decline)"
+                        >
+                          ✕ Decline
+                        </Button>
+                      </div>
+                    </div>
+                  </Card>
+                ))}
+              </div>
+            )}
+          </div>
+          <div>
+            <h3 className="text-sm font-bold text-gray-800 mb-2 flex items-center gap-2">
+              Outgoing pending requests
+              <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 text-xs font-semibold">{outgoingRequests.length}</span>
+            </h3>
+            {outgoingRequests.length === 0 ? (
+              <Card><EmptyState title="No pending outgoing requests" description="When you fave a private-profile user, your pending request appears here until they accept." /></Card>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {outgoingRequests.map((f) => (
+                  <Card key={`out:${f.user_id}`} className="border-amber-200 bg-amber-50/40">
+                    <div className="flex items-center gap-3">
+                      <Avatar src={f.avatar_url} name={f.name} size="lg" subtitle={f.name} />
+                      <div className="flex-1 min-w-0">
+                        <button
+                          type="button"
+                          className="font-semibold text-gray-900 hover:text-blue-600 truncate"
+                          onClick={() => navigate(`/users/${f.user_id}`)}
+                        >
+                          {f.name || 'Unknown'}
+                        </button>
+                        <div className="text-xs text-gray-500 flex flex-wrap gap-x-2">
+                          {f.country && <span>{f.country}</span>}
+                          {f.gender && <span>{f.gender}</span>}
+                          {f.age && <span>{f.age} yrs</span>}
+                        </div>
+                        <div className="text-[11px] text-gray-500 mt-0.5">Sent: {formatDateTime(f.fave_created_at)}</div>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        loading={requestBusy[f.user_id] === 'cancel'}
+                        disabled={requestBusy[f.user_id]}
+                        onClick={() => handleFaveRequestAction(f.user_id, 'cancel')}
+                        title="Cancel this fave request (faves.remove)"
+                      >
+                        Cancel request
+                      </Button>
+                    </div>
+                  </Card>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      ) : direction === 'history' ? (
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-1.5">
             {[
@@ -301,14 +473,14 @@ export function FavesPage({ embedded = false } = {}) {
             title={direction === 'received' ? 'No one has faved you yet' : 'You have not faved anyone yet'}
             description={
               connected
-                ? 'Click "Refresh Faves" to sync your fave lists from Wakie.'
-                : 'Connect on the Accounts page and click "Refresh Faves" to load your fave lists.'
+                ? 'Click "Fetch Faves" to sync your fave lists from Wakie (☁).'
+                : 'Connect on the Accounts page and click "Fetch Faves" to load your fave lists.'
             }
           />
         </Card>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {filtered.map((f) => {
+          {filtered.slice(0, faveVisibleCount).map((f) => {
             const pStats = f.profile_stats && typeof f.profile_stats === 'object' ? f.profile_stats : null;
             return (
               <Card
@@ -402,6 +574,15 @@ export function FavesPage({ embedded = false } = {}) {
               </Card>
             );
           })}
+          {filtered.length > faveVisibleCount && (
+            <button
+              type="button"
+              onClick={() => setFaveVisibleCount((c) => c + FAVE_PAGE)}
+              className="w-full py-2.5 rounded-lg border border-gray-300 bg-gray-50 hover:bg-gray-100 text-gray-700 text-sm font-medium transition-colors"
+            >
+              Load more faves ({faveVisibleCount} of {filtered.length} shown)
+            </button>
+          )}
         </div>
       )}
       <ScrollTopButton />

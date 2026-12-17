@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { usersApi } from '../../services/api';
 import { UserCard, UserHistoryCard } from '../../components/users';
-import { Button, Input, PageLoader, EmptyState, Tabs, ImageModal, ScrollTopButton, FilterPresetChips} from '../../components/ui';
+import { Button, Input, PageLoader, EmptyState, Tabs, ImageModal, ScrollTopButton, FilterPresetChips, RefreshIcon } from '../../components/ui';
 import { useFilterPresets } from '../../hooks/useFilterPresets';
 import { FavesPage } from '../faves';
 import { WatchPage } from '../watch';
@@ -71,6 +71,10 @@ export function UsersPage({ initialSection = 'users' } = {}) {
   const [refreshingIds, setRefreshingIds] = useState({});
   const [refreshErrors, setRefreshErrors] = useState({});
   const [previewImage, setPreviewImage] = useState(null);
+  // Incremental rendering: 3314+ user cards at once wedge the tab (#perf) —
+  // render 60 initially and grow on demand.
+  const USER_CARD_PAGE = 60;
+  const [userVisibleCount, setUserVisibleCount] = useState(USER_CARD_PAGE);
 
   const fetchUsers = useCallback(async () => {
     setLoading(true);
@@ -174,11 +178,15 @@ export function UsersPage({ initialSection = 'users' } = {}) {
 
   const favoriteCount = users.filter((u) => Boolean(u.is_favorite)).length;
   const renamedCount = users.filter((u) => Number(u.username_changes || 0) > 0).length;
-  const visibleUsers = users.filter((u) => {
+  const visibleUsers = useMemo(() => users.filter((u) => {
     if (onlyFavorites && !u.is_favorite) return false;
     if (onlyRenamed && Number(u.username_changes || 0) === 0) return false;
     return true;
-  });
+  }), [users, onlyFavorites, onlyRenamed]);
+
+  useEffect(() => { setUserVisibleCount(USER_CARD_PAGE); }, [search, onlyFavorites, onlyRenamed]);
+
+  const shownUsers = visibleUsers.slice(0, userVisibleCount);
 
   const filteredAndSortedHistory = useMemo(() => {
     const q = historySearch.trim().toLowerCase();
@@ -356,7 +364,7 @@ export function UsersPage({ initialSection = 'users' } = {}) {
             />
           ) : (
             <div className="space-y-3">
-              {visibleUsers.map((user) => (
+              {shownUsers.map((user) => (
                 <UserCard
                   key={user.user_id}
                   user={user}
@@ -365,6 +373,15 @@ export function UsersPage({ initialSection = 'users' } = {}) {
                   onWatchChange={handleWatchChange}
                 />
               ))}
+              {shownUsers.length < visibleUsers.length && (
+                <button
+                  type="button"
+                  onClick={() => setUserVisibleCount((c) => c + USER_CARD_PAGE)}
+                  className="w-full py-2.5 rounded-lg border border-gray-300 bg-gray-50 hover:bg-gray-100 text-gray-700 text-sm font-medium transition-colors"
+                >
+                  Load more users ({shownUsers.length} of {visibleUsers.length} shown)
+                </button>
+              )}
             </div>
           )}
         </>
@@ -388,7 +405,8 @@ export function UsersPage({ initialSection = 'users' } = {}) {
                   <option key={opt.value} value={opt.value}>{opt.label}</option>
                 ))}
               </select>
-              <Button size="sm" variant="outline" onClick={fetchHistoryUsers} loading={historyLoading}>
+              <Button size="sm" variant="outline" onClick={fetchHistoryUsers} loading={historyLoading} title="Reload user history from local DB (no Wakie calls)">
+                <RefreshIcon className="w-4 h-4" />
                 Reload DB
               </Button>
             </div>

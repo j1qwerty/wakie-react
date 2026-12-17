@@ -112,6 +112,17 @@ export const topicsApi = {
   getModerationReasons: () => api.get('/moderation/reasons'),
   reportComment: (commentId, reason, text = '', topicId = null) =>
     api.post('/comments/report', { comment_id: commentId, reason, text, topic_id: topicId }),
+  // #17 real complaint actions (topic.complaint / user.complaint / club.chat.complaint)
+  reportTopic: (topicId, reason, text = '') =>
+    api.post('/topics/report', { topic_id: topicId, reason, text }),
+  reportUser: (userId, reason, text = '') =>
+    api.post('/users/report', { user_id: userId, reason, text }),
+  reportClubChatMessage: (clubId, messageId = null, reason, text = '') =>
+    api.post('/clubs/report_chat_message', { club_id: clubId, ...(messageId ? { message_id: messageId } : {}), reason, text }),
+  // #17 local hidden-users feed filter
+  getHiddenUsers: () => api.get('/hidden_users'),
+  toggleHiddenUser: (userId, hide, name = null, avatarUrl = null) =>
+    api.post('/hidden_users/toggle', { user_id: userId, hide, name, avatar_url: avatarUrl }),
   hideComment: (commentId, hide = true, topicId = null) =>
     api.post('/comments/hide', { comment_id: commentId, hide, topic_id: topicId }),
   kickUser: (topicId, userId, commentId = null) =>
@@ -120,6 +131,8 @@ export const topicsApi = {
   syncAllMyTopics: ({ includeComments = true, includeLikes = true, forceAll = false } = {}) =>
     api.post('/my_topics/sync_all', { include_comments: includeComments, include_likes: includeLikes, force_all: forceAll }),
   stopMyTopicsSync: () => api.post('/my_topics/stop', {}),
+  pauseMyTopicsSync: () => api.post('/my_topics/pause', {}),
+  resumeMyTopicsSync: () => api.post('/my_topics/resume', {}),
   getMyTopicsSyncStatus: () => api.get('/my_topics/sync_status'),
   getByDate: (fromDate, toDate, feedType = null, userId = null) =>
     api.post('/export', { type: 'topics', from_date: fromDate, to_date: toDate, feed_type: feedType, user_ids: userId ? [userId] : null }),
@@ -128,6 +141,7 @@ export const topicsApi = {
 
 export const usersApi = {
   get: (search = null) => api.get('/users', search ? { search } : {}),
+  getMentionUsers: () => api.get('/mention_users'),
   getHistory: (userId = null) => api.get('/users/history', userId ? { user_id: userId } : {}),
   refreshHistoryCard: (userId) => api.post('/users/history/refresh', { user_id: userId }),
   getNote: (userId) => api.get('/users/note', { user_id: userId }),
@@ -162,11 +176,27 @@ export const chatsApi = {
   // #14 live chat mechanics (WS chat.mark_read / chat.hide)
   markRead: (chatId) => api.post('/chat/mark_read', { chat_id: chatId }),
   hideThread: (chatId, hide = true) => api.post('/chat/hide', { chat_id: chatId, hide }),
+  sendMessage: (chatId, text, quoteId = null) =>
+    api.post('/chat/send', { chat_id: chatId, text, ...(quoteId ? { quote_id: quoteId } : {}) }),
+  deleteMessage: (chatId, messageId) => api.post('/chat/message_delete', { chat_id: chatId, message_id: messageId }),
+  request: (userId, text = null) => api.post('/chat/request', { user_id: userId, ...(text ? { text } : {}) }),
+  accept: (chatId) => api.post('/chat/accept', { chat_id: chatId }),
+  deleteThread: (chatId) => api.post('/chat/delete', { chat_id: chatId }),
+  clearThread: (chatId) => api.post('/chat/clear', { chat_id: chatId }),
+  blockedList: () => api.get('/chat/blocked_list'),
+  unblock: (userId) => api.post('/chat/unblock', { user_id: userId }),
 };
 
 export const clubsApi = {
   list: () => api.get('/clubs'),
   detail: (clubId) => api.get('/club_detail', { id: clubId }),
+  members: (clubId, lastId = null, limit = 20) =>
+    api.get('/club_members', { id: clubId, ...(lastId ? { last_id: lastId } : {}), limit }),
+  join: (clubId, answer = null) => api.post('/club/join', { club_id: clubId, ...(answer ? { answer } : {}) }),
+  leave: (clubId) => api.post('/club/leave', { club_id: clubId }),
+  airs: () => api.get('/club_airs'),
+  airState: (clubId) => api.get('/club_air_state', { id: clubId }),
+  subscribeEvents: (clubIds) => api.post('/club/subscribe_events', { club_ids: clubIds }),
 };
 
 export const carouselApi = {
@@ -177,6 +207,9 @@ export const carouselApi = {
 
 export const giftsApi = {
   list: (userId) => api.get('/gifts', { user_id: userId }),
+  // #18 gifts store: coins balance + catalog
+  store: (refresh = false) => api.get('/gifts/store', refresh ? { refresh: '1' } : {}),
+  send: (userId, giftId) => api.post('/gifts/send', { user_id: userId, gift_id: giftId }),
 };
 
 export const talksApi = {
@@ -186,6 +219,8 @@ export const talksApi = {
 export const usersBlockApi = {
   block: (userId) => api.post('/user/block', { user_id: userId }),
   unblock: (userId) => api.post('/user/unblock', { user_id: userId }),
+  // #17 Wakie blocked-users list (user.get_blocked_list)
+  blockedList: () => api.get('/user/blocked_list'),
 };
 
 export const messagesApi = {
@@ -208,11 +243,23 @@ export const favesApi = {
   get: (params = {}) => api.get('/faves', params),
   getEvents: (params = {}) => api.get('/fave_events', params),
   load: () => api.post('/load_faves', {}),
+  add: (userId) => api.post('/faves/add', { user_id: userId }),
+  remove: (userId) => api.post('/faves/remove', { user_id: userId }),
+  confirm: (userId) => api.post('/faves/confirm', { user_id: userId }),
+  decline: (userId) => api.post('/faves/decline', { user_id: userId }),
+  searchServer: (q) => api.get('/faves/search', { q }),
+};
+
+export const ownSettingsApi = {
+  get: () => api.get('/own_settings'),
+  update: (settings) => api.post('/own_settings/update', { settings }),
 };
 
 export const notificationsApi = {
   get: (params = {}) => api.get('/notifications', params),
   load: () => api.post('/load_notifications', {}),
+  // #13/32: mark read on Wakie (activity.mark_read) + locally.
+  markRead: (ids = null) => api.post('/notifications/mark_read', { ids }),
 };
 
 export const alertsApi = {

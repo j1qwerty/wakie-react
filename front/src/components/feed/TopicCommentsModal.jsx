@@ -189,7 +189,9 @@ export function TopicCommentsModal({
     setModBusyId(comment.comment_id);
     setActionMsg(null);
     try {
-      const res = await topicsApi.reportComment(comment.comment_id, reportReason, reportNote, topic.topic_id);
+      // Wakie's topic.comment.complaint only accepts reason:'other' — the chosen
+      // category text is passed in the `text` note field.
+      const res = await topicsApi.reportComment(comment.comment_id, 'other', `${reportReason}${reportNote ? ` — ${reportNote}` : ''}`, topic.topic_id);
       if (Array.isArray(res.comments)) setCommentsList(res.comments);
       setReportingCommentId(null);
       setReportNote('');

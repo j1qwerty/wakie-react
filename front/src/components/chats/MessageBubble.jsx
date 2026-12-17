@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Avatar, CopyButton, ImageModal, RichText } from '../ui';
 import { resolveWakieImageUrl } from '../../services/api';
 
-export function MessageBubble({ message, isOwn, showAvatar = true, avatarUrl = '', otherName = 'User' }) {
+function MessageBubbleInner({ message, isOwn, showAvatar = true, avatarUrl = '', otherName = 'User' }) {
   const [previewImage, setPreviewImage] = useState(null);
   const [showEditHistory, setShowEditHistory] = useState(false);
 
@@ -139,4 +139,15 @@ export function MessageBubble({ message, isOwn, showAvatar = true, avatarUrl = '
   );
 }
 
+// Memoized: chats with hundreds of loaded messages ("Load All") re-render on
+// every poll — memo skips bubbles whose message object didn't change.
+function propsEqual(prev, next) {
+  return prev.message === next.message
+    && prev.isOwn === next.isOwn
+    && prev.showAvatar === next.showAvatar
+    && prev.avatarUrl === next.avatarUrl
+    && prev.otherName === next.otherName;
+}
+
+export const MessageBubble = React.memo(MessageBubbleInner, propsEqual);
 export default MessageBubble;

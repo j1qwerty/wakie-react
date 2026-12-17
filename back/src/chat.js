@@ -297,7 +297,8 @@ function handleChat(tracker, chatData) {
     avatar,
     lastMessage,
     unreadCount,
-    chatData.updated || chatData.created || new Date().toISOString()
+    chatData.updated || chatData.created || new Date().toISOString(),
+    { status: chatData.status || null, raw: chatData }
   );
 }
 

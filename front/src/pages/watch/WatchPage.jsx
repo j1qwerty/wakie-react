@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { watchApi } from '../../services/api';
-import { Avatar, Badge, Button, Card, EmptyState, Input, PageLoader, ScrollTopButton, ActivityPattern} from '../../components/ui';
+import { Avatar, Badge, Button, Card, EmptyState, Input, PageLoader, ScrollTopButton, ActivityPattern, RefreshIcon} from '../../components/ui';
 
 const PAGE_SIZE = 100;
 
@@ -295,7 +295,8 @@ export function WatchPage({ embedded = false } = {}) {
             </div>
           )}
           <div className="flex items-center gap-2 flex-wrap">
-            <Button size="sm" variant="outline" onClick={handleRefresh} loading={loadingFeed}>
+            <Button size="sm" variant="outline" onClick={handleRefresh} loading={loadingFeed} title="Refresh local watch data (no Wakie calls)">
+              <RefreshIcon className="w-4 h-4" />
               Refresh
             </Button>
             <Button

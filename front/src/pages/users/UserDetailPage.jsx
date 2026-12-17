@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
-import { avatarApi, usernameApi, bioApi, usersApi, topicsApi, watchApi, usersBlockApi } from '../../services/api';
+import { avatarApi, usernameApi, bioApi, usersApi, topicsApi, watchApi, usersBlockApi, favesApi, chatsApi } from '../../services/api';
 import {
   ActivityPattern,
   Avatar,
@@ -11,6 +11,7 @@ import {
   CopyButton,
   EmptyState,
   FavoriteStarButton,
+  FetchFromWakieIcon,
   WatchEyeButton,
   ImageModal,
   Loader,
@@ -18,7 +19,7 @@ import {
   Tabs,
 } from '../../components/ui';
 import { TopicCard } from '../../components/feed';
-import { GiftsCard } from '../../components/ui';
+import { GiftsCard, SendGiftModal } from '../../components/ui';
 
 const SHOW_LABELS = {
   country: 'Country',
@@ -116,8 +117,40 @@ export function UserDetailPage() {
   const [bioHistoryError, setBioHistoryError] = useState(null);
 
   const [watching, setWatching] = useState(false);
+  const [wakieFaveState, setWakieFaveState] = useState(null); // null=unknown, 'yes'=faved, 'request'=pending request
+  const [wakieFaveBusy, setWakieFaveBusy] = useState(false);
+
+  const handleWakieFaveToggle = async () => {
+    if (wakieFaveBusy || !connected) return;
+    setWakieFaveBusy(true);
+    try {
+      const isRequest = wakieFaveState === 'request';
+      if (wakieFaveState === 'yes' || isRequest) {
+        // Unfave / cancel pending request
+        const res = await favesApi.remove(user.user_id);
+        if (res?.ok === false) {
+          alert(res.message || res.error || 'Failed to remove fave on Wakie');
+        } else {
+          setWakieFaveState(null);
+        }
+      } else {
+        const res = await favesApi.add(user.user_id);
+        if (res?.ok === false) {
+          alert(res.message || res.error || 'Failed to fave on Wakie');
+        } else {
+          // Private profiles create a pending request instead of an instant fave.
+          setWakieFaveState(isPrivate ? 'request' : 'yes');
+        }
+      }
+    } catch (err) {
+      alert(err.message || 'Fave action failed');
+    } finally {
+      setWakieFaveBusy(false);
+    }
+  };
   const [watchSaving, setWatchSaving] = useState(false);
   const [watchError, setWatchError] = useState(null);
+  const [showSendGift, setShowSendGift] = useState(false);
 
   const [fetchingTopics, setFetchingTopics] = useState(false);
   const [topicsError, setTopicsError] = useState(null);
@@ -257,6 +290,18 @@ export function UserDetailPage() {
       setBioHistoryLoading(false);
     }
   }, [userId]);
+
+  // Sync the Wakie-native fave state from the loaded raw profile
+  // (in_faves: 'yes' means we already faved them).
+  useEffect(() => {
+    if (profileRaw && typeof profileRaw === 'object') {
+      if (profileRaw.in_faves === 'yes') {
+        setWakieFaveState('yes');
+      } else if (wakieFaveState === 'yes') {
+        setWakieFaveState(null);
+      }
+    }
+  }, [profileRaw]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     autoLoadedForRef.current = null;
@@ -591,6 +636,39 @@ export function UserDetailPage() {
                   setTopics((prev) => prev.map((t) => (t.author_id === uid ? { ...t, is_watching: Boolean(nextWatch) } : t)));
                 }}
               />
+              <button
+                type="button"
+                onClick={handleWakieFaveToggle}
+                disabled={!connected || wakieFaveBusy}
+                title={
+                  wakieFaveState === 'yes'
+                    ? 'Remove from your Wakie faves (faves.remove)'
+                    : wakieFaveState === 'request'
+                      ? 'Cancel pending fave request (faves.remove)'
+                      : connected
+                        ? `Fave this user on Wakie (faves.add)${isPrivate ? ' — private profile sends a request' : ''}`
+                        : 'Connect to Wakie to fave'
+                }
+                className={`w-7 h-7 flex items-center justify-center rounded-full border transition-colors disabled:opacity-50 cursor-pointer ${
+                  wakieFaveState === 'yes'
+                    ? 'bg-rose-50 border-rose-300 text-rose-600 hover:bg-rose-100'
+                    : wakieFaveState === 'request'
+                      ? 'bg-amber-50 border-amber-300 text-amber-600 hover:bg-amber-100'
+                      : 'bg-gray-50 border-gray-200 text-gray-500 hover:bg-gray-100'
+                }`}
+              >
+                {wakieFaveBusy ? (
+                  <span className="inline-block w-3.5 h-3.5 border-2 border-gray-400 border-t-transparent rounded-full animate-spin" />
+                ) : wakieFaveState === 'request' ? (
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                  </svg>
+                ) : (
+                  <svg className="w-4 h-4" fill={wakieFaveState === 'yes' ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" />
+                  </svg>
+                )}
+              </button>
             </div>
           </div>
 
@@ -620,7 +698,8 @@ export function UserDetailPage() {
                         : 'Refresh public profile from Wakie')
                 }
               >
-                ↻ Refresh profile
+                <FetchFromWakieIcon className="w-4 h-4" />
+                Refresh profile
               </Button>
               {isPrivate && <Badge variant="warning">Private profile</Badge>}
               {profileRaw?.in_faves === 'yes' && <Badge variant="primary">In my faves</Badge>}
@@ -688,6 +767,23 @@ export function UserDetailPage() {
               <button
                 type="button"
                 onClick={async () => {
+                  if (!connected) { alert('Connect to Wakie first.'); return; }
+                  const compliment = window.prompt(`Send a chat request / compliment to ${user.name}?\n(Leave the text empty to send a plain chat request)`,'');
+                  if (compliment === null) return;
+                  try {
+                    const res = await chatsApi.request(user.user_id, compliment.trim() || null);
+                    window.alert(res?.ok ? 'Chat request sent on Wakie.' : (res?.message || 'Request failed.'));
+                  } catch (e) { window.alert(e.message || 'Failed to send chat request.'); }
+                }}
+                className="text-xs text-blue-600 hover:text-blue-800 font-medium cursor-pointer"
+                title="Start a chat or send a compliment request on Wakie (chat.request)"
+              >
+                💬 Chat / Compliment
+              </button>
+              <span className="text-gray-300">·</span>
+              <button
+                type="button"
+                onClick={async () => {
                   if (!window.confirm(`Block ${user.name} on Wakie? They will not be able to interact with you.`)) return;
                   try { await usersBlockApi.block(user.user_id); window.alert('User blocked on Wakie.'); }
                   catch (e) { window.alert(e.message || 'Failed to block.'); }
@@ -710,6 +806,37 @@ export function UserDetailPage() {
               >
                 Unblock
               </button>
+              <span className="text-gray-300">·</span>
+              <button
+                type="button"
+                onClick={async () => {
+                  if (!connected) { window.alert('Connect to Wakie first to report a user.'); return; }
+                  if (!window.confirm(`Report ${user.name}'s profile to Wakie moderators?`)) return;
+                  try {
+                    await topicsApi.reportUser(user.user_id, 'other', 'Profile reported from WakeUp app', 'username');
+                    window.alert('Profile reported to Wakie.');
+                  } catch (e) { window.alert(e.message || 'Failed to report user.'); }
+                }}
+                className="text-xs text-orange-600 hover:text-orange-800 font-medium cursor-pointer"
+                title="Report this profile to Wakie moderators (user.complaint)"
+              >
+                ⚑ Report user
+              </button>
+              <span className="text-gray-300">·</span>
+              <button
+                type="button"
+                onClick={async () => {
+                  if (!window.confirm(`Hide ${user.name}'s topics from your local feeds? (local only — Wakie is not notified)`)) return;
+                  try {
+                    await topicsApi.toggleHiddenUser(user.user_id, true, user.name, user.avatar_url || null);
+                    window.alert(`${user.name} hidden. Manage in Settings → Privacy.`);
+                  } catch (e) { window.alert(e.message || 'Failed to hide user topics.'); }
+                }}
+                className="text-xs text-gray-500 hover:text-gray-800 font-medium cursor-pointer"
+                title="Hide this user's topics from my feeds (local filter)"
+              >
+                🙈 Hide topics
+              </button>
             </div>
             {pastNames.length > 0 && (
               <p className="text-xs text-indigo-700 mt-1">
@@ -726,7 +853,26 @@ export function UserDetailPage() {
               </p>
             )}
 
-            <GiftsCard userId={user.user_id} />
+            <div className="flex items-center gap-3 flex-wrap">
+              <GiftsCard userId={user.user_id} />
+              <button
+                type="button"
+                onClick={() => setShowSendGift(true)}
+                disabled={!connected}
+                title={connected ? 'Send a virtual gift on Wakie (paidfeatures.gifts.send)' : 'Connect to Wakie to send gifts'}
+                className={`text-xs font-medium cursor-pointer ${connected ? 'text-amber-600 hover:text-amber-800' : 'text-gray-400'}`}
+              >
+                🎁 Send a gift
+              </button>
+            </div>
+            {showSendGift && (
+              <SendGiftModal
+                userId={user.user_id}
+                userName={user.name}
+                onClose={() => setShowSendGift(false)}
+                onSent={() => { /* gift list refreshes next open */ }}
+              />
+            )}
 
             {/* Online pattern built from every logged activity (#35) */}
             <div className="mt-2">
@@ -1246,8 +1392,9 @@ export function UserDetailPage() {
               </button>
             )}
             {connected && capabilities?.can_view_topics && (
-              <Button size="sm" variant="primary" onClick={() => loadTopicsLive(false, true)} loading={fetchingTopics}>
-                Fetch Topics from Server
+              <Button size="sm" variant="primary" onClick={() => loadTopicsLive(false, true)} loading={fetchingTopics} title="Fetch this user's topics from Wakie (cloud)">
+                <FetchFromWakieIcon className="w-4 h-4" />
+                Fetch Topics
               </Button>
             )}
           </div>
@@ -1334,7 +1481,7 @@ export function UserDetailPage() {
               description={topics.length > 0
                 ? 'No topics match the selected date filter.'
                 : (connected && capabilities?.can_view_topics
-                    ? 'No topics stored yet — click “Fetch Topics from Server”.'
+                    ? 'No topics stored yet — click “Fetch Topics”.'
                     : 'This user hasn’t posted any topics yet.')}
             />
           </Card>

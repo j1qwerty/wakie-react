@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { profileApi, usersApi } from '../../services/api';
-import { Avatar, Badge, Button, Card, EmptyState, Input, Modal, PageLoader, FavoriteStarButton, WatchEyeButton, ScrollTopButton} from '../../components/ui';
+import { Avatar, Badge, Button, Card, EmptyState, Input, Modal, PageLoader, FavoriteStarButton, WatchEyeButton, ScrollTopButton, FetchFromWakieIcon} from '../../components/ui';
 
 const VISITORS_PAGE_SIZE = 100;
 
@@ -163,8 +163,9 @@ export function VisitorsPage() {
           </p>
         </div>
         {connected && (
-          <Button variant="primary" onClick={handleFetchFromServer} loading={fetchingServer}>
-            Refresh Visitors & Profile
+          <Button variant="primary" onClick={handleFetchFromServer} loading={fetchingServer} title="Fetch profile & visitors from Wakie (cloud)">
+            <FetchFromWakieIcon className="w-4 h-4" />
+            Fetch Visitors & Profile
           </Button>
         )}
       </div>
@@ -239,7 +240,7 @@ export function VisitorsPage() {
               <h3 className="font-semibold text-gray-800">My Wakie Profile</h3>
               <p className="text-sm text-gray-500">
                 {connected
-                  ? 'Connected — click "Refresh Visitors & Profile" to load your profile.'
+                  ? 'Connected — click "Fetch Visitors & Profile" to load your profile.'
                   : 'Connect on the Accounts page to load your profile and profile visitors.'}
               </p>
             </div>
@@ -301,8 +302,8 @@ export function VisitorsPage() {
             title="No profile visitors captured yet"
             description={
               connected
-                ? 'Click "Refresh Visitors & Profile" above to fetch your profile visitors from Wakie.'
-                : 'Connect on Accounts and click "Refresh Visitors & Profile" to fetch profile visitors.'
+                ? 'Click "Fetch Visitors & Profile" above to fetch your profile visitors from Wakie (☁).'
+                : 'Connect on Accounts and click "Fetch Visitors & Profile" to fetch profile visitors.'
             }
           />
         </Card>

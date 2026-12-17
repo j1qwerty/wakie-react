@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
-import { avatarApi, usernameApi, usersApi, storageApi, syncQueueApi, profileApi, databaseApi } from '../../services/api';
+import { avatarApi, usernameApi, usersApi, storageApi, syncQueueApi, profileApi, databaseApi, ownSettingsApi, chatsApi, usersBlockApi, topicsApi } from '../../services/api';
 import {
   Avatar,
   Badge,
@@ -14,6 +14,7 @@ import {
   Tabs,
 } from '../../components/ui';
 import { TrafficPanel } from '../../components/traffic';
+import { FetchFromWakieIcon } from '../../components/ui/icons';
 
 const fmtDateTime = (s) => {
   if (!s) return '—';
@@ -153,17 +154,6 @@ export function SettingsPage() {
       setStorageLoading(false);
     }
   }, []);
-
-  const reloadEverythingAfterDbChange = useCallback(async (noticeText) => {
-    await Promise.all([
-      loadStorageStats(),
-      loadAll({ silent: true }),
-      fetchStatus(),
-      fetchAccounts(),
-    ]);
-    refresh();
-    if (noticeText) setDbNotice({ type: 'ok', text: noticeText });
-  }, [loadStorageStats, loadAll, fetchStatus, fetchAccounts, refresh]);
 
   const handleTakeBackup = async () => {
     setDbBusy(true);
@@ -365,6 +355,18 @@ export function SettingsPage() {
     }
   }, []);
 
+  const reloadEverythingAfterDbChange = useCallback(async (noticeText) => {
+    await Promise.all([
+      loadStorageStats(),
+      loadAll({ silent: true }),
+      fetchStatus(),
+      fetchAccounts(),
+    ]);
+    refresh();
+    if (noticeText) setDbNotice({ type: 'ok', text: noticeText });
+  }, [loadStorageStats, loadAll, fetchStatus, fetchAccounts, refresh]);
+
+
   useEffect(() => {
     loadAll();
   }, [loadAll, activeAccount]);
@@ -505,6 +507,7 @@ export function SettingsPage() {
         onChange={setSettingsTab}
         tabs={[
           { id: 'general', label: 'General' },
+          { id: 'privacy', label: 'Privacy & Chats' },
           {
             id: 'database',
             label: 'Database & Backup',
@@ -702,6 +705,15 @@ export function SettingsPage() {
           </div>
         </div>
       </Card>
+        </>
+      )}
+
+      {settingsTab === 'privacy' && (
+        <>
+          <PrivacySettingsCard connected={connected} />
+          <ChatBlockedUsersCard connected={connected} />
+          <BlockedUsersCard connected={connected} />
+          <HiddenUsersCard />
         </>
       )}
 
@@ -1453,3 +1465,459 @@ export function SettingsPage() {
 }
 
 export default SettingsPage;
+
+// ---------------------------------------------------------------------------
+// Privacy & Chats settings (#13): read / update your own Wakie privacy settings
+// via `user.get_own_profile` (settings object) and `user.update` (partial
+// settings payload). Fields mirror the Wakie app privacy screen.
+// ---------------------------------------------------------------------------
+const SHOW_IN_PROFILE_OPTIONS = [
+  'faves_list', 'country', 'topics_list', 'gifts', 'age', 'age_only',
+  'age_only_day', 'clubs_list', 'extended_stats',
+];
+
+const PRIVACY_SELECT_FIELDS = [
+  { key: 'show_online', label: 'Who can see when I am online', options: ['nobody', 'faves', 'everyone'] },
+  { key: 'mention', label: 'Who can mention me', options: ['everyone', 'faves', 'nobody'] },
+  { key: 'chat_topic_reply', label: 'Who can reply to my topic comments', options: ['everyone', 'faves', 'nobody'] },
+  { key: 'directcall', label: 'Direct calls (Let\'s talk)', options: ['allowed', 'faves', 'nobody'] },
+];
+
+const PRIVACY_TOGGLE_FIELDS = [
+  { key: 'private', label: 'Private profile', hint: 'Others must send a fave request before seeing your full profile & faving you' },
+  { key: 'show_location_to_others', label: 'Show my location to others', hint: 'Display my country/timezone on my profile' },
+  { key: 'gifts_hidden', label: 'Hide my gifts', hint: 'Do not show gifts I received on my profile' },
+  { key: 'show_18_topics', label: 'Show 18+ topics in feed', hint: 'Include adult topics in my feed' },
+  { key: 'show_actions', label: 'Show profile quick actions', hint: 'Show action buttons on my profile for others' },
+  { key: 'antispam', label: 'Anti-spam protection', hint: 'Rate-limit strangers messaging me' },
+];
+
+function PrivacySettingsCard({ connected }) {
+  const [settings, setSettings] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [note, setNote] = useState('');
+  const [noteType, setNoteType] = useState('ok');
+  const [isPrivateProfile, setIsPrivateProfile] = useState(null);
+
+  const loadSettings = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await ownSettingsApi.get();
+      setSettings(res?.settings || null);
+      setIsPrivateProfile(res?.is_private ?? null);
+    } catch (err) {
+      setSettings(null);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { loadSettings(); }, [loadSettings]);
+
+  const setField = (key, value) => {
+    setSettings((prev) => (prev ? { ...prev, [key]: value } : prev));
+  };
+
+  const toggleShowInProfile = (opt) => {
+    setSettings((prev) => {
+      if (!prev) return prev;
+      const list = Array.isArray(prev.show_in_profile) ? [...prev.show_in_profile] : [];
+      const idx = list.indexOf(opt);
+      if (idx >= 0) list.splice(idx, 1);
+      else list.push(opt);
+      return { ...prev, show_in_profile: list };
+    });
+  };
+
+  const handleSave = async () => {
+    if (!settings || saving) return;
+    setSaving(true);
+    setNote('');
+    try {
+      const payload = {};
+      for (const f of PRIVACY_TOGGLE_FIELDS) {
+        payload[f.key] = Boolean(settings[f.key]);
+      }
+      for (const f of PRIVACY_SELECT_FIELDS) {
+        if (settings[f.key] !== undefined) payload[f.key] = settings[f.key];
+      }
+      payload.show_in_profile = Array.isArray(settings.show_in_profile) ? settings.show_in_profile : [];
+      const res = await ownSettingsApi.update(payload);
+      if (res?.ok === false) {
+        setNoteType('err');
+        setNote(res.message || res.error || 'Wakie rejected the settings update.');
+      } else {
+        setNoteType('ok');
+        setNote('Privacy settings saved to Wakie.');
+        if (res?.settings) setSettings(res.settings);
+        setTimeout(() => setNote(''), 4000);
+      }
+    } catch (err) {
+      setNoteType('err');
+      setNote(err.message || 'Failed to save settings.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loading) {
+    return <Card><p className="text-sm text-gray-500">Loading your privacy settings…</p></Card>;
+  }
+
+  if (!settings) {
+    return (
+      <Card title="Privacy & Chats">
+        <EmptyState
+          title="No stored settings yet"
+          description={connected
+            ? 'Connect is on — your settings load from Wakie after the next profile sync. Try again in a moment.'
+            : 'Connect to Wakie and refresh your profile to load your privacy settings.'}
+        />
+        <div className="mt-3 flex justify-center">
+          <Button size="sm" variant="outline" onClick={loadSettings}>Retry</Button>
+        </div>
+      </Card>
+    );
+  }
+
+  return (
+    <Card
+      title="Privacy & Chats"
+      actions={(
+        <div className="flex items-center gap-2">
+          <Button size="sm" variant="ghost" onClick={loadSettings} title="Reload settings from stored profile">Reload</Button>
+          <Button size="sm" variant="primary" onClick={handleSave} loading={saving} disabled={!connected}
+            title={connected ? 'Save these settings to Wakie (user.update)' : 'Connect to Wakie to save'}>
+            Save to Wakie
+          </Button>
+        </div>
+      )}
+    >
+      <div className="space-y-4">
+        {note && (
+          <div className={`text-sm rounded-lg px-3 py-2 border ${noteType === 'ok' ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-red-50 border-red-200 text-red-700'}`}>
+            {note}
+          </div>
+        )}
+        {isPrivateProfile !== null && (
+          <div className="text-xs text-gray-500">
+            Current profile privacy: <Badge variant={isPrivateProfile ? 'warning' : 'success'}>{isPrivateProfile ? 'Private' : 'Public'}</Badge>
+          </div>
+        )}
+
+        <div>
+          <h4 className="text-xs font-semibold text-gray-700 uppercase tracking-wide mb-2">Profile & visibility</h4>
+          <div className="space-y-2">
+            {PRIVACY_TOGGLE_FIELDS.map((f) => (
+              <label key={f.key} className="flex items-start gap-3 p-2.5 rounded-lg border border-gray-200 bg-white cursor-pointer hover:bg-gray-50">
+                <input
+                  type="checkbox"
+                  checked={Boolean(settings[f.key])}
+                  onChange={(e) => setField(f.key, e.target.checked)}
+                  className="mt-0.5 w-4 h-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                />
+                <span className="min-w-0">
+                  <span className="block text-sm font-medium text-gray-800">{f.label}</span>
+                  <span className="block text-[11px] text-gray-500">{f.hint}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <h4 className="text-xs font-semibold text-gray-700 uppercase tracking-wide mb-2">Who can…</h4>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {PRIVACY_SELECT_FIELDS.map((f) => (
+              <div key={f.key}>
+                <label className="block text-xs font-medium text-gray-600 mb-1">{f.label}</label>
+                <select
+                  value={settings[f.key] !== undefined && settings[f.key] !== null ? String(settings[f.key]) : ''}
+                  onChange={(e) => setField(f.key, e.target.value)}
+                  className="w-full px-2.5 py-1.5 text-sm border border-gray-300 rounded-lg bg-white text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  {(f.options.includes(String(settings[f.key])) ? f.options : [String(settings[f.key] ?? ''), ...f.options])
+                    .filter(Boolean).map((opt) => (
+                      <option key={opt} value={opt}>{opt}</option>
+                    ))}
+                </select>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <h4 className="text-xs font-semibold text-gray-700 uppercase tracking-wide mb-2">Show on my profile</h4>
+          <div className="flex flex-wrap gap-1.5">
+            {SHOW_IN_PROFILE_OPTIONS.map((opt) => {
+              const active = Array.isArray(settings.show_in_profile) && settings.show_in_profile.includes(opt);
+              return (
+                <button
+                  key={opt}
+                  type="button"
+                  onClick={() => toggleShowInProfile(opt)}
+                  className={`px-2.5 py-1 rounded-full text-xs font-medium border transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-blue-600 text-white border-blue-600'
+                      : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-50'
+                  }`}
+                >
+                  {active ? '✓ ' : ''}{opt.replace(/_/g, ' ')}
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-[11px] text-gray-500 mt-1.5">These mirror Wakie's "show in profile" allow-list (faves list, country, topics, gifts, age…).</p>
+        </div>
+
+        <p className="text-[11px] text-gray-400">
+          Changes are sent to Wakie via <code>user.update</code> when you press "Save to Wakie" and re-fetched into your local profile immediately after.
+        </p>
+      </div>
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Chat-blocked users (#14): chat.get_blocked_list + chat.unblock.
+// Wakie keeps a separate block list for chats — this shows & unblocks them.
+// ---------------------------------------------------------------------------
+function ChatBlockedUsersCard({ connected }) {
+  const [list, setList] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [note, setNote] = useState('');
+  const [busyId, setBusyId] = useState(null);
+
+  const load = useCallback(async () => {
+    if (!connected) return;
+    setLoading(true);
+    setNote('');
+    try {
+      const res = await chatsApi.blockedList();
+      const items = Array.isArray(res) ? res : (Array.isArray(res?.items) ? res.items : []);
+      setList(items);
+    } catch (err) {
+      setList([]);
+      setNote(err.message || 'Failed to load blocked chat users.');
+    } finally {
+      setLoading(false);
+    }
+  }, [connected]);
+
+  const unblock = async (userId) => {
+    if (!userId || busyId) return;
+    setBusyId(userId);
+    try {
+      await chatsApi.unblock(userId);
+      setList((prev) => (prev || []).filter((u) => (u.user?.id || u.user_id) !== userId));
+      setNote('User unblocked from chats.');
+      setTimeout(() => setNote(''), 3000);
+    } catch (err) {
+      setNote(err.message || 'Unblock failed.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <Card
+      title="Blocked chat users"
+      actions={(
+        <Button size="sm" variant="ghost" onClick={load} loading={loading} disabled={!connected}
+          title={connected ? 'Fetch chat-blocked users from Wakie (chat.get_blocked_list)' : 'Connect to Wakie first'}>
+          Load from Wakie
+        </Button>
+      )}
+    >
+      <div className="space-y-2">
+        <p className="text-[11px] text-gray-500">
+          Users you blocked specifically from chatting with you (separate from profile blocking).
+        </p>
+        {note && <p className="text-xs text-blue-700">{note}</p>}
+        {list === null ? (
+          <p className="text-xs text-gray-400">{connected ? 'Click "Load from Wakie" to fetch the list.' : 'Connect to Wakie to view.'}</p>
+        ) : list.length === 0 ? (
+          <p className="text-xs text-gray-500">No chat-blocked users.</p>
+        ) : (
+          <div className="space-y-1.5">
+            {list.map((it, idx) => {
+              const u = it.user || {};
+              const uid = u.id || it.user_id || `idx-${idx}`;
+              return (
+                <div key={uid} className="flex items-center gap-2.5 p-2 rounded-lg border border-gray-200 bg-white">
+                  <Avatar src={typeof u.avatar === 'string' ? u.avatar.replace('{size}', '80') : ''} name={u.name || 'Unknown'} size="sm" />
+                  <span className="text-sm font-medium text-gray-800 truncate flex-1">{u.name || 'Unknown'}</span>
+                  {it.created && <span className="text-[11px] text-gray-400">{new Date(it.created).toLocaleDateString()}</span>}
+                  <Button size="sm" variant="outline" onClick={() => unblock(u.id || it.user_id)} loading={busyId === (u.id || it.user_id)}>
+                    Unblock
+                  </Button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Wakie blocked users (#17): user.get_blocked_list + user.unblock.
+// Profile-level blocking (distinct from the chat block list above).
+// ---------------------------------------------------------------------------
+function BlockedUsersCard({ connected }) {
+  const [list, setList] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [note, setNote] = useState('');
+  const [busyId, setBusyId] = useState(null);
+
+  const load = useCallback(async () => {
+    if (!connected) return;
+    setLoading(true);
+    setNote('');
+    try {
+      const res = await usersBlockApi.blockedList();
+      const items = Array.isArray(res?.blocked_users) ? res.blocked_users : (Array.isArray(res) ? res : []);
+      setList(items);
+    } catch (err) {
+      setList([]);
+      setNote(err.message || 'Failed to load blocked users.');
+    } finally {
+      setLoading(false);
+    }
+  }, [connected]);
+
+  const unblock = async (userId) => {
+    if (!userId || busyId) return;
+    setBusyId(userId);
+    try {
+      await usersBlockApi.unblock(userId);
+      setList((prev) => (prev || []).filter((u) => (u.id || u.user_id) !== userId));
+      setNote('User unblocked on Wakie.');
+      setTimeout(() => setNote(''), 3000);
+    } catch (err) {
+      setNote(err.message || 'Unblock failed.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <Card
+      title="Blocked users (Wakie)"
+      actions={(
+        <Button size="sm" variant="ghost" onClick={load} loading={loading} disabled={!connected}
+          title={connected ? 'Fetch blocked users from Wakie (user.get_blocked_list)' : 'Connect to Wakie first'}>
+          <span className="inline-flex items-center gap-1"><FetchFromWakieIcon className="w-3.5 h-3.5" /> Fetch from Wakie</span>
+        </Button>
+      )}
+    >
+      <div className="space-y-2">
+        <p className="text-[11px] text-gray-500">
+          Users you blocked on Wakie (profile-level). Unblock here or from a user's profile page.
+        </p>
+        {note && <p className="text-xs text-blue-700">{note}</p>}
+        {list === null ? (
+          <p className="text-xs text-gray-400">{connected ? 'Click "Fetch from Wakie" to load the list.' : 'Connect to Wakie to view.'}</p>
+        ) : list.length === 0 ? (
+          <p className="text-xs text-gray-500">No blocked users.</p>
+        ) : (
+          <div className="space-y-1.5">
+            {list.map((u, idx) => {
+              const uid = u.id || u.user_id || `idx-${idx}`;
+              return (
+                <div key={uid} className="flex items-center gap-2.5 p-2 rounded-lg border border-gray-200 bg-white">
+                  <Avatar src={typeof u.avatar === 'string' ? u.avatar.replace('{size}', '80') : (u.avatar_url || '')} name={u.name || 'Unknown'} size="sm" />
+                  <span className="text-sm font-medium text-gray-800 truncate flex-1">{u.name || 'Unknown'}</span>
+                  {u.created && <span className="text-[11px] text-gray-400">{new Date(u.created).toLocaleDateString()}</span>}
+                  <Button size="sm" variant="outline" onClick={() => unblock(u.id || u.user_id)} loading={busyId === (u.id || u.user_id)}>
+                    Unblock
+                  </Button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Hidden users (#17): local-only "hide this user's topics from my feeds" filter.
+// Stored in the hidden_users table; feeds exclude their topics while hidden.
+// ---------------------------------------------------------------------------
+function HiddenUsersCard() {
+  const [list, setList] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [note, setNote] = useState('');
+  const [busyId, setBusyId] = useState(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setNote('');
+    try {
+      const res = await topicsApi.getHiddenUsers();
+      setList(Array.isArray(res?.hidden_users) ? res.hidden_users : []);
+    } catch (err) {
+      setList([]);
+      setNote(err.message || 'Failed to load hidden users.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  const unhide = async (userId) => {
+    if (!userId || busyId) return;
+    setBusyId(userId);
+    try {
+      await topicsApi.toggleHiddenUser(userId, false);
+      setList((prev) => (prev || []).filter((u) => u.user_id !== userId));
+      setNote('User unhidden — their topics will show in feeds again.');
+      setTimeout(() => setNote(''), 3000);
+    } catch (err) {
+      setNote(err.message || 'Unhide failed.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <Card
+      title="Hidden from my feeds (local)"
+      actions={(
+        <Button size="sm" variant="ghost" onClick={load} loading={loading}>
+          Refresh
+        </Button>
+      )}
+    >
+      <div className="space-y-2">
+        <p className="text-[11px] text-gray-500">
+          Local filter: topics from these users are hidden from Live/Fave/Saved feeds (use "Hide user's topics" on any topic card). Wakie is not notified.
+        </p>
+        {note && <p className="text-xs text-blue-700">{note}</p>}
+        {list === null ? (
+          <p className="text-xs text-gray-400">Loading…</p>
+        ) : list.length === 0 ? (
+          <p className="text-xs text-gray-500">No hidden users.</p>
+        ) : (
+          <div className="space-y-1.5">
+            {list.map((u) => (
+              <div key={u.user_id} className="flex items-center gap-2.5 p-2 rounded-lg border border-gray-200 bg-white">
+                <Avatar src={u.avatar_url || ''} name={u.name || 'Unknown'} size="sm" />
+                <span className="text-sm font-medium text-gray-800 truncate flex-1">{u.name || u.user_id}</span>
+                {u.hidden_at && <span className="text-[11px] text-gray-400">{new Date(u.hidden_at).toLocaleDateString()}</span>}
+                <Button size="sm" variant="outline" onClick={() => unhide(u.user_id)} loading={busyId === u.user_id}>
+                  Unhide
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </Card>
+  );
+}

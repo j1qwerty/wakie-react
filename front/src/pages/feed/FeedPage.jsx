@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useApp } from '../../context/AppContext';
-import { topicsApi, connectionApi, alertsApi } from '../../services/api';
+import { topicsApi, connectionApi, alertsApi, usersApi } from '../../services/api';
 import { TopicCard } from '../../components/feed';
 import { Link } from 'react-router-dom';
-import { Button, Input, Tabs, PageLoader, EmptyState, ScrollTopButton, FilterPresetChips} from '../../components/ui';
+import { Button, Input, Tabs, PageLoader, EmptyState, ScrollTopButton, FilterPresetChips, FetchFromWakieIcon, CloudIcon } from '../../components/ui';
 import { useDraft } from '../../hooks/useDraft';
 import { useFilterPresets } from '../../hooks/useFilterPresets';
 import { ScheduledPage } from '../scheduled';
@@ -54,6 +54,28 @@ export function FeedPage() {
   const [newAlertKw, setNewAlertKw] = useState('');
   const [newAlertColor, setNewAlertColor] = useState('amber');
   const [savingAlert, setSavingAlert] = useState(false);
+  // #16 Mention autocomplete (user.mention.get_list)
+  const [mentionUsers, setMentionUsers] = useState([]);
+  const [mentionQuery, setMentionQuery] = useState(null); // null = closed, '' or text = active filter
+
+  useEffect(() => {
+    if (!connected || mentionUsers.length > 0) return undefined;
+    usersApi.getMentionUsers().then((res) => setMentionUsers(res.users || [])).catch(() => {});
+  }, [connected, mentionUsers.length]);
+
+  const handleComposerChange = (e) => {
+    const val = e.target.value;
+    setNewTopicTitle(val);
+    // detect trailing @query in current line
+    const m = val.match(/@([^@\s]{0,24})$/);
+    setMentionQuery(m ? m[1].toLowerCase() : null);
+  };
+
+  const insertMention = (u) => {
+    const label = u.name || 'Unknown';
+    setNewTopicTitle((prev) => prev.replace(/@([^@\s]{0,24})$/, `[${u.id}@${label}] `));
+    setMentionQuery(null);
+  };
   const pageSize = 20;
   // Saved filter presets (#36): one-click chips for often-used filter combos.
   const { presets: filterPresets, savePreset: saveFilterPreset, removePreset: removeFilterPreset } = useFilterPresets('feed');
@@ -245,6 +267,55 @@ export function FeedPage() {
   const isMyFullSyncRunning = Boolean(mySync.running);
   const wasMySyncRunningRef = useRef(false);
 
+  // Handlers for the manual My Topics sync (start / pause / resume / stop).
+  // Nothing syncs automatically: counter changes are only tracked, and the
+  // detail fetch (comments + reactions) runs when the user clicks Sync.
+  const handleStartMySync = async () => {
+    if (!connected || isMyFullSyncRunning) return;
+    setLoadAllProgress('');
+    try {
+      await topicsApi.syncAllMyTopics({ includeComments: true, includeLikes: true, forceAll: false });
+      await fetchStatus();
+    } catch (err) {
+      console.error('Failed to start My Topics sync:', err);
+      setLoadAllProgress(err.message || 'Failed to start My Topics sync');
+    }
+  };
+
+  const handlePauseMySync = async () => {
+    try {
+      await topicsApi.pauseMyTopicsSync();
+      await fetchStatus();
+    } catch (err) {
+      console.error('Failed to pause My Topics sync:', err);
+    }
+  };
+
+  const handleResumeMySync = async () => {
+    try {
+      await topicsApi.resumeMyTopicsSync();
+      await fetchStatus();
+    } catch (err) {
+      console.error('Failed to resume My Topics sync:', err);
+    }
+  };
+
+  const handleStopMySync = async () => {
+    try {
+      await topicsApi.stopMyTopicsSync();
+      await fetchStatus();
+    } catch (err) {
+      console.error('Failed to stop My Topics sync:', err);
+    }
+  };
+
+  // While the My Topics sync runs, refresh status more often than the global poll.
+  useEffect(() => {
+    if (!isMyFullSyncRunning) return undefined;
+    const interval = setInterval(() => { fetchStatus().catch(() => {}); }, 1200);
+    return () => clearInterval(interval);
+  }, [isMyFullSyncRunning, fetchStatus]);
+
   useEffect(() => {
     if (wasMySyncRunningRef.current && !isMyFullSyncRunning && feedType === 'my') {
       fetchTopics(false, null, 0);
@@ -253,24 +324,13 @@ export function FeedPage() {
   }, [isMyFullSyncRunning, feedType, fetchTopics]);
 
   // Load ALL topics from server by iteratively fetching until no more topics
-  // On My Topics tab: uses backend full+delta sync to load all topics, changed comments & reactions.
+  // (Personal feed only — My Topics uses the dedicated manual sync above)
   const handleLoadAll = async () => {
     if (!connected) return;
 
-    if (feedType === 'my') {
-      try {
-        await topicsApi.syncAllMyTopics({ includeComments: true, includeLikes: true, forceAll: false });
-        await fetchStatus();
-      } catch (err) {
-        console.error('Failed to start My Topics full sync:', err);
-        setLoadAllProgress(err.message || 'Failed to start full sync');
-      }
-      return;
-    }
-
     const feedTypeForLoad = feedType === 'personal' ? 'personal' : null;
     if (!feedTypeForLoad) {
-      alert('Load All is only available for Personal and My Topics feeds');
+      alert('Load All is only available for the Personal feed (My Topics uses Sync My Topics)');
       return;
     }
 
@@ -339,12 +399,6 @@ export function FeedPage() {
   const cancelLoadAll = async () => {
     loadAllCancelledRef.current = true;
     setLoadAllProgress('Stopping...');
-    if (feedType === 'my' || isMyFullSyncRunning) {
-      try {
-        await topicsApi.stopMyTopicsSync();
-        await fetchStatus();
-      } catch {}
-    }
   };
 
   const handleCreateTopic = async (e) => {
@@ -576,37 +630,94 @@ export function FeedPage() {
                 onClick={handleLoadOlder}
                 loading={loadingMore}
                 disabled={loadingAll}
+                title="Fetch older topics from Wakie (cloud)"
               >
-                Fetch Older from Server
+                <FetchFromWakieIcon className="w-4 h-4" />
+                Fetch Older
               </Button>
             )}
-            {(feedType === 'personal' || feedType === 'my') && connected && (
+            {feedType === 'personal' && connected && (
               <Button
                 size="sm"
-                variant={(loadingAll || (feedType === 'my' && isMyFullSyncRunning)) ? 'danger' : 'secondary'}
-                onClick={(loadingAll || (feedType === 'my' && isMyFullSyncRunning)) ? cancelLoadAll : handleLoadAll}
+                variant={loadingAll ? 'danger' : 'secondary'}
+                onClick={loadingAll ? cancelLoadAll : handleLoadAll}
               >
-                {(loadingAll || (feedType === 'my' && isMyFullSyncRunning)) ? (
+                {loadingAll ? (
                   <>
                     <span className="inline-block w-3.5 h-3.5 mr-1.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
                     Stop
                   </>
-                ) : (
-                  feedType === 'my' ? '⚡ Load All + Comments' : '⚡ Load All'
-                )}
+                ) : '⚡ Load All'}
               </Button>
+            )}
+            {feedType === 'my' && connected && (
+              <span className="inline-flex items-center gap-1.5">
+                {!isMyFullSyncRunning && (
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    onClick={handleStartMySync}
+                    title="Manual sync: scan all My Topics, then fetch details ONLY for topics whose comment/like/react numbers changed"
+                  >
+                    <FetchFromWakieIcon className="w-4 h-4" />
+                    Sync My Topics
+                    {(mySync.pending_changes || 0) > 0 && (
+                      <span className="ml-1 px-1.5 py-0.5 rounded-full bg-white/25 text-[10px] font-bold">
+                        {(mySync.pending_changes || 0)} change{(mySync.pending_changes || 0) === 1 ? '' : 's'}
+                      </span>
+                    )}
+                  </Button>
+                )}
+                {isMyFullSyncRunning && (
+                  <>
+                    <Button
+                      size="sm"
+                      variant={mySync.paused ? 'success' : 'warning'}
+                      onClick={mySync.paused ? handleResumeMySync : handlePauseMySync}
+                      title={mySync.paused ? 'Resume the paused sync' : 'Pause the sync (keeps progress, resume later)'}
+                    >
+                      {mySync.paused ? '▶ Resume' : '⏸ Pause'}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      onClick={handleStopMySync}
+                      title="Stop and cancel the sync"
+                    >
+                      ■ Stop
+                    </Button>
+                  </>
+                )}
+              </span>
             )}
           </div>
 
-          {(loadAllProgress || fetchStatusMsg || (feedType === 'my' && isMyFullSyncRunning)) && (
-            <span className="text-xs sm:text-sm text-blue-700 font-medium">
-              {feedType === 'my' && isMyFullSyncRunning
-                ? (mySync.phase === 'topics'
+          {(feedType === 'my' && isMyFullSyncRunning) ? (
+            <span className="text-xs sm:text-sm font-medium text-blue-700 flex items-center gap-2">
+              {mySync.paused ? (
+                <>
+                  <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
+                  Paused — {mySync.phase === 'topics'
+                    ? `after ${mySync.topics_scanned || 0} topics scanned (page ${mySync.pages_fetched || 0})`
+                    : `${mySync.queue_remaining || 0} left · 💬 ${mySync.comments_synced || 0} · 👍 ${mySync.likes_synced || 0}`}
+                </>
+              ) : (
+                <>
+                  <span className="w-2 h-2 rounded-full bg-blue-500 animate-pulse" />
+                  {mySync.phase === 'topics'
                     ? `Scanning My Topics (${mySync.topics_scanned || 0} found, page ${mySync.pages_fetched || 0})…`
-                    : `Syncing changed details (${mySync.queue_remaining || 0} left · 💬 ${mySync.comments_synced || 0} · 👍 ${mySync.likes_synced || 0})…`)
-                : (loadAllProgress || fetchStatusMsg)}
+                    : mySync.phase === 'details'
+                      ? `Syncing changed details (${mySync.queue_remaining || 0} left · 💬 ${mySync.comments_synced || 0} · 👍 ${mySync.likes_synced || 0})…`
+                      : `${mySync.phase}…`}
+                </>
+              )}
             </span>
-          )}
+          ) : ((loadAllProgress || fetchStatusMsg || (feedType === 'my' && (mySync.pending_changes || 0) > 0)) ? (
+            <span className="text-xs sm:text-sm text-blue-700 font-medium">
+              {loadAllProgress || fetchStatusMsg
+                || `${mySync.pending_changes || 0} of your topics have new comment/like/react activity — click "Sync My Topics" to fetch details`}
+            </span>
+          ) : null)}
           </div>
         )}
       </div>
@@ -714,13 +825,37 @@ export function FeedPage() {
       <form onSubmit={handleCreateTopic} className="bg-white rounded-lg shadow-sm border border-gray-200 p-3 space-y-2">
         <textarea
           value={newTopicTitle}
-          onChange={(e) => setNewTopicTitle(e.target.value)}
-          placeholder={connected ? 'Write a new topic (10 characters minimum)...' : 'Connect to Wakie to post a new topic'}
+          onChange={handleComposerChange}
+          placeholder={connected ? 'Write a new topic (10 characters minimum). Type @ to mention…' : 'Connect to Wakie to post a new topic'}
           rows={2}
           maxLength={1000}
           disabled={!connected || postingTopic}
           className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-400 disabled:bg-gray-50 disabled:text-gray-400"
         />
+        {mentionQuery !== null && mentionUsers.length > 0 && (() => {
+          const matches = mentionUsers
+            .filter((u) => (u.name || '').toLowerCase().includes(mentionQuery) || (u.id || '').includes(mentionQuery))
+            .slice(0, 6);
+          if (matches.length === 0) return null;
+          return (
+            <div className="flex flex-wrap gap-1.5 bg-blue-50/60 border border-blue-100 rounded-lg px-2 py-1.5">
+              <span className="text-[11px] text-blue-700 font-medium self-center">Mention:</span>
+              {matches.map((u) => (
+                <button
+                  key={u.id}
+                  type="button"
+                  onClick={() => insertMention(u)}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-blue-200 text-[11px] font-medium text-blue-800 hover:bg-blue-100 cursor-pointer"
+                >
+                  {u.avatar ? (
+                    <img src={String(u.avatar).replace('{size}', '80')} alt="" className="w-4 h-4 rounded-full object-cover" />
+                  ) : null}
+                  {u.name || u.id.slice(-6)}
+                </button>
+              ))}
+            </div>
+          );
+        })()}
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <span className="text-xs text-gray-400">{newTopicTitle.trim().length} characters</span>

@@ -16,3 +16,5 @@ export { ActivityPattern } from './ActivityPattern';
 export { FilterPresetChips } from './FilterPresetChips';
 export { RichText, MentionedUsersStrip, extractMentionedUsersList } from './RichText';
 export { GiftsCard } from './GiftsCard';
+export { SendGiftModal } from './SendGiftModal';
+export { CloudIcon, FetchFromWakieIcon, RefreshIcon, SearchIcon } from './icons';

@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { chatsApi, profileApi, resolveWakieImageUrl, usersBlockApi } from '../../services/api';
-import { Avatar, Button, Card, CopyButton, Input, PageLoader, EmptyState, ImageModal, ScrollTopButton, JumpToLatestButton } from '../../components/ui';
+import { Avatar, Button, Card, CopyButton, Input, PageLoader, EmptyState, ImageModal, ScrollTopButton, JumpToLatestButton, FetchFromWakieIcon } from '../../components/ui';
 import { MessageBubble } from '../../components/chats';
 
 export function ChatDetailPage() {
@@ -27,6 +27,12 @@ export function ChatDetailPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [previewImage, setPreviewImage] = useState(null);
   const [selfUserId, setSelfUserId] = useState(null);
+  // #14 composer + message actions
+  const [composerText, setComposerText] = useState('');
+  const [sendingMessage, setSendingMessage] = useState(false);
+  const [sendError, setSendError] = useState('');
+  const [deletingMessageId, setDeletingMessageId] = useState(null);
+  const [chatActionNote, setChatActionNote] = useState('');
   const [hasMore, setHasMore] = useState(false);
   const pageSize = 50;
   const displayLimitRef = useRef(pageSize);
@@ -55,6 +61,70 @@ export function ChatDetailPage() {
   const messagesEndRef = useRef(null);
   const scrollContainerRef = useRef(null);
   const initialFetchedChatRef = useRef(null);
+
+  // #14: send a message via chat.message.send and append it to the view
+  const handleSendMessage = async (e) => {
+    e.preventDefault();
+    const text = composerText.trim();
+    if (!text || sendingMessage || !connected) return;
+    setSendingMessage(true);
+    setSendError('');
+    try {
+      const res = await chatsApi.sendMessage(chatId, text);
+      setComposerText('');
+      if (res?.ok) {
+        // Append the returned message locally (backend also stored it).
+        const msg = res.message;
+        if (msg && typeof msg === 'object') {
+          const norm = {
+            message_id: msg.id || msg.message_id,
+            chat_id: chatId,
+            sender_id: msg.author_id || msg.author?.id || msg.sender?.id || selfUserId,
+            text: msg.text || text,
+            attachments: msg.attachments || [],
+            created_at: msg.created || new Date().toISOString(),
+            deleted: 0,
+          };
+          if (norm.message_id) {
+            setMessages((prev) => (prev.some((m) => m.message_id === norm.message_id) ? prev : [...prev, norm]));
+            setTotalMessages((prev) => prev + 1);
+            setTimeout(() => {
+              messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+            }, 80);
+          }
+        }
+      }
+    } catch (err) {
+      setSendError(err.message || 'Failed to send message.');
+    } finally {
+      setSendingMessage(false);
+    }
+  };
+
+  const handleDeleteOwnMessage = async (messageId) => {
+    if (!messageId || deletingMessageId) return;
+    if (!window.confirm('Delete this message on Wakie? The original stays in your local DB with a deleted badge.')) return;
+    setDeletingMessageId(messageId);
+    try {
+      await chatsApi.deleteMessage(chatId, messageId);
+      setMessages((prev) => prev.map((m) => (m.message_id === messageId ? { ...m, deleted: 1, deleted_at: new Date().toISOString() } : m)));
+    } catch (err) {
+      window.alert(err.message || 'Failed to delete message.');
+    } finally {
+      setDeletingMessageId(null);
+    }
+  };
+
+  const runChatAction = async (label, fn) => {
+    setChatActionNote('');
+    try {
+      await fn();
+      setChatActionNote(`${label} done.`);
+      setTimeout(() => setChatActionNote(''), 3000);
+    } catch (err) {
+      setChatActionNote(err.message || `${label} failed.`);
+    }
+  };
 
   const fetchChatData = useCallback(async (append = false, offset = 0) => {
     if (!chatId) return;
@@ -362,6 +432,19 @@ export function ChatDetailPage() {
           </div>
 
           <div className="flex items-center gap-1.5 flex-wrap">
+            {chat?.is_request ? (
+              <button
+                type="button"
+                onClick={() => runChatAction('Accept chat request', async () => {
+                  await chatsApi.accept(chatId);
+                  await fetchChatData(false, 0);
+                })}
+                className="px-2.5 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 text-xs font-medium text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+                title="Accept this incoming chat/compliment request (chat.accept)"
+              >
+                ✓ Accept request
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={async () => {
@@ -375,15 +458,36 @@ export function ChatDetailPage() {
             </button>
             <button
               type="button"
-              onClick={async () => {
+              onClick={() => {
                 if (!window.confirm('Hide this thread on Wakie? Your local message history is kept.')) return;
-                try { await chatsApi.hideThread(chatId); window.alert('Thread hidden on Wakie.'); }
-                catch (e) { window.alert(e.message || 'Failed to hide thread.'); }
+                runChatAction('Hide thread', () => chatsApi.hideThread(chatId));
               }}
               className="px-2.5 py-1.5 rounded-lg border border-red-200 bg-red-50 text-xs font-medium text-red-700 hover:bg-red-100 cursor-pointer"
               title="Hide thread on Wakie (chat.hide) — local history is kept"
             >
               🚫 Hide thread
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (!window.confirm('Clear all messages of this thread on Wakie? Your local history is kept.')) return;
+                runChatAction('Clear thread', () => chatsApi.clearThread(chatId));
+              }}
+              className="px-2.5 py-1.5 rounded-lg border border-amber-300 bg-amber-50 text-xs font-medium text-amber-700 hover:bg-amber-100 cursor-pointer"
+              title="Clear messages of this thread on Wakie (chat.clear) — local history is kept"
+            >
+              ⌫ Clear thread
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (!window.confirm('Delete this whole thread on Wakie? Your local history is kept, but the thread disappears from your Wakie chats.')) return;
+                runChatAction('Delete thread', () => chatsApi.deleteThread(chatId));
+              }}
+              className="px-2.5 py-1.5 rounded-lg border border-red-300 bg-white text-xs font-medium text-red-600 hover:bg-red-50 cursor-pointer"
+              title="Delete thread on Wakie (chat.delete) — local history is kept"
+            >
+              🗑 Delete thread
             </button>
           </div>
           <div className="flex items-center gap-2 sm:w-80">
@@ -485,8 +589,9 @@ export function ChatDetailPage() {
               </Button>
             )}
             {connected && !searchQuery && (
-              <Button variant="primary" size="sm" onClick={handleFetchOlderServer} loading={loadingMore} disabled={loadingAll}>
-                {messages.length > 0 ? 'Fetch Older from Server' : 'Fetch Messages from Server'}
+              <Button variant="primary" size="sm" onClick={handleFetchOlderServer} loading={loadingMore} disabled={loadingAll} title="Fetch messages from Wakie (cloud)">
+                <FetchFromWakieIcon className="w-4 h-4" />
+                {messages.length > 0 ? 'Fetch Older' : 'Fetch Messages'}
               </Button>
             )}
             {connected && !searchQuery && (
@@ -528,20 +633,70 @@ export function ChatDetailPage() {
                 const isOwn = selfUserId ? msg.sender_id === selfUserId : msg.sender_id !== chat?.other_user_id;
 
                 return (
-                  <MessageBubble
-                    key={msg.message_id}
-                    message={msg}
-                    isOwn={isOwn}
-                    showAvatar={showAvatar}
-                    avatarUrl={chat?.avatar_url}
-                    otherName={chat?.other_name}
-                  />
+                  <div key={msg.message_id} className="group relative">
+                    <MessageBubble
+                      message={msg}
+                      isOwn={isOwn}
+                      showAvatar={showAvatar}
+                      avatarUrl={chat?.avatar_url}
+                      otherName={chat?.other_name}
+                    />
+                    {isOwn && !msg.deleted && connected && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteOwnMessage(msg.message_id)}
+                        disabled={deletingMessageId === msg.message_id}
+                        title="Delete this message on Wakie (chat.message.remove) — local copy kept with deleted badge"
+                        className="absolute -top-1 right-0 opacity-0 group-hover:opacity-100 transition-opacity w-6 h-6 flex items-center justify-center rounded-full bg-red-50 border border-red-200 text-red-500 hover:bg-red-100 cursor-pointer disabled:opacity-50"
+                      >
+                        {deletingMessageId === msg.message_id ? (
+                          <span className="inline-block w-3 h-3 border-2 border-red-400 border-t-transparent rounded-full animate-spin" />
+                        ) : (
+                          <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6M9 7V4a1 1 0 011-1h4a1 1 0 011 1v3M4 7h16" />
+                          </svg>
+                        )}
+                      </button>
+                    )}
+                  </div>
                 );
               })}
               <div ref={messagesEndRef} />
             </div>
           )}
         </div>
+      )}
+
+      {/* #14 message composer (chat.message.send) */}
+      {viewMode === 'messages' && !searchQuery && (
+        <form onSubmit={handleSendMessage} className="bg-white rounded-lg shadow-sm border border-gray-200 p-3 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs text-gray-500">Send a real message to this chat on Wakie (chat.message.send)</span>
+            {chat?.is_request && <span className="text-[11px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-medium">Request chat — accept first</span>}
+          </div>
+          <div className="flex items-end gap-2">
+            <textarea
+              value={composerText}
+              onChange={(e) => setComposerText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  handleSendMessage(e);
+                }
+              }}
+              rows={2}
+              maxLength={2000}
+              placeholder={connected ? 'Type a message… (Enter to send, Shift+Enter for newline)' : 'Connect to Wakie to send messages'}
+              disabled={!connected || sendingMessage}
+              className="flex-1 rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-400 disabled:bg-gray-50 disabled:text-gray-400 resize-y"
+            />
+            <Button type="submit" variant="primary" loading={sendingMessage} disabled={!connected || !composerText.trim()}>
+              Send ➤
+            </Button>
+          </div>
+          {sendError && <p className="text-xs text-red-600">{sendError}</p>}
+          {chatActionNote && <p className="text-xs text-emerald-700">{chatActionNote}</p>}
+        </form>
       )}
 
       <ImageModal

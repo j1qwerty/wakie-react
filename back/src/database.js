@@ -1,3 +1,4 @@
+
 const initSqlJs = require('sql.js');
 const path = require('path');
 const fs = require('fs');
@@ -91,6 +92,9 @@ class WakieDB {
         comments INTEGER DEFAULT 0,
         feed_type TEXT DEFAULT 'live',
         attachments TEXT,
+        is_boosted INTEGER DEFAULT 0,
+        background_color INTEGER DEFAULT 0,
+        background_image TEXT,
         deleted INTEGER DEFAULT 0,
         deleted_at TEXT,
         created_at TEXT,
@@ -471,7 +475,7 @@ class WakieDB {
       )
     `);
 
-    // ==================== Watch users & activity feed (ADDON) ====================
+      // ==================== Watch users & activity feed (ADDON) ====================
     this.db.run(`
       CREATE TABLE IF NOT EXISTS watch_users (
         account_token TEXT NOT NULL,
@@ -555,7 +559,10 @@ class WakieDB {
       ['attachments', 'TEXT'],
       ['deleted', 'INTEGER DEFAULT 0'],
       ['deleted_at', 'TEXT'],
-      ['first_fetched_at', 'TEXT']
+      ['first_fetched_at', 'TEXT'],
+      ['is_boosted', 'INTEGER DEFAULT 0'],
+      ['background_color', 'INTEGER DEFAULT 0'],
+      ['background_image', 'TEXT']
     ]);
 
     ensureColumns('messages', [
@@ -594,6 +601,10 @@ class WakieDB {
       ['edit_history', 'TEXT']
     ]);
 
+    ensureColumns('notifications', [
+      ['read_at', 'TEXT']
+    ]);
+
     ensureColumns('keyword_alert_hits', [
       ['topic_url', 'TEXT']
     ]);
@@ -607,6 +618,23 @@ class WakieDB {
       ['is_set', 'INTEGER DEFAULT 0']
     ]);
 
+    ensureColumns('chats', [
+      ['status', 'TEXT'],
+      ['is_request', 'INTEGER DEFAULT 0'],
+      ['raw', 'TEXT']
+    ]);
+
+    ensureColumns('faves', [
+      ['is_request', 'INTEGER DEFAULT 0']
+    ]);
+
+    ensureColumns('self_profile', [
+      ['settings', 'TEXT'],
+      ['is_private', 'INTEGER'],
+      ['show', 'TEXT'],
+      ['params', 'TEXT']
+    ]);
+
     ensureColumns('watch_users', [
       ['is_active', 'INTEGER DEFAULT 1'],
       ['ended_at', 'TEXT']
@@ -615,8 +643,21 @@ class WakieDB {
     ensureColumns('topics', [
       ['synced_comments_count', 'INTEGER'],
       ['synced_likes_count', 'INTEGER'],
-      ['last_comments_sync_at', 'TEXT']
+      ['last_comments_sync_at', 'TEXT'],
+      ['is_reported', 'INTEGER DEFAULT 0']
     ]);
+
+    // #17 local feed filter: users whose topics are hidden from local feeds.
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS hidden_users (
+        user_id TEXT,
+        account_token TEXT NOT NULL,
+        name TEXT,
+        avatar_url TEXT,
+        hidden_at TEXT,
+        PRIMARY KEY (user_id, account_token)
+      )
+    `);
   }
 
   _createIndices() {
@@ -873,6 +914,32 @@ class WakieDB {
     const lower = trimmed.toLowerCase();
     if (['unknown', 'unknown user', 'n/a', 'na', 'null', 'undefined'].includes(lower)) return '';
     return trimmed;
+  }
+
+// Passive author.updated push application (#WS push): update status,
+  // wakie_last_seen, last_seen and name (with username history) without a profile visit.
+  applyAuthorUpdate(accountToken, userId, author) {
+    if (!accountToken || !userId || !author || typeof author !== 'object') return;
+    const now = new Date().toISOString();
+    const status = author.status && typeof author.status === 'string' ? author.status : null;
+    const lastSeen = author.last_seen && typeof author.last_seen === 'string' ? author.last_seen : null;
+    const name = author.name && typeof author.name === 'string' ? author.name.trim() : null;
+
+    const prev = this._queryOne('SELECT name, status, wakie_last_seen FROM users WHERE user_id = ? AND account_token = ?', [userId, accountToken]);
+    if (!prev) return; // only update known users (passive signal, no profile creation)
+
+    this._run(`
+      UPDATE users SET
+        status = COALESCE(?, status),
+        wakie_last_seen = COALESCE(?, wakie_last_seen),
+        last_seen = ?,
+        name = CASE WHEN ? IS NOT NULL AND ? != '' AND ? != 'Unknown' THEN ? ELSE name END
+      WHERE user_id = ? AND account_token = ?
+    `, [status, lastSeen, lastSeen || now, name, name, name, name, userId, accountToken]);
+
+    if (name && name !== 'Unknown' && prev.name && prev.name !== 'Unknown' && prev.name !== name) {
+      this._recordUsername(accountToken, userId, name, now);
+    }
   }
 
   _recordUsername(accountToken, userId, rawName, now = null) {
@@ -2362,7 +2429,7 @@ class WakieDB {
     return result ? result.count : 0;
   }
 
-  upsertTopic(accountToken, topicId, authorId, authorName, avatarUrl, title, likes, comments, feedType, createdAt, attachments = []) {
+  upsertTopic(accountToken, topicId, authorId, authorName, avatarUrl, title, likes, comments, feedType, createdAt, attachments = [], { isBoosted = false, backgroundColor = 0, backgroundImage = null } = {}) {
     const now = new Date().toISOString();
     if (!accountToken || !topicId) return { isNew: false };
 
@@ -2374,8 +2441,8 @@ class WakieDB {
     );
 
     this._run(`
-      INSERT INTO topics(topic_id, account_token, author_id, author_name, avatar_url, title, likes, comments, feed_type, attachments, created_at, fetched_at, fetched_date, first_fetched_at)
-      VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO topics(topic_id, account_token, author_id, author_name, avatar_url, title, likes, comments, feed_type, attachments, created_at, fetched_at, fetched_date, first_fetched_at, is_boosted, background_color, background_image)
+      VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(topic_id, account_token) DO UPDATE SET
         author_name = excluded.author_name,
         avatar_url = excluded.avatar_url,
@@ -2388,12 +2455,15 @@ class WakieDB {
         END,
         fetched_at = excluded.fetched_at,
         first_fetched_at = COALESCE(topics.first_fetched_at, excluded.first_fetched_at),
+        is_boosted = CASE WHEN excluded.is_boosted > 0 THEN 1 ELSE topics.is_boosted END,
+        background_color = CASE WHEN excluded.background_color > 0 THEN excluded.background_color ELSE topics.background_color END,
+        background_image = COALESCE(excluded.background_image, topics.background_image),
         feed_type = CASE 
           WHEN (SELECT feed_type FROM topics WHERE topic_id = excluded.topic_id AND account_token = excluded.account_token) = 'my' THEN 'my'
           WHEN (SELECT feed_type FROM topics WHERE topic_id = excluded.topic_id AND account_token = excluded.account_token) = 'personal' AND excluded.feed_type != 'my' THEN 'personal'
           ELSE excluded.feed_type 
         END
-    `, [topicId, accountToken, authorId, authorName, avatarUrl, title, likes, comments, feedType, attachmentsJson, createdAt, now, day, now]);
+    `, [topicId, accountToken, authorId, authorName, avatarUrl, title, likes, comments, feedType, attachmentsJson, createdAt, now, day, now, isBoosted ? 1 : 0, Number(backgroundColor) || 0, backgroundImage || null]);
     const isNew = !existing;
     const nextLikes = Number(likes) || 0;
     const nextComments = Number(comments) || 0;
@@ -2764,6 +2834,54 @@ class WakieDB {
     return 1;
   }
 
+  // #17: local "hide this user's topics" filter.
+  getHiddenUsers(accountToken) {
+    if (!accountToken) return [];
+    return this._queryAll(
+      'SELECT * FROM hidden_users WHERE account_token = ? ORDER BY hidden_at DESC',
+      [accountToken]
+    );
+  }
+
+  isUserHidden(accountToken, userId) {
+    if (!accountToken || !userId) return false;
+    const row = this._queryOne(
+      'SELECT 1 AS found FROM hidden_users WHERE account_token = ? AND user_id = ?',
+      [accountToken, userId]
+    );
+    return Boolean(row);
+  }
+
+  setHiddenUser(accountToken, userId, name = null, avatarUrl = null, hidden = true) {
+    if (!accountToken || !userId) return { ok: false };
+    if (hidden) {
+      this._run(
+        `INSERT INTO hidden_users (user_id, account_token, name, avatar_url, hidden_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(user_id, account_token) DO UPDATE SET
+           name = COALESCE(excluded.name, hidden_users.name),
+           avatar_url = COALESCE(excluded.avatar_url, hidden_users.avatar_url),
+           hidden_at = excluded.hidden_at`,
+        [userId, accountToken, name, avatarUrl, new Date().toISOString()]
+      );
+    } else {
+      this._run(
+        'DELETE FROM hidden_users WHERE account_token = ? AND user_id = ?',
+        [accountToken, userId]
+      );
+    }
+    return { ok: true, hidden: Boolean(hidden), hidden_count: this.getHiddenUsers(accountToken).length };
+  }
+
+  markTopicReported(accountToken, topicId, reported = true) {
+    if (!accountToken || !topicId) return 0;
+    this._run(
+      'UPDATE topics SET is_reported = ? WHERE account_token = ? AND topic_id = ?',
+      [reported ? 1 : 0, accountToken, topicId]
+    );
+    return 1;
+  }
+
   _parseTopicRow(row) {
     if (!row) return row;
     let attachments = [];
@@ -2799,6 +2917,7 @@ class WakieDB {
     }
     return {
       ...row,
+      is_reported: Boolean(row.is_reported),
       attachments,
       reaction_counters: reactionCounters,
       reaction_avatars: reactionAvatars,
@@ -2904,9 +3023,16 @@ class WakieDB {
     fromDate = null,
     toDate = null,
     deletedOnly = false,
+    hideHiddenUsers = false,
   } = {}) {
     const conditions = ['topics.account_token = ?'];
     const params = [accountToken];
+
+    // #17: optionally exclude topics authored by locally hidden users.
+    if (hideHiddenUsers) {
+      conditions.push('topics.author_id NOT IN (SELECT user_id FROM hidden_users WHERE account_token = ?)');
+      params.push(accountToken);
+    }
 
     if (feedType === 'personal') {
       conditions.push("(topics.feed_type = 'personal' OR COALESCE(users.is_favorite, 0) = 1)");
@@ -2972,6 +3098,7 @@ class WakieDB {
       fromDate: options?.fromDate || null,
       toDate: options?.toDate || null,
       deletedOnly: Boolean(options?.deletedOnly),
+      hideHiddenUsers: options?.hideHiddenUsers !== false,
     });
     const orderBy = this._topicOrderByClause(options?.sort || 'date_desc');
     params.push(limit, offset);
@@ -3005,6 +3132,7 @@ class WakieDB {
       fromDate: options?.fromDate || null,
       toDate: options?.toDate || null,
       deletedOnly: Boolean(options?.deletedOnly),
+      hideHiddenUsers: options?.hideHiddenUsers !== false,
     });
     const sort = options?.sort || 'date_desc';
     if (sort === 'date_asc') {
@@ -3040,6 +3168,7 @@ class WakieDB {
       fromDate: options?.fromDate || null,
       toDate: options?.toDate || null,
       deletedOnly: Boolean(options?.deletedOnly),
+      hideHiddenUsers: options?.hideHiddenUsers !== false,
     });
 
     const result = this._queryOne(`
@@ -3069,22 +3198,29 @@ class WakieDB {
     return result ? result.topic_id : null;
   }
 
-  upsertChat(accountToken, chatId, otherUserId, otherName, avatarUrl, lastMessage, unreadCount, updatedAt) {
+  upsertChat(accountToken, chatId, otherUserId, otherName, avatarUrl, lastMessage, unreadCount, updatedAt, extra = {}) {
     if (!accountToken || !chatId) return;
     const now = new Date().toISOString();
     const day = now.slice(0, 10);
 
+    const status = extra.status || null;
+    const isRequest = status && String(status).toLowerCase().includes('request') ? 1 : 0;
+    const rawJson = extra.raw ? JSON.stringify(extra.raw) : null;
+
     this._run(`
-      INSERT INTO chats(chat_id, account_token, other_user_id, other_name, avatar_url, last_message, unread_count, updated_at, fetched_date)
-      VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO chats(chat_id, account_token, other_user_id, other_name, avatar_url, last_message, unread_count, updated_at, fetched_date, status, is_request, raw)
+      VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(chat_id, account_token) DO UPDATE SET
         other_user_id = COALESCE(NULLIF(excluded.other_user_id, ''), chats.other_user_id),
         other_name = CASE WHEN excluded.other_name IS NOT NULL AND excluded.other_name != '' AND excluded.other_name != 'Unknown' THEN excluded.other_name ELSE chats.other_name END,
         avatar_url = COALESCE(NULLIF(excluded.avatar_url, ''), chats.avatar_url),
         last_message = CASE WHEN excluded.last_message IS NOT NULL AND excluded.last_message != '' THEN excluded.last_message ELSE chats.last_message END,
         unread_count = excluded.unread_count,
-        updated_at = COALESCE(NULLIF(excluded.updated_at, ''), chats.updated_at)
-    `, [chatId, accountToken, otherUserId || null, otherName || null, avatarUrl || '', lastMessage || '', Number(unreadCount) || 0, updatedAt || now, day]);
+        updated_at = COALESCE(NULLIF(excluded.updated_at, ''), chats.updated_at),
+        status = COALESCE(excluded.status, chats.status),
+        is_request = CASE WHEN excluded.is_request > 0 THEN 1 ELSE chats.is_request END,
+        raw = COALESCE(excluded.raw, chats.raw)
+    `, [chatId, accountToken, otherUserId || null, otherName || null, avatarUrl || '', lastMessage || '', Number(unreadCount) || 0, updatedAt || now, day, status, isRequest, rawJson]);
   }
 
   getChatsUnreadStats(accountToken) {
@@ -3476,7 +3612,7 @@ class WakieDB {
     return result ? result.count : 0;
   }
 
-  upsertSelfProfile(accountToken, userId, name, age, gender, country, about, avatarUrl, stats) {
+  upsertSelfProfile(accountToken, userId, name, age, gender, country, about, avatarUrl, stats, extra = {}) {
     const now = new Date().toISOString();
     const statsJson = JSON.stringify(stats);
 
@@ -3485,9 +3621,14 @@ class WakieDB {
     this._recordUsername(accountToken, userId, name, now);
     this._recordBio(accountToken, userId, about, now);
 
+    const settingsJson = extra.settings ? JSON.stringify(extra.settings) : null;
+    const showJson = extra.show ? JSON.stringify(extra.show) : null;
+    const paramsJson = extra.params ? JSON.stringify(extra.params) : null;
+    const isPrivate = (extra.is_private === true || extra.is_private === 1) ? 1 : null;
+
     this._run(`
-      INSERT INTO self_profile(user_id, account_token, name, age, gender, country, about, avatar_url, stats, last_updated)
-      VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO self_profile(user_id, account_token, name, age, gender, country, about, avatar_url, stats, settings, is_private, show, params, last_updated)
+      VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(user_id, account_token) DO UPDATE SET
         name = excluded.name,
         age = excluded.age,
@@ -3496,8 +3637,12 @@ class WakieDB {
         about = excluded.about,
         avatar_url = excluded.avatar_url,
         stats = excluded.stats,
+        settings = COALESCE(excluded.settings, self_profile.settings),
+        is_private = COALESCE(excluded.is_private, self_profile.is_private),
+        show = COALESCE(excluded.show, self_profile.show),
+        params = COALESCE(excluded.params, self_profile.params),
         last_updated = excluded.last_updated
-    `, [userId, accountToken, name, age, gender, country, about, avatarUrl, statsJson, now]);
+    `, [userId, accountToken, name, age, gender, country, about, avatarUrl, statsJson, settingsJson, isPrivate, showJson, paramsJson, now]);
   }
 
   getSelfProfile(accountToken) {
@@ -3512,6 +3657,27 @@ class WakieDB {
         row.stats = JSON.parse(row.stats);
       } catch (e) {
         row.stats = {};
+      }
+    }
+    if (row && row.settings) {
+      try {
+        row.settings = JSON.parse(row.settings);
+      } catch (e) {
+        row.settings = null;
+      }
+    }
+    if (row && row.show) {
+      try {
+        row.show = JSON.parse(row.show);
+      } catch (e) {
+        row.show = null;
+      }
+    }
+    if (row && row.params) {
+      try {
+        row.params = JSON.parse(row.params);
+      } catch (e) {
+        row.params = null;
       }
     }
     return row;
@@ -3892,16 +4058,19 @@ class WakieDB {
 
     let count = 0;
     for (const { item, f } of normalizedList) {
+      // Pending fave request: is_request flag set by Wakie, or unconfirmed with a created date.
+      const isRequestFlag = (item && (item.is_request === true || item.is_request === 1)) ? 1
+        : (!item?.confirmed && Boolean(item?.created)) ? 1 : 0;
       this.db.run(`
         INSERT INTO faves (
           account_token, direction, user_id, fave_id, name, avatar_url, gender, age,
           country, status, timezone, languages, rating_value, rating_count, in_faves,
-          fave_created_at, confirmed_at, raw, fetched_at, fetched_date
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          fave_created_at, confirmed_at, is_request, raw, fetched_at, fetched_date
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `, [
         accountToken, direction, f.user_id, f.fave_id, f.name, f.avatar_url, f.gender, f.age,
         f.country, f.status, f.timezone, f.languages, f.rating_value, f.rating_count, f.in_faves,
-        f.fave_created_at, f.confirmed_at, f.raw, now, day
+        f.fave_created_at, f.confirmed_at, isRequestFlag, f.raw, now, day
       ]);
 
       // Keep the global users table populated for profile pages, but NEVER touch
@@ -3967,13 +4136,18 @@ class WakieDB {
     return { ...row, languages, raw };
   }
 
-  getFaves(accountToken, direction = null, search = null) {
+  getFaves(accountToken, direction = null, search = null, { requestStatus = null } = {}) {
     if (!accountToken) return [];
     const conditions = ['f.account_token = ?'];
     const params = [accountToken];
     if (direction) {
       conditions.push('f.direction = ?');
       params.push(direction);
+    }
+    if (requestStatus === 'pending') {
+      conditions.push('COALESCE(f.is_request, 0) = 1');
+    } else if (requestStatus === 'confirmed') {
+      conditions.push('COALESCE(f.is_request, 0) = 0');
     }
     const term = typeof search === 'string' ? search.trim() : '';
     if (term) {
@@ -4214,8 +4388,15 @@ class WakieDB {
     const params = [accountToken];
 
     if (type && type !== 'all') {
-      conditions.push('n.content_type = ?');
-      params.push(type);
+      // Supports comma-separated types for merged tabs (e.g. "topic_comment,topic_comment_quote")
+      const types = String(type).split(',').map((t) => t.trim()).filter(Boolean);
+      if (types.length === 1) {
+        conditions.push('n.content_type = ?');
+        params.push(types[0]);
+      } else if (types.length > 1) {
+        conditions.push(`n.content_type IN (${types.map(() => '?').join(',')})`);
+        params.push(...types);
+      }
     }
     if (status && status !== 'all') {
       conditions.push('n.status = ?');
@@ -4260,11 +4441,30 @@ class WakieDB {
       stats.by_type[row.content_type] = { count, unread };
       stats.total += count;
       stats.unread += unread;
+
     }
     return stats;
   }
 
   // ==================== Watch users & activity feed (ADDON) ====================
+
+  // #13/32: mark notifications read locally (all, or specific ids).
+  markNotificationsRead(accountToken, ids = null) {
+    if (!accountToken) return 0;
+    if (ids && ids.length) {
+      const placeholders = ids.map(() => '?').join(',');
+      this._run(
+        `UPDATE notifications SET status = 'read', read_at = COALESCE(read_at, ?) WHERE account_token = ? AND notification_id IN (${placeholders})`,
+        [new Date().toISOString(), accountToken, ...ids]
+      );
+      return ids.length;
+    }
+    this._run(
+      "UPDATE notifications SET status = 'read', read_at = COALESCE(read_at, ?) WHERE account_token = ? AND (status IS NULL OR status != 'read')",
+      [new Date().toISOString(), accountToken]
+    );
+    return this.getNotificationStats(accountToken).total;
+  }
 
   _parseWatchActivityRow(row) {
     if (!row) return row;

@@ -321,6 +321,16 @@ function parseSingleTopic(tracker, topic, feedType = "live") {
   const created = topic.created || topicContent.created || new Date().toISOString();
   const attachments = extractTopicAttachments(topicContent, topic);
 
+  // Boost & custom background features: topic.is_boosted marks a promoted topic;
+  // the author's background_color (int) / background_image (Wakie Plus custom bg)
+  // define the custom background the Wakie app renders behind boosted cards.
+  const isBoosted = Boolean(topicContent.is_boosted || topic.is_boosted);
+  const backgroundColor = Number(author.background_color ?? wrapperAuthor.background_color ?? 0) || 0;
+  const backgroundImageRaw = author.background_image || wrapperAuthor.background_image || null;
+  const backgroundImage = (typeof backgroundImageRaw === 'string' && backgroundImageRaw.trim())
+    ? backgroundImageRaw.replace('{size}', '660')
+    : null;
+
   const accountToken = tracker.getActiveAccount();
   let topicsCount = 1;
   const inFaves = author.in_faves === 'yes' || wrapperAuthor.in_faves === 'yes';
@@ -348,7 +358,8 @@ function parseSingleTopic(tracker, topic, feedType = "live") {
     comments,
     feedType,
     created,
-    attachments
+    attachments,
+    { isBoosted, backgroundColor, backgroundImage }
   );
 
   if (accountToken && topicContent.likes && typeof topicContent.likes === 'object') {
@@ -364,6 +375,10 @@ function parseSingleTopic(tracker, topic, feedType = "live") {
     );
   }
 
+  // Change tracking only: when a My topic appears on any feed with changed
+  // comment/like/react counters, flag it in memory. NO automatic network sync —
+  // the DB diff (topics.synced_*_count) is surfaced as pending_changes and the
+  // user triggers the detail fetch via the manual My Topics sync (pause/resume).
   if (
     accountToken &&
     (feedType === 'my' || (aid && tracker.selfUserId && aid === tracker.selfUserId)) &&
@@ -391,7 +406,10 @@ function parseSingleTopic(tracker, topic, feedType = "live") {
     comments: comments,
     feed_type: feedType,
     attachments: attachments,
-    created_at: created
+    created_at: created,
+    is_boosted: isBoosted ? 1 : 0,
+    background_color: backgroundColor,
+    background_image: backgroundImage,
   };
 
   if (accountToken && aid && tracker.isWatchingUser && tracker.isWatchingUser(aid)) {

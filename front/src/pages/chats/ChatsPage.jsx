@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { chatsApi, resolveWakieImageUrl } from '../../services/api';
 import { ChatCard } from '../../components/chats';
-import { Avatar, Button, Input, PageLoader, EmptyState, ImageModal, ScrollTopButton} from '../../components/ui';
+import { Avatar, Button, Input, PageLoader, EmptyState, ImageModal, ScrollTopButton, FetchFromWakieIcon } from '../../components/ui';
 
 export function ChatsPage() {
   const { refreshKey, connected, fetchStatus } = useApp();
@@ -252,17 +252,21 @@ export function ChatsPage() {
                 type="button"
                 onClick={handleRefreshChats}
                 disabled={refreshing || loadingAll}
-                className="px-3 py-1.5 text-sm font-medium rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50"
+                title="Fetch chat list from Wakie (cloud)"
+                className="px-3 py-1.5 text-sm font-medium rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50 inline-flex items-center gap-1.5"
               >
-                {refreshing ? 'Refreshing...' : 'Refresh from Server'}
+                <FetchFromWakieIcon className="w-4 h-4" />
+                {refreshing ? 'Fetching…' : 'Fetch Chats'}
               </button>
               <button
                 type="button"
                 onClick={handleFetchOlder}
                 disabled={loadingMore || loadingAll}
-                className="px-3 py-1.5 text-sm font-medium rounded-lg bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                title="Fetch older chats from Wakie (cloud)"
+                className="px-3 py-1.5 text-sm font-medium rounded-lg bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 disabled:opacity-50 inline-flex items-center gap-1.5"
               >
-                {loadingMore ? 'Fetching...' : 'Fetch Older'}
+                <FetchFromWakieIcon className="w-4 h-4" />
+                {loadingMore ? 'Fetching…' : 'Fetch Older'}
               </button>
               <Button
                 size="sm"
@@ -360,8 +364,10 @@ export function ChatsPage() {
                   onClick={handleFetchOlder}
                   loading={loadingMore}
                   disabled={loadingAll}
+                  title="Fetch older chats from Wakie (cloud)"
                 >
-                  Fetch Older from Server
+                  <FetchFromWakieIcon className="w-4 h-4" />
+                  Fetch Older
                 </Button>
               )}
               {connected && (
