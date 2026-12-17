@@ -48,7 +48,12 @@ export function UserCard({ user, onClick, onFavoriteChange }) {
               </svg>
               {user.topics_found || 0} topics
             </span>
-            <span>Last seen: {formatDate(user.last_seen)}</span>
+            <span
+              className="text-amber-600"
+              title="App database last seen (Wakie profile last seen is shown on the user profile page when available)"
+            >
+              App last seen: {formatDate(user.last_seen)}
+            </span>
           </div>
         </div>
       </div>

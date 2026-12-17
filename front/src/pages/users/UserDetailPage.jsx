@@ -330,6 +330,8 @@ export function UserDetailPage() {
   const activeFavesError = favesError[favesDir];
   const pictureHistory = avatarHistory?.history || [];
   const pictureKept = Boolean(avatarHistory?.kept);
+  const wakieLastSeen = profileRaw?.last_seen || null;
+  const appLastSeen = user.last_seen || null;
 
   const toggleAvatarKeep = async () => {
     setAvatarKeepSaving(true);
@@ -432,7 +434,21 @@ export function UserDetailPage() {
 
             <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2 text-xs text-gray-500">
               {languages && <span>Languages: {languages}</span>}
-              {profileRaw?.last_seen && <span>Last seen: {fmtDateTime(profileRaw.last_seen)}</span>}
+              {wakieLastSeen ? (
+                <span
+                  className="text-emerald-700 font-medium"
+                  title="Last seen reported by Wakie in this user's public profile"
+                >
+                  Last seen (Wakie): {fmtDateTime(wakieLastSeen)}
+                </span>
+              ) : appLastSeen ? (
+                <span
+                  className="text-amber-700 font-medium"
+                  title="Wakie profile did not provide last seen; this is the last time the app database tracked this user"
+                >
+                  Last seen (app DB): {fmtDateTime(appLastSeen)}
+                </span>
+              ) : null}
               {profileRaw?.timezone && <span>Timezone: {profileRaw.timezone}</span>}
               {canShowBirthday && <span>Birthday: {profileRaw.birthday}</span>}
               <span>Stored topics: {user.topics_found || 0}</span>
