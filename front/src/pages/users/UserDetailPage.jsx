@@ -75,7 +75,7 @@ function PrivacyLock({ text }) {
 export function UserDetailPage() {
   const { userId } = useParams();
   const navigate = useNavigate();
-  const { refreshKey, connected } = useApp();
+  const { refreshKey, connected, stealthMode } = useApp();
 
   const [loading, setLoading] = useState(true);
   const [user, setUser] = useState(null);
@@ -85,6 +85,8 @@ export function UserDetailPage() {
   const [capabilities, setCapabilities] = useState(null);
   const [profileSource, setProfileSource] = useState('');
   const [profileError, setProfileError] = useState(null);
+  const [stealthBlocked, setStealthBlocked] = useState(false);
+  const [refreshingProfile, setRefreshingProfile] = useState(false);
 
   const [avatarHistory, setAvatarHistory] = useState(null);
   const [avatarHistoryLoading, setAvatarHistoryLoading] = useState(false);
@@ -133,12 +135,13 @@ export function UserDetailPage() {
       setTopics(topicsData.topics || []);
 
       try {
-        const pdata = await usersApi.getProfile(userId, connected);
+        const pdata = await usersApi.getProfile(userId, connected && !stealthMode, false);
         setProfileRow(pdata.profile || null);
         setProfileRaw(pdata.raw || null);
         setCapabilities(pdata.capabilities || null);
         setProfileSource(pdata.source || '');
         setProfileError(pdata.live_error?.error || null);
+        setStealthBlocked(Boolean(pdata.stealth_blocked));
 
         if (!baseUser && pdata.profile) {
           const row = pdata.profile;
@@ -163,7 +166,33 @@ export function UserDetailPage() {
     } finally {
       setLoading(false);
     }
-  }, [userId, connected]);
+  }, [userId, connected, stealthMode]);
+
+  const handleExplicitRefreshProfile = useCallback(async () => {
+    if (!userId || refreshingProfile) return;
+    setRefreshingProfile(true);
+    setProfileError(null);
+    try {
+      const pdata = await usersApi.getProfile(userId, true, true);
+      setProfileRow(pdata.profile || null);
+      setProfileRaw(pdata.raw || null);
+      setCapabilities(pdata.capabilities || null);
+      setProfileSource(pdata.source || '');
+      setProfileError(pdata.live_error?.error || null);
+      setStealthBlocked(Boolean(pdata.stealth_blocked));
+      const [userData, topicsData] = await Promise.all([
+        usersApi.getById(userId),
+        topicsApi.get({ user_id: userId, limit: 100 }),
+      ]);
+      if (userData?.user) setUser(userData.user);
+      if (topicsData?.topics) setTopics(topicsData.topics);
+    } catch (err) {
+      console.error('Failed to refresh public profile:', err);
+      setProfileError(err.message || 'request_failed');
+    } finally {
+      setRefreshingProfile(false);
+    }
+  }, [userId, refreshingProfile]);
 
   const loadAvatarHistory = useCallback(async () => {
     if (!userId) return;
@@ -224,6 +253,7 @@ export function UserDetailPage() {
     setProfileRaw(null);
     setCapabilities(null);
     setProfileError(null);
+    setStealthBlocked(false);
     setAvatarHistory(null);
     setAvatarHistoryError(null);
     setUsernameHistory(null);
@@ -259,12 +289,12 @@ export function UserDetailPage() {
     loadBioHistory();
   }, [loadAvatarHistory, loadUsernameHistory, loadBioHistory, refreshKey]);
 
-  const loadClubs = useCallback(async () => {
+  const loadClubs = useCallback(async (force = false) => {
     if (!userId) return;
     setClubsLoading(true);
     setClubsError(null);
     try {
-      const data = await usersApi.getProfileClubs(userId);
+      const data = await usersApi.getProfileClubs(userId, force);
       setClubs(data.clubs || []);
     } catch (err) {
       console.error('Failed to fetch profile clubs:', err);
@@ -275,13 +305,13 @@ export function UserDetailPage() {
     }
   }, [userId]);
 
-  const loadFaves = useCallback(async (dir, reset = false) => {
+  const loadFaves = useCallback(async (dir, reset = false, force = false) => {
     if (!userId) return;
     setFavesLoadingDir((prev) => ({ ...prev, [dir]: true }));
     setFavesError((prev) => ({ ...prev, [dir]: null }));
     try {
       const lastId = reset ? null : favesCursors[dir];
-      const data = await usersApi.getProfileFaves(userId, dir, lastId, 50);
+      const data = await usersApi.getProfileFaves(userId, dir, lastId, 50, force);
       const items = data.faves || [];
       setFavesByDir((prev) => ({
         ...prev,
@@ -297,13 +327,13 @@ export function UserDetailPage() {
     }
   }, [userId, favesCursors]);
 
-  const loadTopicsLive = useCallback(async (reset = false) => {
+  const loadTopicsLive = useCallback(async (reset = false, force = false) => {
     if (!userId) return;
     setFetchingTopics(true);
     setTopicsError(null);
     try {
       const lastId = reset ? null : (topics[topics.length - 1]?.topic_id || null);
-      const data = await usersApi.getProfileTopics(userId, lastId, 20);
+      const data = await usersApi.getProfileTopics(userId, lastId, 20, force);
       const topicsData = await topicsApi.get({ user_id: userId, limit: 100 });
       setTopics(topicsData.topics || []);
       if (data.hasMore === false && (topicsData.topics || []).length === 0) {
@@ -317,21 +347,21 @@ export function UserDetailPage() {
     }
   }, [userId, topics]);
 
-  // Auto-load allowed public sections once per opened profile when connected.
+  // Auto-load allowed public sections once per opened profile when connected (skipped in Stealth Mode).
   useEffect(() => {
-    if (!userId || !connected || !capabilities) return;
+    if (!userId || !connected || !capabilities || stealthMode) return;
     if (autoLoadedForRef.current === userId) return;
     autoLoadedForRef.current = userId;
 
-    if (capabilities.can_view_clubs && clubs === null) loadClubs();
+    if (capabilities.can_view_clubs && clubs === null) loadClubs(false);
     if (capabilities.can_view_faves) {
-      loadFaves('received', true);
-      loadFaves('sent', true);
+      loadFaves('received', true, false);
+      loadFaves('sent', true, false);
     }
     if (capabilities.can_view_topics && Number(profileRaw?.stats?.topics || 0) > 0) {
-      loadTopicsLive(true);
+      loadTopicsLive(true, false);
     }
-  }, [userId, connected, capabilities, profileRaw, clubs, loadClubs, loadFaves, loadTopicsLive]);
+  }, [userId, connected, stealthMode, capabilities, profileRaw, clubs, loadClubs, loadFaves, loadTopicsLive]);
 
   const stats = profileRaw?.stats || profileRow?.stats || {};
   const customInfo = useMemo(() => {
@@ -372,13 +402,16 @@ export function UserDetailPage() {
 
   const displayName = profileRaw?.name || user.name || 'Unknown';
   const avatarUrl = profileRow?.avatar_url || user.avatar_url || '';
-  const about = profileRaw ? profileRaw.about : '';
+  const about = profileRaw ? profileRaw.about : (user.bio || '');
   const age = profileRaw ? profileRaw.age : user.age;
   const country = profileRaw
     ? (profileRaw.country && (profileRaw.country.title || profileRaw.country.a2) || profileRaw.country)
     : user.country;
   const gender = profileRaw?.gender || user.gender || '';
-  const languages = languageLabel(profileRaw?.user_languages);
+  const userStatus = profileRaw?.status || user.status || '';
+  const ratingVal = profileRaw?.rating ? Number(profileRaw.rating.value || 0) : Number(user.rating_value || 0);
+  const ratingCnt = profileRaw?.rating ? Number(profileRaw.rating.count || 0) : Number(user.rating_count || 0);
+  const languages = languageLabel(profileRaw?.user_languages || user.languages);
   const showList = capabilities?.show || [];
   const isPrivate = Boolean(capabilities?.is_private);
   // Raw `birthday` can be populated even when age is hidden (e.g. public show: []),
@@ -398,7 +431,7 @@ export function UserDetailPage() {
   const nameHistory = usernameHistory?.history || [];
   const bioHistoryList = bioHistory?.history || [];
   const pastNames = nameHistory.filter((n) => !n.is_current).map((n) => n.name).filter(Boolean);
-  const wakieLastSeen = profileRaw?.last_seen || null;
+  const wakieLastSeen = profileRaw?.last_seen || user.wakie_last_seen || null;
   const appLastSeen = user.last_seen || null;
 
   const toggleAvatarKeep = async () => {
@@ -512,6 +545,22 @@ export function UserDetailPage() {
               >
                 {watching ? '★ Watching' : '☆ Watch user'}
               </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={handleExplicitRefreshProfile}
+                loading={refreshingProfile}
+                disabled={!connected}
+                title={
+                  !connected
+                    ? 'Connect to Wakie first to visit and refresh this user profile'
+                    : (stealthMode
+                        ? 'Explicit Refresh: visits this profile on Wakie and updates stored data even while Stealth Mode is ON'
+                        : 'Refresh public profile from Wakie')
+                }
+              >
+                ↻ Refresh profile
+              </Button>
               {isPrivate && <Badge variant="warning">Private profile</Badge>}
               {profileRaw?.in_faves === 'yes' && <Badge variant="primary">In my faves</Badge>}
               {profileRaw?.name_hidden && <Badge variant="default">Name hidden</Badge>}
@@ -527,16 +576,20 @@ export function UserDetailPage() {
               {gender && <Badge variant="default">{gender}</Badge>}
               {age !== null && age !== undefined && age !== '' && <Badge variant="info">{age} yrs</Badge>}
               {country && <Badge variant="default">{country}</Badge>}
-              {profileRaw?.status && <Badge variant={profileRaw.status === 'online' ? 'success' : 'default'}>{profileRaw.status}</Badge>}
-              {profileRaw?.rating && Number(profileRaw.rating.count) > 0 && (
-                <span className="text-sm text-gray-500">★ {Number(profileRaw.rating.value).toFixed(1)} ({profileRaw.rating.count})</span>
+              {userStatus && <Badge variant={userStatus === 'online' ? 'success' : 'default'}>{userStatus}</Badge>}
+              {ratingCnt > 0 && (
+                <span className="text-sm text-gray-500">★ {ratingVal.toFixed(1)} ({ratingCnt})</span>
               )}
             </div>
 
             {about ? (
               <p className="text-sm text-gray-700 mt-3 whitespace-pre-wrap">{about}</p>
             ) : (
-              <p className="text-xs text-gray-400 mt-3">{profileRaw ? 'No public about text.' : 'Connect to load full public profile from Wakie.'}</p>
+              <p className="text-xs text-gray-400 mt-3">
+                {profileRaw
+                  ? 'No public about text.'
+                  : (stealthMode ? 'Showing stored DB info (Stealth Mode ON). Click ↻ Refresh profile to visit on Wakie.' : 'Connect to load full public profile from Wakie.')}
+              </p>
             )}
 
             <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2 text-xs text-gray-500">
@@ -608,6 +661,18 @@ export function UserDetailPage() {
         )}
 
         <div className="mt-4 space-y-2">
+          {(stealthMode || stealthBlocked) && (
+            <div className="text-xs text-purple-800 bg-purple-50 border border-purple-200 rounded-lg px-3 py-2 flex items-center justify-between gap-2 flex-wrap">
+              <span>
+                🥷 <strong>Stealth Mode is ON</strong> — opened stored local DB data without sending a live profile visit.
+              </span>
+              {connected && (
+                <Button size="sm" variant="outline" onClick={handleExplicitRefreshProfile} loading={refreshingProfile}>
+                  ↻ Visit &amp; Refresh now
+                </Button>
+              )}
+            </div>
+          )}
           {profileError && (
             <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
               {profileRow
@@ -837,13 +902,19 @@ export function UserDetailPage() {
       <Card
         title="Clubs"
         actions={connected && capabilities?.can_view_clubs && (
-          <Button size="sm" variant="ghost" onClick={loadClubs} loading={clubsLoading}>
+          <Button size="sm" variant="ghost" onClick={() => loadClubs(true)} loading={clubsLoading}>
             Refresh
           </Button>
         )}
       >
         {!capabilities ? (
-          <PrivacyLock text={connected ? 'Loading profile capabilities…' : 'Connect to Wakie to load this user’s profile and clubs.'} />
+          <PrivacyLock
+            text={
+              stealthMode
+                ? 'Stealth Mode is ON — click ↻ Refresh profile above to check clubs on Wakie.'
+                : (connected ? 'Loading profile capabilities…' : 'Connect to Wakie to load this user’s profile and clubs.')
+            }
+          />
         ) : !capabilities.can_view_clubs ? (
           <PrivacyLock
             text={isPrivate
@@ -854,8 +925,12 @@ export function UserDetailPage() {
           <div className="py-4 flex justify-center"><Loader /></div>
         ) : clubsError ? (
           <PrivacyLock text={`Could not load clubs: ${errorText(clubsError)}`} />
-        ) : !connected && clubs === null ? (
-          <PrivacyLock text="Connect to Wakie to load this user’s profile clubs." />
+        ) : clubs === null ? (
+          <PrivacyLock
+            text={stealthMode
+              ? 'Stealth Mode is ON — click Refresh above to load clubs from Wakie.'
+              : 'Connect to Wakie to load this user’s profile clubs.'}
+          />
         ) : (clubs || []).length === 0 ? (
           <p className="text-sm text-gray-500">No profile clubs to show.</p>
         ) : (
@@ -886,7 +961,13 @@ export function UserDetailPage() {
 
       <Card title="Faves">
         {!capabilities ? (
-          <PrivacyLock text={connected ? 'Loading profile capabilities…' : 'Connect to Wakie to load this user’s fave lists.'} />
+          <PrivacyLock
+            text={
+              stealthMode
+                ? 'Stealth Mode is ON — click ↻ Refresh profile above to check fave lists on Wakie.'
+                : (connected ? 'Loading profile capabilities…' : 'Connect to Wakie to load this user’s fave lists.')
+            }
+          />
         ) : !capabilities.can_view_faves ? (
           <PrivacyLock
             text={isPrivate
@@ -908,7 +989,7 @@ export function UserDetailPage() {
                 <Button
                   size="sm"
                   variant="ghost"
-                  onClick={() => loadFaves(favesDir, true)}
+                  onClick={() => loadFaves(favesDir, true, true)}
                   loading={activeFavesLoading}
                 >
                   Refresh
@@ -918,6 +999,8 @@ export function UserDetailPage() {
 
             {!connected && activeFaves.length === 0 ? (
               <div className="mt-3"><PrivacyLock text="Connect to Wakie to load this user’s fave lists." /></div>
+            ) : stealthMode && activeFaves.length === 0 && !activeFavesLoading && !activeFavesError ? (
+              <div className="mt-3"><PrivacyLock text="Stealth Mode is ON — click Refresh above to load fave lists from Wakie." /></div>
             ) : activeFavesError ? (
               <div className="mt-3"><PrivacyLock text={`Could not load faves: ${errorText(activeFavesError)}`} /></div>
             ) : activeFavesLoading && activeFaves.length === 0 ? (
@@ -958,7 +1041,7 @@ export function UserDetailPage() {
                       size="sm"
                       variant="primary"
                       loading={activeFavesLoading}
-                      onClick={() => loadFaves(favesDir, false)}
+                      onClick={() => loadFaves(favesDir, false, true)}
                     >
                       Load more {favesDir === 'received' ? 'Faved By' : 'Their Faves'}
                     </Button>
@@ -978,7 +1061,7 @@ export function UserDetailPage() {
             {topics.length > 0 && <span className="ml-2 text-xs text-gray-500 font-normal">{topics.length} stored</span>}
           </h3>
           {connected && capabilities?.can_view_topics && (
-            <Button size="sm" variant="primary" onClick={() => loadTopicsLive(false)} loading={fetchingTopics}>
+            <Button size="sm" variant="primary" onClick={() => loadTopicsLive(false, true)} loading={fetchingTopics}>
               Fetch Topics from Server
             </Button>
           )}

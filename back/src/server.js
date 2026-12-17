@@ -74,6 +74,7 @@ app.get('/status', (req, res) => {
   sendJson(res, {
     connected: tracker.isConnected,
     mode: tracker.isConnected ? 'online' : 'offline',
+    stealth_mode: tracker.isStealthMode(),
     active_token: tracker.getActiveAccount(),
     self_user_id: tracker.selfUserId || tracker.getProfile()?.user_id || '',
     chats_count: tracker.getChatsCount(),
@@ -359,16 +360,17 @@ function apiErrorStatus(r) {
   const code = r?.error || r?.code || '';
   if (code === 'offline') return 503;
   if (code === 'timeout') return 504;
-  if (code === 'access_forbidden' || code === 'user_denied') return 403;
+  if (code === 'stealth_mode' || code === 'access_forbidden' || code === 'user_denied') return 403;
   return 400;
 }
 
 app.get('/user_profile', async (req, res) => {
-  const { user_id, live } = req.query;
+  const { user_id, live, force } = req.query;
   if (!user_id) return sendJson(res, { error: 'user_id required' }, 400);
   const fetchLive = live !== '0' && live !== 'false';
+  const isForce = force === '1' || force === 'true';
   try {
-    const result = await tracker.getUserProfileForApi(user_id, fetchLive);
+    const result = await tracker.getUserProfileForApi(user_id, fetchLive, { force: isForce });
     const row = result.profile;
     if (row) applyAvatarUrl(row, ['user_id'], tracker.getCurrentAvatarMap());
     const profile = row?.profile || null;
@@ -378,6 +380,8 @@ app.get('/user_profile', async (req, res) => {
       capabilities: profileCapabilities(row),
       source: result.source,
       live_error: result.live_error || null,
+      stealth_mode: tracker.isStealthMode(),
+      stealth_blocked: Boolean(result.stealth_blocked),
     });
   } catch (e) {
     sendJson(res, { error: e.code || 'request_failed', message: e.message }, 500);
@@ -385,10 +389,11 @@ app.get('/user_profile', async (req, res) => {
 });
 
 app.get('/user_profile/clubs', async (req, res) => {
-  const { user_id } = req.query;
+  const { user_id, force } = req.query;
   if (!user_id) return sendJson(res, { error: 'user_id required' }, 400);
+  const isForce = force === '1' || force === 'true';
   try {
-    const r = await tracker.fetchPublicClubs(user_id);
+    const r = await tracker.fetchPublicClubs(user_id, { force: isForce });
     if (!r.ok) return sendJson(res, r, apiErrorStatus(r));
     sendJson(res, r);
   } catch (e) {
@@ -398,10 +403,11 @@ app.get('/user_profile/clubs', async (req, res) => {
 });
 
 app.get('/user_profile/faves', async (req, res) => {
-  const { user_id, direction, last_id, limit } = req.query;
+  const { user_id, direction, last_id, limit, force } = req.query;
   if (!user_id) return sendJson(res, { error: 'user_id required' }, 400);
+  const isForce = force === '1' || force === 'true';
   try {
-    const r = await tracker.fetchPublicFaves(user_id, direction || 'received', last_id || null, parseInt(limit) || 50);
+    const r = await tracker.fetchPublicFaves(user_id, direction || 'received', last_id || null, parseInt(limit) || 50, { force: isForce });
     if (!r.ok) return sendJson(res, r, apiErrorStatus(r));
     applyAvatarUrls(r.faves || [], ['user_id'], tracker.getCurrentAvatarMap());
     sendJson(res, r);
@@ -412,10 +418,11 @@ app.get('/user_profile/faves', async (req, res) => {
 });
 
 app.get('/user_profile/topics', async (req, res) => {
-  const { user_id, last_id, limit } = req.query;
+  const { user_id, last_id, limit, force } = req.query;
   if (!user_id) return sendJson(res, { error: 'user_id required' }, 400);
+  const isForce = force === '1' || force === 'true';
   try {
-    const r = await tracker.fetchPublicTopics(user_id, last_id || null, parseInt(limit) || 20);
+    const r = await tracker.fetchPublicTopics(user_id, last_id || null, parseInt(limit) || 20, { force: isForce });
     if (!r.ok) return sendJson(res, r, apiErrorStatus(r));
     applyAvatarUrls(r.topics || [], ['author_id'], tracker.getCurrentAvatarMap());
     sendJson(res, r);
@@ -778,11 +785,12 @@ app.post('/load_user_topics', (req, res) => {
   if (!tracker.isConnected || !tracker.ws) {
     return sendJson(res, { error: 'WebSocket not connected. Please connect first.' }, 503);
   }
-  const { user_id, last_id, limit } = req.body || {};
+  const { user_id, last_id, limit, force } = req.body || {};
   if (!user_id) {
     return sendJson(res, { error: 'user_id required' }, 400);
   }
-  tracker.fetchUserTopics(user_id, last_id || null, limit || 20);
+  const r = tracker.fetchUserTopics(user_id, last_id || null, limit || 20, { force: Boolean(force) });
+  if (r && r.ok === false) return sendJson(res, r, apiErrorStatus(r));
   sendJson(res, { result: 'user_topics_requested', user_id });
 });
 
@@ -1136,12 +1144,25 @@ app.post('/load_messages', async (req, res) => {
   sendJson(res, { result: 'messages_load_requested' });
 });
 
+app.post('/stealth_mode', (req, res) => {
+  const { enabled } = req.body || {};
+  const next = typeof enabled === 'boolean'
+    ? enabled
+    : (enabled === '1' || enabled === 'true' ? true : !tracker.isStealthMode());
+  const saved = tracker.setStealthMode(next);
+  sendJson(res, { ok: true, stealth_mode: saved });
+});
+
 app.post('/settings', (req, res) => {
-  for (const [key, value] of Object.entries(req.body)) {
-    tracker.db.setSetting(key, String(value));
+  for (const [key, value] of Object.entries(req.body || {})) {
+    if (key === 'stealth_mode') {
+      tracker.setStealthMode(value === true || value === 'true' || value === '1');
+    } else {
+      tracker.db.setSetting(key, String(value));
+    }
   }
 
-  sendJson(res, { result: 'saved' });
+  sendJson(res, { result: 'saved', stealth_mode: tracker.isStealthMode() });
 });
 
 app.post('/clear_topics', (req, res) => {

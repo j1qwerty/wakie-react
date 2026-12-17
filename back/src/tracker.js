@@ -173,6 +173,16 @@ class WakieTracker {
     return this.activeAccountToken;
   }
 
+  isStealthMode() {
+    return this.db.getSetting('stealth_mode', '0') === '1';
+  }
+
+  setStealthMode(enabled) {
+    const val = enabled ? '1' : '0';
+    this.db.setSetting('stealth_mode', val);
+    return val === '1';
+  }
+
   logTraffic(direction, data) {
     const timestamp = new Date().toTimeString().split(' ')[0];
     const parsed = typeof data === 'string' ? JSON.parse(data) : data;
@@ -769,8 +779,12 @@ class WakieTracker {
     feedModule.fetchMyTopics(this, this.ws, lastId, limit);
   }
 
-  fetchUserTopics(userId, lastId = null, limit = 20) {
+  fetchUserTopics(userId, lastId = null, limit = 20, { force = false } = {}) {
+    if (this.isStealthMode() && !force) {
+      return { ok: false, error: 'stealth_mode', message: 'Stealth Mode is ON — click Refresh to load user topics.' };
+    }
     feedModule.fetchUserTopics(this, this.ws, userId, lastId, limit);
+    return { ok: true };
   }
 
   // ==================== On-demand public profile API ====================
@@ -811,8 +825,15 @@ class WakieTracker {
     return { ok: false, error: code, message };
   }
 
-  async fetchPublicProfile(userId) {
+  async fetchPublicProfile(userId, { force = false } = {}) {
     if (!userId) return { ok: false, error: 'user_id_required' };
+    if (this.isStealthMode() && !force) {
+      return {
+        ok: false,
+        error: 'stealth_mode',
+        message: 'Stealth Mode is ON — live profile visit blocked. Click Refresh to visit explicitly.',
+      };
+    }
     const res = await this.apiRequest('user.get_profile', { id: userId });
     if (res && res.ok === false) return this._apiError(res);
     const profile = res && res.content && typeof res.content === 'object' ? res.content : null;
@@ -821,29 +842,38 @@ class WakieTracker {
     return { ok: true, profile };
   }
 
-  async getUserProfileForApi(userId, fetchLive = true) {
+  async getUserProfileForApi(userId, fetchLive = true, { force = false } = {}) {
     const accountToken = this.getActiveAccount();
     const cached = this.db.getUserProfile(accountToken, userId);
-    if (!fetchLive || !this.isConnected || !this.ws) {
-      return { profile: cached, source: cached ? 'cache' : 'none' };
+    const stealthBlocked = this.isStealthMode() && !force;
+    if (!fetchLive || stealthBlocked || !this.isConnected || !this.ws) {
+      return {
+        profile: cached,
+        source: cached ? 'cache' : 'none',
+        stealth_blocked: stealthBlocked,
+      };
     }
     try {
-      const live = await this.fetchPublicProfile(userId);
+      const live = await this.fetchPublicProfile(userId, { force });
       if (live.ok) {
-        return { profile: this.db.getUserProfile(accountToken, userId), source: 'live' };
+        return { profile: this.db.getUserProfile(accountToken, userId), source: 'live', stealth_blocked: false };
       }
-      return { profile: cached, source: cached ? 'cache' : 'none', live_error: live };
+      return { profile: cached, source: cached ? 'cache' : 'none', live_error: live, stealth_blocked: false };
     } catch (e) {
       return {
         profile: cached,
         source: cached ? 'cache' : 'none',
         live_error: { ok: false, error: e.code || 'request_failed', message: e.message },
+        stealth_blocked: false,
       };
     }
   }
 
-  async fetchPublicClubs(userId) {
+  async fetchPublicClubs(userId, { force = false } = {}) {
     if (!userId) return { ok: false, error: 'user_id_required' };
+    if (this.isStealthMode() && !force) {
+      return { ok: false, error: 'stealth_mode', message: 'Stealth Mode is ON — click Refresh to load clubs.' };
+    }
     const res = await this.apiRequest('club.get_user_profile_clubs_list', { user_id: userId });
     if (res && res.ok === false) return this._apiError(res);
     const clubs = Array.isArray(res.content) ? res.content : [];
@@ -878,8 +908,11 @@ class WakieTracker {
     };
   }
 
-  async fetchPublicFaves(userId, direction = 'received', lastId = null, limit = 50) {
+  async fetchPublicFaves(userId, direction = 'received', lastId = null, limit = 50, { force = false } = {}) {
     if (!userId) return { ok: false, error: 'user_id_required' };
+    if (this.isStealthMode() && !force) {
+      return { ok: false, error: 'stealth_mode', message: 'Stealth Mode is ON — click Refresh to load faves.' };
+    }
     const dir = direction === 'sent' ? 'sent' : 'received';
     const action = dir === 'sent' ? 'faves.get_faves_list' : 'faves.get_faved_list';
     const lim = Math.max(1, Math.min(Number(limit) || 50, 50));
@@ -897,8 +930,11 @@ class WakieTracker {
     return { ok: true, direction: dir, faves, nextCursor, hasMore, count: faves.length };
   }
 
-  async fetchPublicTopics(userId, lastId = null, limit = 20) {
+  async fetchPublicTopics(userId, lastId = null, limit = 20, { force = false } = {}) {
     if (!userId) return { ok: false, error: 'user_id_required' };
+    if (this.isStealthMode() && !force) {
+      return { ok: false, error: 'stealth_mode', message: 'Stealth Mode is ON — click Load Topics to fetch live topics.' };
+    }
     const lim = Math.max(1, Math.min(Number(limit) || 20, 50));
     const content = { user_id: userId, direction: 'desc', limit: lim };
     if (lastId) content.last_id = lastId;
@@ -1934,7 +1970,7 @@ class WakieTracker {
     if (!this.isConnected || !this.ws) {
       return { ok: false, error: 'offline', message: 'Connect to Wakie first to visit and refresh this user.' };
     }
-    const res = await this.fetchPublicProfile(userId);
+    const res = await this.fetchPublicProfile(userId, { force: true });
     if (!res.ok) return res;
     const cards = this.getUsersHistory(userId);
     return { ok: true, user: cards[0] || null };

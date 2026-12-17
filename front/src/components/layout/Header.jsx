@@ -60,7 +60,20 @@ const SYNC_LABELS = {
 };
 
 export function Header() {
-  const { connected, mode, activeAccount, accounts, stats, syncing, syncDetails, connect, disconnect } = useApp();
+  const {
+    connected,
+    mode,
+    stealthMode,
+    stealthUpdating,
+    toggleStealthMode,
+    activeAccount,
+    accounts,
+    stats,
+    syncing,
+    syncDetails,
+    connect,
+    disconnect,
+  } = useApp();
 
   const currentAccount = accounts.find(a => a.token === activeAccount);
   const location = useLocation();
@@ -92,6 +105,25 @@ export function Header() {
         </div>
 
         <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={toggleStealthMode}
+            disabled={stealthUpdating}
+            title={
+              stealthMode
+                ? 'Stealth Mode ON: clicking any user only opens stored local DB data (no Wakie profile visit sent unless you explicitly click Refresh).'
+                : 'Stealth Mode OFF: opening a user profile fetches live profile data from Wakie when online. Click to enable Stealth Mode.'
+            }
+            aria-pressed={stealthMode}
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
+              stealthMode
+                ? 'border-purple-300 bg-purple-600 text-white hover:bg-purple-700'
+                : 'border-gray-300 bg-white text-gray-600 hover:bg-gray-100'
+            } ${stealthUpdating ? 'opacity-60' : ''}`}
+          >
+            <span aria-hidden="true">{stealthMode ? '🥷' : '👁'}</span>
+            <span>{stealthMode ? 'Stealth ON' : 'Stealth OFF'}</span>
+          </button>
           {syncing && (
             <div
               className="flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-700"

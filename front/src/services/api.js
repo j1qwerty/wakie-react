@@ -80,6 +80,7 @@ export function getDownloadImageUrl(url, name = 'wakie_image') {
 export const statusApi = {
   get: () => api.get('/status'),
   getConfig: () => api.get('/config'),
+  setStealthMode: (enabled) => api.post('/stealth_mode', { enabled: Boolean(enabled) }),
 };
 
 export const topicsApi = {
@@ -117,14 +118,16 @@ export const usersApi = {
   getHistory: (userId = null) => api.get('/users/history', userId ? { user_id: userId } : {}),
   refreshHistoryCard: (userId) => api.post('/users/history/refresh', { user_id: userId }),
   getById: (userId) => api.get('/user_detail', { user_id: userId }),
-  getProfile: (userId, live = true) => api.get('/user_profile', { user_id: userId, live: live ? '1' : '0' }),
-  getProfileClubs: (userId) => api.get('/user_profile/clubs', { user_id: userId }),
-  getProfileFaves: (userId, direction = 'received', lastId = null, limit = 50) =>
-    api.get('/user_profile/faves', { user_id: userId, direction, last_id: lastId, limit }),
-  getProfileTopics: (userId, lastId = null, limit = 20) =>
-    api.get('/user_profile/topics', { user_id: userId, last_id: lastId, limit }),
-  loadTopics: (userId, lastId = null, limit = 20) =>
-    api.post('/load_user_topics', { user_id: userId, last_id: lastId, limit }),
+  getProfile: (userId, live = true, force = false) =>
+    api.get('/user_profile', { user_id: userId, live: live ? '1' : '0', ...(force ? { force: '1' } : {}) }),
+  getProfileClubs: (userId, force = false) =>
+    api.get('/user_profile/clubs', { user_id: userId, ...(force ? { force: '1' } : {}) }),
+  getProfileFaves: (userId, direction = 'received', lastId = null, limit = 50, force = false) =>
+    api.get('/user_profile/faves', { user_id: userId, direction, last_id: lastId, limit, ...(force ? { force: '1' } : {}) }),
+  getProfileTopics: (userId, lastId = null, limit = 20, force = false) =>
+    api.get('/user_profile/topics', { user_id: userId, last_id: lastId, limit, ...(force ? { force: '1' } : {}) }),
+  loadTopics: (userId, lastId = null, limit = 20, force = false) =>
+    api.post('/load_user_topics', { user_id: userId, last_id: lastId, limit, ...(force ? { force: true } : {}) }),
   setFavorite: (userId, isFavorite, meta = {}) =>
     api.post('/users/favorite', { user_id: userId, is_favorite: isFavorite, ...meta }),
   getByDate: (fromDate, toDate) =>

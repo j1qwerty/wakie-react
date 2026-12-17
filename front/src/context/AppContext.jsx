@@ -24,6 +24,8 @@ export function AppProvider({ children }) {
   const [accounts, setAccounts] = useState([]);
   const [config, setConfig] = useState(null);
   const [mode, setMode] = useState('offline');
+  const [stealthMode, setStealthModeState] = useState(false);
+  const [stealthUpdating, setStealthUpdating] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [syncDetails, setSyncDetails] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -38,6 +40,7 @@ export function AppProvider({ children }) {
       setConnected(Boolean(data.connected));
       setStats(data);
       setMode(data.mode || (data.connected ? 'online' : 'offline'));
+      setStealthModeState(Boolean(data.stealth_mode));
       setSyncing(Boolean(data.syncing));
       setSyncDetails(data.sync || null);
       // Stats are updated live for counters/sidebar only. Do NOT bump refreshKey here:
@@ -132,6 +135,24 @@ export function AppProvider({ children }) {
     }
   }, [refresh]);
 
+  const setStealthMode = useCallback(async (enabled) => {
+    setStealthUpdating(true);
+    try {
+      const res = await statusApi.setStealthMode(Boolean(enabled));
+      setStealthModeState(Boolean(res.stealth_mode));
+      return Boolean(res.stealth_mode);
+    } catch (err) {
+      console.error('Failed to update stealth mode:', err);
+      throw err;
+    } finally {
+      setStealthUpdating(false);
+    }
+  }, []);
+
+  const toggleStealthMode = useCallback(async () => {
+    return setStealthMode(!stealthMode);
+  }, [setStealthMode, stealthMode]);
+
   const clearTopics = useCallback(async (feedType) => {
     try {
       await settingsApi.clearTopics(feedType);
@@ -149,6 +170,10 @@ export function AppProvider({ children }) {
     accounts,
     config,
     mode,
+    stealthMode,
+    stealthUpdating,
+    setStealthMode,
+    toggleStealthMode,
     syncing,
     syncDetails,
     refreshKey,

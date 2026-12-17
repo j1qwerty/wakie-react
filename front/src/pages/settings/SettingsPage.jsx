@@ -28,7 +28,7 @@ const fmtBytes = (bytes) => {
 
 export function SettingsPage() {
   const navigate = useNavigate();
-  const { activeAccount } = useApp();
+  const { activeAccount, stealthMode, stealthUpdating, setStealthMode } = useApp();
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -237,6 +237,27 @@ export function SettingsPage() {
           <button type="button" className="text-xs underline" onClick={() => setActionError(null)}>Dismiss</button>
         </div>
       )}
+
+      <Card
+        title="Stealth Mode (Global Privacy Switch)"
+        actions={(
+          <Button
+            size="sm"
+            variant={stealthMode ? 'primary' : 'outline'}
+            loading={stealthUpdating}
+            onClick={() => setStealthMode(!stealthMode).catch((e) => setActionError(e.message || 'Failed to toggle Stealth Mode'))}
+          >
+            {stealthMode ? '🥷 Stealth Mode: ON' : 'Stealth Mode: OFF'}
+          </Button>
+        )}
+      >
+        <p className="text-sm text-gray-600">
+          When <span className="font-semibold text-gray-800">Stealth Mode</span> is ON, clicking any user anywhere in the app
+          (Feed, Directory, Faves, Visitors, Chats, Notifications, Watch) opens only their stored local DB card and
+          <span className="font-semibold text-gray-800"> blocks all automatic live profile-visit API calls</span> (`user.get_profile`).
+          You can still manually visit a profile anytime by clicking an explicit <span className="font-medium text-gray-800">↻ Refresh</span> button.
+        </p>
+      </Card>
 
       <div className="grid grid-cols-2 lg:grid-cols-6 gap-3">
         {statCards.map((card) => (
