@@ -15,6 +15,7 @@ export function AppProvider({ children }) {
     stored_visitors: 0,
     visitor_count: 0,
     chats_count: 0,
+    chat_unread_count: 0,
     my_faves_count: 0,
     faved_me_count: 0,
     notification_unread: 0,

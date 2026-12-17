@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
-import { Badge, Avatar, Button } from '../ui';
+import { Avatar } from '../ui';
 
 const navItems = [
   {
@@ -75,7 +75,6 @@ export function Header() {
   const {
     connected,
     mode,
-    session,
     stats,
     syncing,
     syncDetails,
@@ -92,10 +91,39 @@ export function Header() {
   const location = useLocation();
   const navigate = useNavigate();
   const [quickQuery, setQuickQuery] = useState('');
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const userMenuRef = useRef(null);
+
   const activeSyncLabels = (syncDetails?.active || []).map((key) => SYNC_LABELS[key] || key);
   const syncTitle = activeSyncLabels.length > 0
     ? `Background sync running: ${activeSyncLabels.join(', ')}`
     : 'Background sync in progress';
+
+  const newVisitorsCount = Number(stats?.new_visitors_count || 0);
+  const notificationsUnreadCount = Number(stats?.notification_unread || 0) + Number(stats?.keyword_alerts_unread || 0);
+  const chatUnreadCount = Number(stats?.chat_unread_count || 0);
+
+  useEffect(() => {
+    setUserMenuOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (!userMenuOpen) return;
+    const handleOutsideClick = (e) => {
+      if (userMenuRef.current && !userMenuRef.current.contains(e.target)) {
+        setUserMenuOpen(false);
+      }
+    };
+    const handleKey = (e) => {
+      if (e.key === 'Escape') setUserMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+      window.removeEventListener('keydown', handleKey);
+    };
+  }, [userMenuOpen]);
 
   const handleConnectToggle = () => {
     if (connected) {
@@ -103,89 +131,42 @@ export function Header() {
     } else {
       connect();
     }
+    setUserMenuOpen(false);
   };
-
-  // Session / auth status indicator (#32)
-  const authState = session?.auth_state || (connected ? 'authenticated' : 'disconnected');
-  const sessionMeta = (() => {
-    const bits = [];
-    if (session?.last_connected_at) {
-      bits.push(`Last online: ${new Date(session.last_connected_at).toLocaleString()}`);
-    }
-    if (session?.last_error) bits.push(`Last error: ${session.last_error}`);
-    if (session?.next_reconnect_at && authState === 'reconnecting') {
-      bits.push(`Next retry: ${new Date(session.next_reconnect_at).toLocaleTimeString()}`);
-    }
-    return bits.join('\n');
-  })();
-  const sessionPills = {
-    authenticated: { cls: 'bg-emerald-100 text-emerald-800 border-emerald-300', label: 'Online', dot: 'bg-emerald-500' },
-    reconnecting: { cls: 'bg-amber-100 text-amber-800 border-amber-300 animate-pulse', label: `Reconnecting${session?.reconnect_attempts ? ` (${session.reconnect_attempts})` : ''}`, dot: 'bg-amber-500' },
-    auth_invalid: { cls: 'bg-red-100 text-red-800 border-red-300', label: 'Auth expired', dot: 'bg-red-500' },
-    gave_up: { cls: 'bg-red-100 text-red-800 border-red-300', label: 'Reconnect failed', dot: 'bg-red-500' },
-    connecting: { cls: 'bg-blue-100 text-blue-800 border-blue-300 animate-pulse', label: 'Connecting…', dot: 'bg-blue-500' },
-    disconnected: { cls: 'bg-gray-100 text-gray-600 border-gray-300', label: 'Offline', dot: 'bg-gray-400' },
-  };
-  const pill = sessionPills[authState] || sessionPills.disconnected;
 
   return (
     <header className="sticky top-0 z-50 bg-white shadow-sm border-b border-gray-200">
-      {/* Top row - Brand and Connect */}
-      <div className="px-4 py-2 flex items-center justify-between border-b border-gray-100">
-        <div className="flex items-center gap-3">
-          <h1 className="text-lg font-bold text-gray-800 tracking-tight">Wake<span className="text-blue-600">Up</span></h1>
-          <Badge variant={mode === 'online' ? 'primary' : 'warning'}>
+      {/* Top row - Brand and quick controls */}
+      <div className="px-4 py-2 flex items-center justify-between gap-3 border-b border-gray-100">
+        <div className="flex items-center gap-2 shrink-0">
+          <Link to="/" className="text-lg font-bold text-gray-800 tracking-tight">
+            Wake<span className="text-blue-600">Up</span>
+          </Link>
+          <span
+            className={`inline-block h-2.5 w-2.5 rounded-full ${
+              mode === 'online' ? 'bg-emerald-500' : 'bg-amber-400'
+            }`}
+            title={mode === 'online' ? 'Live (Online)' : 'Local data (Offline)'}
+            aria-label={mode === 'online' ? 'Live' : 'Local data'}
+          />
+          {/* <Badge variant={mode === 'online' ? 'primary' : 'warning'}>
             {mode === 'online' ? 'Live' : 'Local data'}
-          </Badge>
+          </Badge> */}
         </div>
 
-        <div className="flex items-center gap-3">
-          <div
-            className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${pill.cls}`}
-            title={sessionMeta || 'Wakie session status'}
-            aria-label={sessionMeta || `Session ${pill.label}`}
-          >
+        <div className="flex items-center gap-2.5">
+          {/* Before search bar: blinking blue sync dot + icon-only Stealth Mode toggle */}
+          {syncing && (
             <span
-              className={`inline-block h-2 w-2 rounded-full ${pill.dot} ${authState === 'authenticated' ? '' : 'animate-pulse'}`}
-              aria-hidden="true"
-            />
-            {pill.label}
-          </div>
-          {stats?.sync_paused && (
-            <span
-              className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-100 text-amber-800 px-2.5 py-1 text-xs font-medium"
-              title="Background sync jobs are paused (Settings → Sync queue & rate-limit guard)"
+              className="relative flex h-2.5 w-2.5 shrink-0"
+              title={syncTitle}
+              aria-label={syncTitle}
             >
-              ⏸ Sync paused
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-blue-400 opacity-75" />
+              <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-blue-600" />
             </span>
           )}
-          {(authState === 'auth_invalid' || authState === 'gave_up') && (
-            <button
-              type="button"
-              onClick={handleConnectToggle}
-              className="text-xs font-medium text-blue-700 hover:text-blue-900 underline"
-              title="Try connecting again with the stored account token"
-            >
-              Retry login
-            </button>
-          )}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              const q = quickQuery.trim();
-              navigate(q ? `/search?q=${encodeURIComponent(q)}` : '/search');
-            }}
-            className="hidden md:flex items-center"
-          >
-            <input
-              type="search"
-              value={quickQuery}
-              onChange={(e) => setQuickQuery(e.target.value)}
-              placeholder="Search offline DB…"
-              aria-label="Global offline DB search"
-              className="w-44 lg:w-56 px-2.5 py-1 text-xs rounded-lg border border-gray-300 bg-gray-50 text-gray-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-400"
-            />
-          </form>
+
           <button
             type="button"
             onClick={toggleStealthMode}
@@ -195,46 +176,176 @@ export function Header() {
                 ? 'Stealth Mode ON: clicking any user only opens stored local DB data (no Wakie profile visit sent unless you explicitly click Refresh).'
                 : 'Stealth Mode OFF: opening a user profile fetches live profile data from Wakie when online. Click to enable Stealth Mode.'
             }
+            aria-label={stealthMode ? 'Stealth Mode ON' : 'Stealth Mode OFF'}
             aria-pressed={stealthMode}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
+            className={`inline-flex items-center justify-center w-8 h-8 rounded-full border text-sm transition-colors cursor-pointer shrink-0 ${
               stealthMode
-                ? 'border-purple-300 bg-purple-600 text-white hover:bg-purple-700'
+                ? 'border-purple-400 bg-purple-600 text-white hover:bg-purple-700'
                 : 'border-gray-300 bg-white text-gray-600 hover:bg-gray-100'
             } ${stealthUpdating ? 'opacity-60' : ''}`}
           >
-            <span aria-hidden="true">{stealthMode ? '🥷' : '👁'}</span>
-            <span>{stealthMode ? 'Stealth ON' : 'Stealth OFF'}</span>
+            {stealthMode ? (
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21" />
+              </svg>
+            ) : (
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+              </svg>
+            )}
           </button>
-          {syncing && (
-            <div
-              className="flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-700"
-              title={syncTitle}
-              aria-label={syncTitle}
-            >
-              <span className="relative flex h-2.5 w-2.5" aria-hidden="true">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-blue-400 opacity-75" />
-                <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-blue-600" />
-              </span>
-              <span className="hidden sm:inline">Syncing</span>
-            </div>
-          )}
-          {currentAccount && (
-            <div className="flex items-center gap-2">
-              <Avatar
-                src={currentAccount.avatar_url}
-                name={currentAccount.name}
-                size="sm"
-              />
-              <span className="text-sm text-gray-700 hidden sm:inline">{currentAccount.name}</span>
-            </div>
-          )}
-          <Button
-            variant={connected ? 'danger' : 'primary'}
-            size="sm"
-            onClick={handleConnectToggle}
+
+          {/* Search bar */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const q = quickQuery.trim();
+              navigate(q ? `/search?q=${encodeURIComponent(q)}` : '/search');
+            }}
+            className="flex items-center"
           >
-            {connected ? 'Disconnect' : 'Connect'}
-          </Button>
+            <input
+              type="search"
+              value={quickQuery}
+              onChange={(e) => setQuickQuery(e.target.value)}
+              placeholder="Search offline DB…"
+              aria-label="Global offline DB search"
+              className="w-32 sm:w-44 lg:w-56 px-2.5 py-1 text-xs rounded-lg border border-gray-300 bg-gray-50 text-gray-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-400"
+            />
+          </form>
+
+          {/* After search bar: Visitors (eye) + count, Notifications + count, Chats + count */}
+          <Link
+            to="/visitors"
+            title={`Visitors (${newVisitorsCount} new)`}
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded-full border text-xs font-medium transition-colors shrink-0 ${
+              location.pathname === '/visitors'
+                ? 'border-purple-300 bg-purple-50 text-purple-700'
+                : 'border-gray-200 bg-gray-50 text-gray-700 hover:bg-gray-100'
+            }`}
+          >
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+            </svg>
+            <span className={`px-1.5 py-0.2 rounded-full text-[11px] font-semibold ${
+              newVisitorsCount > 0 ? 'bg-purple-600 text-white' : 'bg-gray-200 text-gray-600'
+            }`}>
+              {newVisitorsCount}
+            </span>
+          </Link>
+
+          <Link
+            to="/notifications"
+            title={`Notifications (${notificationsUnreadCount} unread)`}
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded-full border text-xs font-medium transition-colors shrink-0 ${
+              location.pathname === '/notifications'
+                ? 'border-red-300 bg-red-50 text-red-700'
+                : 'border-gray-200 bg-gray-50 text-gray-700 hover:bg-gray-100'
+            }`}
+          >
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+            </svg>
+            <span className={`px-1.5 py-0.2 rounded-full text-[11px] font-semibold ${
+              notificationsUnreadCount > 0 ? 'bg-red-600 text-white' : 'bg-gray-200 text-gray-600'
+            }`}>
+              {notificationsUnreadCount}
+            </span>
+          </Link>
+
+          <Link
+            to="/chats"
+            title={`Chats (${chatUnreadCount} unread)`}
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded-full border text-xs font-medium transition-colors shrink-0 ${
+              location.pathname.startsWith('/chats')
+                ? 'border-blue-300 bg-blue-50 text-blue-700'
+                : 'border-gray-200 bg-gray-50 text-gray-700 hover:bg-gray-100'
+            }`}
+          >
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+            </svg>
+            <span className={`px-1.5 py-0.2 rounded-full text-[11px] font-semibold ${
+              chatUnreadCount > 0 ? 'bg-blue-600 text-white' : 'bg-gray-200 text-gray-600'
+            }`}>
+              {chatUnreadCount}
+            </span>
+          </Link>
+
+          {/* User image ONLY + click submenu (Username, Connect/Disconnect, Accounts, Settings, Export) */}
+          <div className="relative" ref={userMenuRef}>
+            <button
+              type="button"
+              onClick={() => setUserMenuOpen((prev) => !prev)}
+              title={currentAccount?.name ? `${currentAccount.name} — account menu` : 'Account menu'}
+              aria-haspopup="menu"
+              aria-expanded={userMenuOpen}
+              className="flex items-center rounded-full focus:outline-none focus:ring-2 focus:ring-blue-400 cursor-pointer"
+            >
+              <Avatar
+                src={currentAccount?.avatar_url || ''}
+                name={currentAccount?.name || 'Account'}
+                size="sm"
+                previewable={false}
+                className="ring-1 ring-gray-200 hover:ring-blue-400 transition-all"
+              />
+            </button>
+
+            {userMenuOpen && (
+              <div
+                role="menu"
+                className="absolute right-0 mt-2 w-52 rounded-xl bg-white shadow-lg border border-gray-200 py-1.5 z-50"
+              >
+                <div className="px-3.5 py-2 border-b border-gray-100">
+                  <p className="text-sm font-semibold text-gray-900 truncate">
+                    {currentAccount?.name || 'Account'}
+                  </p>
+                  {stats?.sync_paused && (
+                    <p className="text-[11px] text-amber-700 mt-0.5">⏸ Sync paused</p>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={handleConnectToggle}
+                  className={`w-full text-left px-3.5 py-2 text-sm font-medium transition-colors flex items-center justify-between cursor-pointer ${
+                    connected
+                      ? 'text-red-600 hover:bg-red-50'
+                      : 'text-blue-600 hover:bg-blue-50'
+                  }`}
+                >
+                  <span>{connected ? 'Disconnect' : 'Connect'}</span>
+                  <span className={`h-2 w-2 rounded-full ${connected ? 'bg-emerald-500' : 'bg-amber-400'}`} />
+                </button>
+
+                <Link
+                  to="/accounts"
+                  role="menuitem"
+                  onClick={() => setUserMenuOpen(false)}
+                  className="block px-3.5 py-2 text-sm text-gray-700 hover:bg-gray-100"
+                >
+                  Accounts
+                </Link>
+                <Link
+                  to="/settings"
+                  role="menuitem"
+                  onClick={() => setUserMenuOpen(false)}
+                  className="block px-3.5 py-2 text-sm text-gray-700 hover:bg-gray-100"
+                >
+                  Settings
+                </Link>
+                <Link
+                  to="/export"
+                  role="menuitem"
+                  onClick={() => setUserMenuOpen(false)}
+                  className="block px-3.5 py-2 text-sm text-gray-700 hover:bg-gray-100"
+                >
+                  Export
+                </Link>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -260,9 +371,9 @@ export function Header() {
                   {stats.new_topics_count}
                 </span>
               )}
-              {item.path === '/faves' && stats.faved_me_count > 0 && (
-                <span className="ml-1.5 text-xs bg-pink-100 text-pink-700 px-1.5 py-0.5 rounded-full">
-                  {stats.faved_me_count}
+              {item.path === '/chats' && chatUnreadCount > 0 && (
+                <span className="ml-1.5 text-xs bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded-full">
+                  {chatUnreadCount}
                 </span>
               )}
               {item.path === '/visitors' && stats.new_visitors_count > 0 && (
@@ -270,9 +381,9 @@ export function Header() {
                   {stats.new_visitors_count}
                 </span>
               )}
-              {item.path === '/notifications' && (Number(stats.notification_unread || 0) + Number(stats.keyword_alerts_unread || 0)) > 0 && (
+              {item.path === '/notifications' && notificationsUnreadCount > 0 && (
                 <span className="ml-1.5 text-xs bg-red-100 text-red-700 px-1.5 py-0.5 rounded-full">
-                  {Number(stats.notification_unread || 0) + Number(stats.keyword_alerts_unread || 0)}
+                  {notificationsUnreadCount}
                 </span>
               )}
               {item.path === '/watch' && stats.watch_users_count > 0 && (

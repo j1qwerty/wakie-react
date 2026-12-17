@@ -48,7 +48,7 @@ function fetchMessages(tracker, ws, chatId, lastId = null, limit = 50) {
   tracker.logTraffic("Sent", payload);
 }
 
-function handleChatResponse(tracker, data) {
+function handleChatResponse(tracker, data, { isRealtimePush = false } = {}) {
   const rawItems = extractItems(data.content);
   const messageWindowsByChat = new Map();
 
@@ -66,7 +66,8 @@ function handleChatResponse(tracker, data) {
       chatData.recipients ||
       chatData.last_message !== undefined ||
       chatData.updated ||
-      chatData.is_pending !== undefined
+      chatData.is_pending !== undefined ||
+      chatData.unread_count !== undefined
     );
 
     const isMessage = !isChat && Boolean(
@@ -77,7 +78,7 @@ function handleChatResponse(tracker, data) {
     if (isChat) {
       handleChat(tracker, chatData);
     } else if (isMessage) {
-      const saved = handleMessage(tracker, chatData);
+      const saved = handleMessage(tracker, chatData, { isRealtimePush });
       if (saved && saved.chatId && Number.isFinite(saved.createdTs)) {
         if (!messageWindowsByChat.has(saved.chatId)) {
           messageWindowsByChat.set(saved.chatId, { ids: [], minTs: saved.createdTs, maxTs: saved.createdTs });
@@ -160,7 +161,7 @@ function extractMessageAttachments(msg) {
   return items;
 }
 
-function handleMessage(tracker, msg) {
+function handleMessage(tracker, msg, { isRealtimePush = false } = {}) {
   const accountToken = tracker.getActiveAccount();
   if (!accountToken) return;
 
@@ -209,6 +210,12 @@ function handleMessage(tracker, msg) {
     attachments,
     { is_deleted: isDeleted, deleted_at: msg.deleted_at || null }
   );
+
+  const selfId = tracker.selfUserId || (tracker.getProfile && tracker.getProfile()?.user_id) || null;
+  if (isRealtimePush && !isDeleted && authorId && selfId && authorId !== selfId) {
+    const preview = text || (attachments.length > 0 ? '[Attachment]' : '');
+    tracker.db.incrementChatUnread(accountToken, chatId, preview, created);
+  }
   return { messageId, chatId, createdTs };
 }
 
@@ -281,6 +288,7 @@ function handleChat(tracker, chatData) {
     tracker.db.upsertUser(accountToken, otherUserId, otherName, age, country, avatar, { userObj: otherUser });
   }
 
+  const unreadCount = Number(chatData.unread_count ?? (chatData.is_read === false ? 1 : 0)) || 0;
   tracker.db.upsertChat(
     accountToken,
     chatId,
@@ -288,7 +296,7 @@ function handleChat(tracker, chatData) {
     otherName,
     avatar,
     lastMessage,
-    chatData.unread_count || 0,
+    unreadCount,
     chatData.updated || chatData.created || new Date().toISOString()
   );
 }

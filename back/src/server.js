@@ -94,7 +94,8 @@ app.get('/status', (req, res) => {
     notification_unread: notificationStats.unread,
     notification_count: notificationStats.total,
     timestamp: new Date().toISOString(),
-    ...stats
+    ...stats,
+    chat_unread_count: tracker.getChatUnreadCount(),
   });
 });
 
@@ -1381,7 +1382,21 @@ async function wsApi(res, action, content, opts = {}) {
 app.post('/chat/mark_read', async (req, res) => {
   const { chat_id } = req.body || {};
   if (!chat_id) return sendJson(res, { error: 'chat_id required' }, 400);
-  await wsApi(res, 'chat.mark_read', { chat_list: [chat_id] });
+  if (!tracker.isConnected || !tracker.ws) {
+    tracker.markChatReadLocal(chat_id);
+    return sendJson(res, { ok: true, local_only: true, chat_unread_count: tracker.getChatUnreadCount() });
+  }
+  try {
+    const result = await tracker.apiRequest('chat.mark_read', { chat_list: [chat_id] });
+    if (result && result.ok === false) {
+      const c = result.content || {};
+      return sendJson(res, { error: c.error || 'request_failed', message: c.message || '' }, 400);
+    }
+    tracker.markChatReadLocal(chat_id);
+    sendJson(res, { ok: true, response: result, chat_unread_count: tracker.getChatUnreadCount() });
+  } catch (e) {
+    sendJson(res, { error: e.code || 'request_failed', message: e.message }, 500);
+  }
 });
 
 // #14 hide a chat thread on Wakie (local DB history is kept)

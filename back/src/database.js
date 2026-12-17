@@ -2887,13 +2887,68 @@ class WakieDB {
       INSERT INTO chats(chat_id, account_token, other_user_id, other_name, avatar_url, last_message, unread_count, updated_at, fetched_date)
       VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(chat_id, account_token) DO UPDATE SET
-        other_user_id = excluded.other_user_id,
-        other_name = excluded.other_name,
-        avatar_url = excluded.avatar_url,
-        last_message = excluded.last_message,
+        other_user_id = COALESCE(NULLIF(excluded.other_user_id, ''), chats.other_user_id),
+        other_name = CASE WHEN excluded.other_name IS NOT NULL AND excluded.other_name != '' AND excluded.other_name != 'Unknown' THEN excluded.other_name ELSE chats.other_name END,
+        avatar_url = COALESCE(NULLIF(excluded.avatar_url, ''), chats.avatar_url),
+        last_message = CASE WHEN excluded.last_message IS NOT NULL AND excluded.last_message != '' THEN excluded.last_message ELSE chats.last_message END,
         unread_count = excluded.unread_count,
-        updated_at = excluded.updated_at
-    `, [chatId, accountToken, otherUserId, otherName, avatarUrl, lastMessage, unreadCount, updatedAt, day]);
+        updated_at = COALESCE(NULLIF(excluded.updated_at, ''), chats.updated_at)
+    `, [chatId, accountToken, otherUserId || null, otherName || null, avatarUrl || '', lastMessage || '', Number(unreadCount) || 0, updatedAt || now, day]);
+  }
+
+  getChatsUnreadStats(accountToken) {
+    if (!accountToken) return { unread_messages: 0, unread_threads: 0 };
+    const row = this._queryOne(`
+      SELECT
+        COALESCE(SUM(CASE WHEN COALESCE(unread_count, 0) > 0 THEN unread_count ELSE 0 END), 0) AS unread_messages,
+        COALESCE(SUM(CASE WHEN COALESCE(unread_count, 0) > 0 THEN 1 ELSE 0 END), 0) AS unread_threads
+      FROM chats
+      WHERE account_token = ?
+    `, [accountToken]);
+    return {
+      unread_messages: row ? Number(row.unread_messages) || 0 : 0,
+      unread_threads: row ? Number(row.unread_threads) || 0 : 0,
+    };
+  }
+
+  incrementChatUnread(accountToken, chatId, lastMessage = '', updatedAt = null) {
+    if (!accountToken || !chatId) return;
+    const now = updatedAt || new Date().toISOString();
+    const day = now.slice(0, 10);
+    const existing = this._queryOne(
+      'SELECT chat_id FROM chats WHERE chat_id = ? AND account_token = ?',
+      [chatId, accountToken]
+    );
+    if (existing) {
+      this._run(`
+        UPDATE chats
+        SET unread_count = COALESCE(unread_count, 0) + 1,
+            last_message = CASE WHEN ? != '' THEN ? ELSE last_message END,
+            updated_at = ?
+        WHERE chat_id = ? AND account_token = ?
+      `, [lastMessage, lastMessage, now, chatId, accountToken]);
+    } else {
+      this._run(`
+        INSERT INTO chats(chat_id, account_token, other_user_id, other_name, avatar_url, last_message, unread_count, updated_at, fetched_date)
+        VALUES(?, ?, NULL, 'Unknown', '', ?, 1, ?, ?)
+      `, [chatId, accountToken, lastMessage, now, day]);
+    }
+  }
+
+  markChatRead(accountToken, chatId) {
+    if (!accountToken || !chatId) return;
+    this._run(
+      'UPDATE chats SET unread_count = 0 WHERE account_token = ? AND chat_id = ?',
+      [accountToken, chatId]
+    );
+  }
+
+  clearAllChatsUnread(accountToken) {
+    if (!accountToken) return;
+    this._run(
+      'UPDATE chats SET unread_count = 0 WHERE account_token = ? AND COALESCE(unread_count, 0) > 0',
+      [accountToken]
+    );
   }
 
   _buildChatsSearchClause(search) {
@@ -4713,6 +4768,7 @@ class WakieDB {
     const newTopicsCounts = this.getNewTopicsCounts(accountToken);
     const newVisitorsCount = this.getNewVisitorsCount(accountToken);
     const alertStats = this.getKeywordAlertStats(accountToken);
+    const chatUnreadStats = this.getChatsUnreadStats(accountToken);
 
     return {
       total_topics: totalTopics ? totalTopics.count : 0,
@@ -4724,6 +4780,8 @@ class WakieDB {
       new_topics_counts: newTopicsCounts,
       keyword_alerts_unread: alertStats.unread_hits || 0,
       keyword_alerts_count: alertStats.active_count || 0,
+      chat_unread_count: chatUnreadStats.unread_messages || 0,
+      chat_unread_threads: chatUnreadStats.unread_threads || 0,
       users_count: usersCount ? usersCount.count : 0,
       stored_visitors: visitorCount ? visitorCount.count : 0,
       new_visitors_count: newVisitorsCount,

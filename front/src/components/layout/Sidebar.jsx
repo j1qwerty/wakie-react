@@ -47,7 +47,7 @@ export function Sidebar() {
   const counts = {
     '/': stats.new_topics_count > 0 ? stats.new_topics_count : null,
     '/users': stats.users_count || null,
-    '/faves': stats.faved_me_count > 0 ? stats.faved_me_count : null,
+    '/chats': Number(stats.chat_unread_count || 0) > 0 ? Number(stats.chat_unread_count) : null,
     '/watch': stats.watch_users_count || null,
     '/notifications': (Number(stats.notification_unread || 0) + Number(stats.keyword_alerts_unread || 0)) > 0
       ? Number(stats.notification_unread || 0) + Number(stats.keyword_alerts_unread || 0) : null,
@@ -55,7 +55,7 @@ export function Sidebar() {
   };
 
   return (
-    <aside className="w-60 bg-white shadow-sm border-r border-gray-200 sticky top-[104px] h-[calc(100vh-104px)] overflow-y-auto">
+    <aside className="w-60 bg-white shadow-sm border-r border-gray-200 sticky top-[57px] h-[calc(100vh-57px)] overflow-y-auto">
       <nav className="p-3 space-y-4">
         {NAV_GROUPS.map((group) => (
           <div key={group.title}>

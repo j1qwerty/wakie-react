@@ -35,6 +35,7 @@ class WakieTracker {
     this.userBasicInfo = {};
     this.userStats = {};
     this.profileVisitorCount = 0;
+    this.chatUnreadCounter = null;
     this.favesSync = {};
     this.pendingApiRequests = new Map();
     this.failedApiLog = [];
@@ -166,6 +167,7 @@ class WakieTracker {
     this.userBasicInfo = {};
     this.userStats = {};
     this.profileVisitorCount = 0;
+    this.chatUnreadCounter = null;
     this.favesSync = {};
     this._rejectPendingApiRequests('account_changed');
 
@@ -376,12 +378,18 @@ class WakieTracker {
         commentsModule.handleCommentsResponse(this, data);
       } else if (action === 'topic.comment.removed' || action === 'comment.removed' || action === 'comment.deleted') {
         commentsModule.handleCommentRemoved(this, data);
-      } else if (action === 'chat.message.created' || action === 'chat.message.updated' || action === 'chat.message.edited') {
+      } else if (action === 'chat.message.created') {
+        chatModule.handleChatResponse(this, data, { isRealtimePush: true });
+      } else if (action === 'chat.updated' || action === 'chat.message.updated' || action === 'chat.message.edited') {
         chatModule.handleChatResponse(this, data);
       } else if (action === 'chat.message.removed' || action === 'chat.message.deleted') {
         chatModule.handleMessageRemoved(this, data);
       } else if (action === 'topic.updated') {
         this._handleTopicUpdated(data.content || data);
+      }
+
+      if (action === 'chat.counter.updated' || msgType === 'chat.counter.updated') {
+        this._handleChatCounterUpdate(data);
       }
 
       if (action === 'visitor.counter.updated' || msgType === 'visitor.counter.updated') {
@@ -420,10 +428,14 @@ class WakieTracker {
         commentsModule.handleCommentsResponse(this, item);
       } else if (itAction === 'topic.comment.removed' || itAction === 'comment.removed' || itAction === 'comment.deleted') {
         commentsModule.handleCommentRemoved(this, item);
-      } else if (itAction === 'chat.message.created' || itAction === 'chat.message.updated' || itAction === 'chat.message.edited') {
+      } else if (itAction === 'chat.message.created') {
+        chatModule.handleChatResponse(this, item, { isRealtimePush: true });
+      } else if (itAction === 'chat.updated' || itAction === 'chat.message.updated' || itAction === 'chat.message.edited') {
         chatModule.handleChatResponse(this, item);
       } else if (itAction === 'chat.message.removed' || itAction === 'chat.message.deleted') {
         chatModule.handleMessageRemoved(this, item);
+      } else if (itAction === 'chat.counter.updated') {
+        this._handleChatCounterUpdate(item);
       } else if (itAction === 'topic.updated') {
         this._handleTopicUpdated(item.content || item);
       } else if (itAction === 'visitor.counter.updated') {
@@ -685,6 +697,40 @@ class WakieTracker {
     if (this.isConnected && this.ws) {
       this.fetchVisitors(100, false);
     }
+  }
+
+  _handleChatCounterUpdate(data) {
+    const content = data?.content || {};
+    const rawCounter = content.counter ?? content.count ?? content.unread_count;
+    if (rawCounter !== undefined && rawCounter !== null && !Number.isNaN(Number(rawCounter))) {
+      const counter = Math.max(0, Number(rawCounter));
+      this.chatUnreadCounter = counter;
+      const accountToken = this.getActiveAccount();
+      if (accountToken && counter === 0) {
+        this.db.clearAllChatsUnread(accountToken);
+      } else if (counter > 0 && this.isConnected && this.ws) {
+        chatModule.fetchChats(this, this.ws, null, null, 25);
+      }
+    }
+  }
+
+  getChatUnreadCount() {
+    const accountToken = this.getActiveAccount();
+    const dbStats = this.db.getChatsUnreadStats(accountToken);
+    const dbUnread = Number(dbStats?.unread_messages) || 0;
+    if (this.isConnected && typeof this.chatUnreadCounter === 'number') {
+      if (this.chatUnreadCounter === 0) return 0;
+      return Math.max(dbUnread, this.chatUnreadCounter);
+    }
+    return dbUnread;
+  }
+
+  markChatReadLocal(chatId) {
+    const accountToken = this.getActiveAccount();
+    if (!accountToken || !chatId) return;
+    this.db.markChatRead(accountToken, chatId);
+    const dbStats = this.db.getChatsUnreadStats(accountToken);
+    this.chatUnreadCounter = Number(dbStats?.unread_messages) || 0;
   }
 
   _handleActivityUpdate() {
