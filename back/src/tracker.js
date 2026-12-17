@@ -6,6 +6,7 @@ const chatModule = require('./chat');
 const commentsModule = require('./comments');
 const likesModule = require('./likes');
 const avatarManager = require('./avatars');
+const dbManager = require('./dbManager');
 
 class WakieTracker {
   constructor() {
@@ -42,7 +43,7 @@ class WakieTracker {
     this._sendChain = null;
     this._nextSendAt = 0;
 
-    this.db = new WakieDB();
+    this.db = new WakieDB(dbManager.getStartupDbPath());
     this.activeAccountToken = null;
     this.avatarWorkerTimer = null;
     this.avatarWorkerBusy = false;
@@ -115,6 +116,44 @@ class WakieTracker {
 
   async ensureReady() {
     await this._initPromise;
+  }
+
+  async switchDatabase(targetAbsPath) {
+    await this.ensureReady();
+    if (!targetAbsPath) throw new Error('target_path_required');
+    if (this.isConnected || this.ws) {
+      this.disconnect();
+    }
+
+    const nextDb = new WakieDB(targetAbsPath);
+    await nextDb.initPromise;
+
+    this.liveFeed = {};
+    this.personalFeed = {};
+    this.myFeed = {};
+    this.userBasicInfo = {};
+    this.userStats = {};
+    this.profileVisitorCount = 0;
+    this.chatUnreadCounter = null;
+    this.favesSync = {};
+    this.selfUserId = '';
+
+    const oldDb = this.db;
+    this.db = nextDb;
+    if (oldDb && typeof oldDb.close === 'function') {
+      oldDb.close();
+    }
+
+    this.activeAccountToken =
+      this.db.getSetting('active_account_token') || this.db.getMostRecentAccountToken();
+    dbManager.saveActiveDbPath(targetAbsPath);
+    this._loadDbIntoMemory();
+    return {
+      ok: true,
+      db_path: this.db.dbPath,
+      active_account_token: this.activeAccountToken,
+      offline: true,
+    };
   }
 
   _loadDbIntoMemory() {

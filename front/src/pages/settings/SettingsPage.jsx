@@ -1,7 +1,7 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
-import { avatarApi, usernameApi, usersApi, storageApi, syncQueueApi, profileApi } from '../../services/api';
+import { avatarApi, usernameApi, usersApi, storageApi, syncQueueApi, profileApi, databaseApi } from '../../services/api';
 import {
   Avatar,
   Badge,
@@ -11,6 +11,7 @@ import {
   Input,
   Modal,
   PageLoader,
+  Tabs,
 } from '../../components/ui';
 import { TrafficPanel } from '../../components/traffic';
 
@@ -29,7 +30,19 @@ const fmtBytes = (bytes) => {
 
 export function SettingsPage() {
   const navigate = useNavigate();
-  const { activeAccount, stealthMode, stealthUpdating, setStealthMode } = useApp();
+  const {
+    activeAccount,
+    stealthMode,
+    stealthUpdating,
+    setStealthMode,
+    connected,
+    refresh,
+    fetchStatus,
+    fetchAccounts,
+  } = useApp();
+
+  const [settingsTab, setSettingsTab] = useState('general'); // 'general' | 'database' | 'images'
+  const importFileRef = useRef(null);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -54,9 +67,20 @@ export function SettingsPage() {
   const [clearing, setClearing] = useState(false);
   const [clearResult, setClearResult] = useState(null);
 
-  // Storage & cache usage breakdown (#31)
+  // Storage & cache usage breakdown (#31) & Database & Backup manager
   const [storageStats, setStorageStats] = useState(null);
   const [storageLoading, setStorageLoading] = useState(false);
+  const [dbOverview, setDbOverview] = useState(null);
+  const [dbBusy, setDbBusy] = useState(false);
+  const [dbNotice, setDbNotice] = useState(null); // { type: 'ok'|'err', text }
+  const [backupLabel, setBackupLabel] = useState('');
+  const [backupWithAvatars, setBackupWithAvatars] = useState(true);
+  const [newDbName, setNewDbName] = useState('');
+  const [newDbSwitch, setNewDbSwitch] = useState(true);
+  const [importMode, setImportMode] = useState('save'); // 'save' | 'replace'
+  const [importSwitchAfter, setImportSwitchAfter] = useState(true);
+  const [importRestoreAvatars, setImportRestoreAvatars] = useState(true);
+  const [importingFile, setImportingFile] = useState(false);
 
   // Edit own profile (#26)
   const [selfProfile, setSelfProfile] = useState(null);
@@ -117,14 +141,146 @@ export function SettingsPage() {
   const loadStorageStats = useCallback(async () => {
     setStorageLoading(true);
     try {
-      const res = await storageApi.getStats();
-      setStorageStats(res);
+      const [sRes, dRes] = await Promise.all([
+        storageApi.getStats(),
+        databaseApi.list().catch(() => null),
+      ]);
+      setStorageStats(sRes);
+      if (dRes) setDbOverview(dRes);
     } catch (err) {
       console.error('Failed to load storage stats:', err);
     } finally {
       setStorageLoading(false);
     }
   }, []);
+
+  const reloadEverythingAfterDbChange = useCallback(async (noticeText) => {
+    await Promise.all([
+      loadStorageStats(),
+      loadAll({ silent: true }),
+      fetchStatus(),
+      fetchAccounts(),
+    ]);
+    refresh();
+    if (noticeText) setDbNotice({ type: 'ok', text: noticeText });
+  }, [loadStorageStats, loadAll, fetchStatus, fetchAccounts, refresh]);
+
+  const handleTakeBackup = async () => {
+    setDbBusy(true);
+    setDbNotice(null);
+    try {
+      const res = await databaseApi.backup(backupLabel.trim(), backupWithAvatars);
+      setBackupLabel('');
+      setDbOverview(res);
+      await loadStorageStats();
+      setDbNotice({
+        type: 'ok',
+        text: `Backup created: ${res.filename} (${res.human}${res.includes_avatars ? `, ${res.avatar_files} avatar files bundled` : ''}).`,
+      });
+    } catch (err) {
+      setDbNotice({ type: 'err', text: err.message || 'Backup failed.' });
+    } finally {
+      setDbBusy(false);
+    }
+  };
+
+  const handleCreateDb = async (e) => {
+    e.preventDefault();
+    if (!newDbName.trim()) return;
+    setDbBusy(true);
+    setDbNotice(null);
+    try {
+      const res = await databaseApi.create(newDbName.trim(), newDbSwitch);
+      setNewDbName('');
+      await reloadEverythingAfterDbChange(
+        newDbSwitch
+          ? `Created & switched to "${res.created}" in Offline Mode.`
+          : `Created empty database "${res.created}".`
+      );
+    } catch (err) {
+      setDbNotice({ type: 'err', text: err.message || 'Create database failed.' });
+    } finally {
+      setDbBusy(false);
+    }
+  };
+
+  const handleSwitchDb = async (dbItem) => {
+    if (!dbItem?.id || dbItem.is_active) return;
+    setDbBusy(true);
+    setDbNotice(null);
+    try {
+      await databaseApi.switchDb(dbItem.id);
+      await reloadEverythingAfterDbChange(
+        `Switched active database to "${dbItem.name}" (Offline Mode active — live Wakie WS disconnected so local snapshot stays clean).`
+      );
+    } catch (err) {
+      setDbNotice({ type: 'err', text: err.message || 'Database switch failed.' });
+    } finally {
+      setDbBusy(false);
+    }
+  };
+
+  const handleRestoreBackup = async (item, mode = 'replace') => {
+    if (!item?.id) return;
+    setDbBusy(true);
+    setDbNotice(null);
+    try {
+      const res = await databaseApi.restore(item.id, { mode, restoreAvatars: true });
+      const avatarInfo = res.avatars_restored?.files_restored
+        ? ` + ${res.avatars_restored.files_restored} avatars restored`
+        : '';
+      const safety = res.safety_backup ? ` (auto-saved previous DB as ${res.safety_backup})` : '';
+      await reloadEverythingAfterDbChange(`Restored "${item.name}"${avatarInfo}${safety}.`);
+    } catch (err) {
+      setDbNotice({ type: 'err', text: err.message || 'Restore failed.' });
+    } finally {
+      setDbBusy(false);
+    }
+  };
+
+  const handleDeleteDbOrBackup = async (item) => {
+    if (!item?.id) return;
+    setDbBusy(true);
+    setDbNotice(null);
+    try {
+      const res = await databaseApi.deleteFile(item.id);
+      setDbOverview(res);
+      await loadStorageStats();
+      setDbNotice({ type: 'ok', text: `Deleted "${item.name}".` });
+    } catch (err) {
+      setDbNotice({ type: 'err', text: err.message || 'Delete failed.' });
+    } finally {
+      setDbBusy(false);
+    }
+  };
+
+  const handleImportFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setImportingFile(true);
+    setDbNotice(null);
+    try {
+      const res = await databaseApi.importFile(file, {
+        mode: importMode,
+        switchAfter: importSwitchAfter,
+        restoreAvatars: importRestoreAvatars,
+      });
+      const avatarInfo = res.avatars_restored?.files_restored
+        ? ` + ${res.avatars_restored.files_restored} avatars restored`
+        : '';
+      const safety = res.safety_backup ? ` (previous DB backed up as ${res.safety_backup})` : '';
+      await reloadEverythingAfterDbChange(
+        importMode === 'replace'
+          ? `Replaced active database from "${file.name}"${avatarInfo}${safety}.`
+          : `Imported "${file.name}" as ${res.saved_rel_path}${importSwitchAfter ? ' and switched to it (Offline Mode)' : ''}${avatarInfo}.`
+      );
+    } catch (err) {
+      setDbNotice({ type: 'err', text: err.message || 'Database import failed.' });
+    } finally {
+      setImportingFile(false);
+    }
+  };
 
   const loadSyncQueue = useCallback(async () => {
     try {
@@ -336,13 +492,46 @@ export function SettingsPage() {
         <div>
           <h2 className="text-xl font-bold text-gray-800">Settings</h2>
           <p className="text-xs text-gray-500 mt-1">
-            Image data, picture history and saved keep-list for the active account.
+            Profile, Stealth Mode, Sync Guard, Database &amp; Backup (with Avatars), and Picture Keep-List.
           </p>
         </div>
-        <Button size="sm" variant="ghost" onClick={() => loadAll({ silent: true })}>
-          Refresh
+        <Button size="sm" variant="ghost" onClick={() => { loadAll({ silent: true }); loadStorageStats(); }}>
+          ↻ Refresh
         </Button>
       </div>
+
+      <Tabs
+        activeTab={settingsTab}
+        onChange={setSettingsTab}
+        tabs={[
+          { id: 'general', label: 'General' },
+          {
+            id: 'database',
+            label: 'Database & Backup',
+            count: dbOverview?.databases?.length || undefined,
+          },
+          {
+            id: 'images',
+            label: 'Images & Keep List',
+            count: keepUsers.length || undefined,
+          },
+        ]}
+      />
+
+      {dbNotice && (
+        <div
+          className={`text-sm rounded-lg px-4 py-3 border flex items-center justify-between gap-3 ${
+            dbNotice.type === 'ok'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : 'bg-red-50 border-red-200 text-red-700'
+          }`}
+        >
+          <span>{dbNotice.text}</span>
+          <button type="button" className="text-xs underline shrink-0" onClick={() => setDbNotice(null)}>
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {error && (
         <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-4 py-3">
@@ -355,6 +544,9 @@ export function SettingsPage() {
           <button type="button" className="text-xs underline" onClick={() => setActionError(null)}>Dismiss</button>
         </div>
       )}
+
+      {settingsTab === 'general' && (
+        <>
 
       <Card title="Edit your profile (#26)">
         <div className="space-y-3">
@@ -510,82 +702,419 @@ export function SettingsPage() {
           </div>
         </div>
       </Card>
+        </>
+      )}
 
-      <div className="grid grid-cols-2 lg:grid-cols-6 gap-3">
-        {statCards.map((card) => (
-          <Card key={card.label} className="!p-3">
-            <div className="text-lg font-semibold text-gray-800">{card.value}</div>
-            <div className="text-[11px] text-gray-500 leading-tight mt-0.5">{card.label}</div>
-            {card.sub && <div className="text-[10px] text-gray-400 mt-1">{card.sub}</div>}
+      {settingsTab === 'database' && (
+        <>
+          <Card
+            title="Active database & storage overview"
+            actions={(
+              <Button size="sm" variant="ghost" loading={storageLoading} onClick={loadStorageStats}>
+                ↻ Re-measure
+              </Button>
+            )}
+          >
+            {storageStats ? (
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <Badge variant={connected ? 'success' : 'warning'}>
+                    {connected ? 'Live (Online)' : 'Offline Mode'}
+                  </Badge>
+                  <span className="font-semibold text-gray-800">
+                    Active DB: {dbOverview?.active?.name || storageStats.database?.path || 'wakie_tracker.db'}
+                  </span>
+                  {dbOverview?.active?.folder && (
+                    <Badge variant="default" size="sm">{dbOverview.active.folder}</Badge>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                  <div className="bg-gray-50 rounded-lg p-3 border border-gray-100">
+                    <div className="text-[11px] text-gray-500">Active database</div>
+                    <div className="text-base font-semibold text-gray-800">{storageStats.database?.human || '—'}</div>
+                    <div className="text-[10px] text-gray-400 truncate" title={dbOverview?.active?.rel_path || storageStats.database?.path}>
+                      {dbOverview?.active?.name || storageStats.database?.path}
+                    </div>
+                  </div>
+                  <div className="bg-gray-50 rounded-lg p-3 border border-gray-100">
+                    <div className="text-[11px] text-gray-500">Images / Avatars</div>
+                    <div className="text-base font-semibold text-gray-800">{storageStats.avatars?.human || '—'}</div>
+                    <div className="text-[10px] text-gray-400">{Number(storageStats.avatars?.files || 0).toLocaleString()} files</div>
+                  </div>
+                  <div className="bg-gray-50 rounded-lg p-3 border border-gray-100">
+                    <div className="text-[11px] text-gray-500">Backups</div>
+                    <div className="text-base font-semibold text-gray-800">{storageStats.backups?.human || '0 B'}</div>
+                    <div className="text-[10px] text-gray-400">{Number(storageStats.backups?.files || 0).toLocaleString()} files</div>
+                  </div>
+                  <div className="bg-gray-50 rounded-lg p-3 border border-gray-100">
+                    <div className="text-[11px] text-gray-500">Export files</div>
+                    <div className="text-base font-semibold text-gray-800">{storageStats.exports?.human || '—'}</div>
+                    <div className="text-[10px] text-gray-400">{Number(storageStats.exports?.files || 0).toLocaleString()} files</div>
+                  </div>
+                  <div className="bg-blue-50 rounded-lg p-3 border border-blue-100">
+                    <div className="text-[11px] text-blue-600">Total on disk</div>
+                    <div className="text-base font-semibold text-blue-800">{storageStats.total_human || '—'}</div>
+                    <div className="text-[10px] text-blue-400">{fmtBytes(storageStats.total_bytes || 0)}</div>
+                  </div>
+                </div>
+
+                <div>
+                  <div className="text-[11px] text-gray-500 mb-1.5">Rows stored per table (active DB)</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {Object.entries(storageStats.tables || {})
+                      .filter(([, count]) => count !== null && count !== undefined)
+                      .sort((a, b) => b[1] - a[1])
+                      .map(([table, count]) => (
+                        <span
+                          key={table}
+                          className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full border border-gray-200 bg-white text-gray-600"
+                          title={`${table}: ${Number(count).toLocaleString()} rows`}
+                        >
+                          <span className="text-gray-400">{table}</span>
+                          <span className="font-semibold text-gray-700">{Number(count).toLocaleString()}</span>
+                        </span>
+                      ))}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <p className="text-sm text-gray-500">{storageLoading ? 'Measuring disk usage…' : 'Storage usage unavailable.'}</p>
+            )}
           </Card>
-        ))}
-      </div>
 
-      <Card
-        title="Storage & cache usage"
-        actions={(
-          <Button size="sm" variant="ghost" loading={storageLoading} onClick={loadStorageStats}>
-            ↻ Re-measure
-          </Button>
-        )}
-      >
-        {storageStats ? (
-          <div className="space-y-3">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div className="bg-gray-50 rounded-lg p-3 border border-gray-100">
-                <div className="text-[11px] text-gray-500">Local database</div>
-                <div className="text-base font-semibold text-gray-800">{storageStats.database?.human || '—'}</div>
-                <div className="text-[10px] text-gray-400">{storageStats.database?.path}</div>
+          <Card title="Export & Import Database (with Images / Avatars)">
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <a
+                  href={databaseApi.exportUrl('', false)}
+                  download
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-blue-600 text-white text-xs font-medium hover:bg-blue-700 transition-colors"
+                >
+                  ⬇ Export Active DB (.db)
+                </a>
+                <a
+                  href={databaseApi.exportUrl('', true)}
+                  download
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-indigo-600 text-white text-xs font-medium hover:bg-indigo-700 transition-colors"
+                >
+                  ⬇ Export DB + Avatars Bundle (.zip)
+                </a>
+                <span className="text-xs text-gray-500">
+                  DB: {storageStats?.database?.human || '—'} · Avatars: {storageStats?.avatars?.human || '0 B'} ({Number(storageStats?.avatars?.files || 0).toLocaleString()} files)
+                </span>
               </div>
-              <div className="bg-gray-50 rounded-lg p-3 border border-gray-100">
-                <div className="text-[11px] text-gray-500">Cached avatars</div>
-                <div className="text-base font-semibold text-gray-800">{storageStats.avatars?.human || '—'}</div>
-                <div className="text-[10px] text-gray-400">{Number(storageStats.avatars?.files || 0).toLocaleString()} files</div>
-              </div>
-              <div className="bg-gray-50 rounded-lg p-3 border border-gray-100">
-                <div className="text-[11px] text-gray-500">Export files</div>
-                <div className="text-base font-semibold text-gray-800">{storageStats.exports?.human || '—'}</div>
-                <div className="text-[10px] text-gray-400">{Number(storageStats.exports?.files || 0).toLocaleString()} files</div>
-              </div>
-              <div className="bg-blue-50 rounded-lg p-3 border border-blue-100">
-                <div className="text-[11px] text-blue-600">Total on disk</div>
-                <div className="text-base font-semibold text-blue-800">{storageStats.total_human || '—'}</div>
-                <div className="text-[10px] text-blue-400">
-                  {fmtBytes(storageStats.total_bytes || 0)}
+
+              <div className="border-t border-gray-100 pt-3 space-y-2.5">
+                <div className="text-xs font-semibold text-gray-700">Import `.db` / `.sqlite` or `.zip` bundle</div>
+                <div className="flex flex-wrap items-center gap-4 text-xs text-gray-700">
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="radio"
+                      name="importMode"
+                      value="save"
+                      checked={importMode === 'save'}
+                      onChange={() => setImportMode('save')}
+                    />
+                    <span>Save as separate switchable offline DB</span>
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="radio"
+                      name="importMode"
+                      value="replace"
+                      checked={importMode === 'replace'}
+                      onChange={() => setImportMode('replace')}
+                    />
+                    <span>Replace active database (auto-backups current DB first)</span>
+                  </label>
+                </div>
+                <div className="flex flex-wrap items-center gap-4 text-xs text-gray-600">
+                  {importMode === 'save' && (
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={importSwitchAfter}
+                        onChange={(e) => setImportSwitchAfter(e.target.checked)}
+                      />
+                      <span>Switch to imported DB right away (Offline Mode)</span>
+                    </label>
+                  )}
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={importRestoreAvatars}
+                      onChange={(e) => setImportRestoreAvatars(e.target.checked)}
+                    />
+                    <span>Restore bundled avatar files (if `.zip`)</span>
+                  </label>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    ref={importFileRef}
+                    type="file"
+                    accept=".db,.sqlite,.sqlite3,.zip"
+                    className="hidden"
+                    onChange={handleImportFileChange}
+                  />
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    loading={importingFile}
+                    onClick={() => importFileRef.current?.click()}
+                  >
+                    📂 Choose File &amp; Import
+                  </Button>
                 </div>
               </div>
             </div>
-            <div>
-              <div className="text-[11px] text-gray-500 mb-1.5">Rows stored per table</div>
-              <div className="flex flex-wrap gap-1.5">
-                {Object.entries(storageStats.tables || {})
-                  .filter(([, count]) => count !== null && count !== undefined)
-                  .sort((a, b) => b[1] - a[1])
-                  .map(([table, count]) => (
-                    <span
-                      key={table}
-                      className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full border border-gray-200 bg-white text-gray-600"
-                      title={`${table}: ${Number(count).toLocaleString()} rows`}
-                    >
-                      <span className="text-gray-400">{table}</span>
-                      <span className="font-semibold text-gray-700">{Number(count).toLocaleString()}</span>
-                    </span>
-                  ))}
-              </div>
-            </div>
-            {storageStats.generated_at && (
-              <p className="text-[10px] text-gray-400">
-                Measured {fmtDateTime(storageStats.generated_at)}. Clearing image data above frees the avatar cache
-                (keep-list users excluded).
-              </p>
-            )}
-          </div>
-        ) : (
-          <p className="text-sm text-gray-500">{storageLoading ? 'Measuring disk usage…' : 'Storage usage unavailable.'}</p>
-        )}
-      </Card>
+          </Card>
 
-      <Card title="Clear image data">
+          <Card
+            title={`Switch Databases for Offline Mode (${dbOverview?.databases?.length || 0})`}
+            actions={(
+              <Button size="sm" variant="ghost" loading={storageLoading} onClick={loadStorageStats}>
+                ↻ Refresh list
+              </Button>
+            )}
+          >
+            <div className="space-y-3">
+              <p className="text-xs text-gray-500">
+                Switching to another database automatically disconnects Wakie into <span className="font-semibold text-gray-700">Offline Mode</span> so local snapshots stay untouched.
+              </p>
+
+              <form onSubmit={handleCreateDb} className="flex flex-wrap items-center gap-2">
+                <Input
+                  placeholder="New empty database name (e.g. offline_archive)"
+                  value={newDbName}
+                  onChange={(e) => setNewDbName(e.target.value)}
+                  className="flex-1 min-w-[220px]"
+                />
+                <label className="inline-flex items-center gap-1.5 text-xs text-gray-600 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={newDbSwitch}
+                    onChange={(e) => setNewDbSwitch(e.target.checked)}
+                  />
+                  <span>Switch after create</span>
+                </label>
+                <Button type="submit" size="sm" variant="outline" loading={dbBusy} disabled={!newDbName.trim()}>
+                  + Create DB
+                </Button>
+              </form>
+
+              {!dbOverview?.databases?.length ? (
+                <p className="text-xs text-gray-400">No database files found.</p>
+              ) : (
+                <div className="border border-gray-200 rounded-lg divide-y divide-gray-100">
+                  {dbOverview.databases.map((dbItem) => (
+                    <div key={dbItem.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-xs">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-semibold text-gray-900 truncate">{dbItem.name}</span>
+                          {dbItem.is_active && <Badge variant="success" size="sm">Active</Badge>}
+                          {dbItem.is_primary && <Badge variant="primary" size="sm">Primary</Badge>}
+                          <Badge variant="default" size="sm">{dbItem.folder}</Badge>
+                        </div>
+                        <div className="text-[11px] text-gray-500 mt-0.5">
+                          Size: <span className="font-medium text-gray-700">{dbItem.human}</span> ({Number(dbItem.bytes || 0).toLocaleString()} B) · Updated {fmtDateTime(dbItem.modified_at)}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {!dbItem.is_active && (
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            loading={dbBusy}
+                            onClick={() => handleSwitchDb(dbItem)}
+                          >
+                            Use (Offline)
+                          </Button>
+                        )}
+                        <a
+                          href={databaseApi.exportUrl(dbItem.id, false)}
+                          download
+                          className="px-2.5 py-1 rounded border border-gray-300 bg-white text-xs text-gray-700 hover:bg-gray-50"
+                        >
+                          Export
+                        </a>
+                        {!dbItem.is_active && !dbItem.is_primary && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={dbBusy}
+                            onClick={() => handleDeleteDbOrBackup(dbItem)}
+                          >
+                            Delete
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </Card>
+
+          <Card title={`Backups (${dbOverview?.backups?.length || 0})`}>
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <Input
+                  placeholder="Optional backup label (e.g. before_cleanup)"
+                  value={backupLabel}
+                  onChange={(e) => setBackupLabel(e.target.value)}
+                  className="flex-1 min-w-[200px]"
+                />
+                <label className="inline-flex items-center gap-1.5 text-xs text-gray-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={backupWithAvatars}
+                    onChange={(e) => setBackupWithAvatars(e.target.checked)}
+                  />
+                  <span>Include Images / Avatars (.zip)</span>
+                </label>
+                <Button size="sm" variant="primary" loading={dbBusy} onClick={handleTakeBackup}>
+                  💾 Take Backup Now
+                </Button>
+              </div>
+
+              {!dbOverview?.backups?.length ? (
+                <p className="text-xs text-gray-400">No backups saved yet. Take one above anytime.</p>
+              ) : (
+                <div className="border border-gray-200 rounded-lg divide-y divide-gray-100">
+                  {dbOverview.backups.map((b) => (
+                    <div key={b.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-xs">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-semibold text-gray-900 truncate">{b.name}</span>
+                          <Badge variant={b.format === 'zip' ? 'info' : 'default'} size="sm">
+                            {b.format === 'zip' ? 'ZIP + Avatars' : 'SQLite .db'}
+                          </Badge>
+                          {b.is_active && <Badge variant="success" size="sm">Active</Badge>}
+                        </div>
+                        <div className="text-[11px] text-gray-500 mt-0.5">
+                          Size: <span className="font-medium text-gray-700">{b.human}</span>
+                          {b.includes_avatars && (
+                            <> · Avatars: {Number(b.avatar_files || 0).toLocaleString()} files ({b.avatar_human})</>
+                          )}
+                          {' '}· {fmtDateTime(b.modified_at)}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <a
+                          href={databaseApi.exportUrl(b.id, false)}
+                          download
+                          className="px-2.5 py-1 rounded border border-gray-300 bg-white text-xs text-gray-700 hover:bg-gray-50"
+                        >
+                          Download
+                        </a>
+                        {b.format === 'db' && !b.is_active && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={dbBusy}
+                            onClick={() => handleSwitchDb(b)}
+                          >
+                            Use (Offline)
+                          </Button>
+                        )}
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={dbBusy}
+                          onClick={() => handleRestoreBackup(b, 'replace')}
+                          title="Replace active DB with this backup (auto-backups current DB first)"
+                        >
+                          Restore
+                        </Button>
+                        {!b.is_active && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={dbBusy}
+                            onClick={() => handleDeleteDbOrBackup(b)}
+                          >
+                            Delete
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </Card>
+
+          <Card
+            title="Images & Avatars Cache"
+            actions={(
+              <Button size="sm" variant="outline" onClick={() => setSettingsTab('images')}>
+                Manage Keep List ({keepUsers.length}) →
+              </Button>
+            )}
+          >
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="bg-gray-50 rounded-lg p-3 border border-gray-100">
+                  <div className="text-[11px] text-gray-500">Avatar files on disk</div>
+                  <div className="text-base font-semibold text-gray-800">{Number(storageStats?.avatars?.files || 0).toLocaleString()}</div>
+                  <div className="text-[10px] text-gray-400">{storageStats?.avatars?.human || '0 B'}</div>
+                </div>
+                <div className="bg-gray-50 rounded-lg p-3 border border-gray-100">
+                  <div className="text-[11px] text-gray-500">Tracked users w/ pics</div>
+                  <div className="text-base font-semibold text-gray-800">{Number(stats.users_with_avatars || 0).toLocaleString()}</div>
+                  <div className="text-[10px] text-gray-400">{Number(stats.total_versions || 0).toLocaleString()} versions</div>
+                </div>
+                <div className="bg-gray-50 rounded-lg p-3 border border-gray-100">
+                  <div className="text-[11px] text-gray-500">Keep-list preserved</div>
+                  <div className="text-base font-semibold text-gray-800">{Number(keepUsers.length || stats.kept_users || 0).toLocaleString()} users</div>
+                  <div className="text-[10px] text-gray-400">{fmtBytes(stats.kept_bytes || 0)}</div>
+                </div>
+                <div className="bg-gray-50 rounded-lg p-3 border border-gray-100">
+                  <div className="text-[11px] text-gray-500">Pending downloads</div>
+                  <div className="text-base font-semibold text-gray-800">{Number(stats.pending || 0).toLocaleString()}</div>
+                  <div className="text-[10px] text-gray-400">{stats.failed ? `${stats.failed} failed` : 'queue healthy'}</div>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="danger"
+                  onClick={() => {
+                    setClearResult(null);
+                    setShowClearConfirm(true);
+                  }}
+                >
+                  Clear unkept image data
+                </Button>
+                <span className="text-xs text-gray-500">
+                  Preserves {keepUsers.length} keep-list user{keepUsers.length === 1 ? '' : 's'}.
+                </span>
+              </div>
+              {clearResult && (
+                <div className="text-xs text-green-800 bg-green-50 border border-green-200 rounded-lg px-3 py-2.5">
+                  Image data cleared: {clearResult.files_deleted || 0} file{(clearResult.files_deleted || 0) === 1 ? '' : 's'} deleted
+                  ({fmtBytes(clearResult.bytes_freed || 0)} freed).
+                </div>
+              )}
+            </div>
+          </Card>
+        </>
+      )}
+
+      {settingsTab === 'images' && (
+        <>
+          <div className="grid grid-cols-2 lg:grid-cols-6 gap-3">
+            {statCards.map((card) => (
+              <Card key={card.label} className="!p-3">
+                <div className="text-lg font-semibold text-gray-800">{card.value}</div>
+                <div className="text-[11px] text-gray-500 leading-tight mt-0.5">{card.label}</div>
+                {card.sub && <div className="text-[10px] text-gray-400 mt-1">{card.sub}</div>}
+              </Card>
+            ))}
+          </div>
+
+          <Card title="Clear image data">
         <div className="space-y-3">
           <p className="text-sm text-gray-600">
             Deletes saved picture-version history and cached image files for every tracked user who is
@@ -880,6 +1409,8 @@ export function SettingsPage() {
           </div>
         )}
       </Card>
+        </>
+      )}
 
       <Modal
         isOpen={showClearConfirm}

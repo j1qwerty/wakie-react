@@ -1,13 +1,15 @@
-# note 
-our react app is in frida/temp folder, for all react app related work use this folder only and do not touch root folders 
-to understand more use websocket already on app to get more info
+# App Name - WakeUp
+##(optional - ask user first if they did not specify for browser or computer use )
 do not test using built in browser or computer use unless needed and then ask me first if i did not mention it in prompt
 use api and db and running apps status using commands to verify anything you want to verify on app
+
+## main note 
+to understand more use websocket already on app to get more info
 while working on any feature specifically tell me what you are working on 
 work on any feature and then commit once done then move to next feature
 also include my changes on the commits so always use git add . for adding files for staging
 
-## original app has only limited features as following
+# original app has only limited features as following
 1. [done] live feed and fave feed showing topics ( all topics are text based ) users can like a topic, react to it with one of 5 emoji, users can also comment on topics and reply and react to comments
 2. [partial] faves are like followers , we can fave users and they can fave us. when profile is private we can send fave request
 3. [partial] users can chat in chats and can send images also , if a user has disabled chats or set it to only faves then only faves can message directly, if chat is locked then we can send compliments to get to chat. if we have prior chat history than we can chat anytime irrespective if chat is locked or not 
@@ -83,8 +85,8 @@ High-Value V2 Addons
 - [done] for keyword and topic alerts and bookmarks etc we need to store topic link also so we can directly click on it and go to that topic or any other way also to do this 
 and also the users some time post users link or topic links in format [some text](topic or profile link) so on topics show those properly rendered and also on click open that topic or user profile , also if its user then on topic itself show user name and image mentioned from database if it exists
 
-App Name - WakeUp
-## android app later only when asked specifically ( note android app should not use exact UI as react app instead it should use latest mobile features for UI to make it better )
+
+# android app later only when asked specifically ( note android app should not use exact UI as react app instead it should use latest mobile features for UI to make it better )
 - offilne and online mode working perfectly
 - notifications and set custom ringtone for various kinds of notifications or silent or hide those from app options for all kinds of notifications
 - options to save more accounts with auth tokens etc in settings menu 

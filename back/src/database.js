@@ -14,7 +14,7 @@ class WakieDB {
     this.db = null;
     this.ready = false;
     this._batchDepth = 0;
-    this._initDb();
+    this.initPromise = this._initDb();
   }
 
   async _initDb() {
@@ -640,9 +640,33 @@ class WakieDB {
   }
 
   _save() {
+    if (!this.db) return;
     const data = this.db.export();
     const buffer = Buffer.from(data);
-    fs.writeFileSync(this.dbPath, buffer);
+    const tmpPath = `${this.dbPath}.tmp.${process.pid}`;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        fs.writeFileSync(tmpPath, buffer);
+        fs.renameSync(tmpPath, this.dbPath);
+        return;
+      } catch (err) {
+        try { if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath); } catch {}
+        if (attempt === 2) {
+          fs.writeFileSync(this.dbPath, buffer);
+        }
+      }
+    }
+  }
+
+  close() {
+    try {
+      if (this.db) {
+        this._save();
+        this.db.close();
+      }
+    } catch {}
+    this.db = null;
+    this.ready = false;
   }
 
   _seedDefaultAccounts() {
@@ -679,6 +703,7 @@ class WakieDB {
   }
 
   _queryAll(sql, params = []) {
+    if (!this.db) return [];
     const stmt = this.db.prepare(sql);
     if (params.length > 0) {
       stmt.bind(params);
@@ -693,6 +718,7 @@ class WakieDB {
   }
 
   _queryOne(sql, params = []) {
+    if (!this.db) return null;
     const stmt = this.db.prepare(sql);
     if (params.length > 0) {
       stmt.bind(params);
@@ -706,6 +732,7 @@ class WakieDB {
   }
 
   _run(sql, params = []) {
+    if (!this.db) return;
     this.db.run(sql, params);
     if (!this._batchDepth) this._save();
   }

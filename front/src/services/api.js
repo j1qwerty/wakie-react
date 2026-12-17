@@ -298,6 +298,43 @@ export const exportApi = {
     api.post('/export', { type, from_date: fromDate, to_date: toDate, user_ids: userIds, format }),
 };
 
+export const databaseApi = {
+  list: () => api.get('/databases'),
+  exportUrl: (target = '', includeAvatars = false) => {
+    const params = new URLSearchParams();
+    if (target) params.set('target', target);
+    if (includeAvatars) params.set('include_avatars', '1');
+    const qs = params.toString();
+    return `${API_BASE}/database/export${qs ? `?${qs}` : ''}`;
+  },
+  backup: (label = '', includeAvatars = false) =>
+    api.post('/database/backup', { label, include_avatars: Boolean(includeAvatars) }),
+  create: (name, switchTo = false) =>
+    api.post('/database/create', { name, switch_to: Boolean(switchTo) }),
+  switchDb: (id) => api.post('/database/switch', { id }),
+  restore: (id, { mode = 'replace', restoreAvatars = true } = {}) =>
+    api.post('/database/restore', { id, mode, restore_avatars: Boolean(restoreAvatars) }),
+  deleteFile: (id) => api.post('/database/delete', { id }),
+  importFile: async (file, { mode = 'save', switchAfter = false, restoreAvatars = true } = {}) => {
+    const params = new URLSearchParams({
+      filename: file?.name || 'imported.db',
+      mode,
+      switch_after: switchAfter ? '1' : '0',
+      restore_avatars: restoreAvatars ? '1' : '0',
+    });
+    const res = await fetch(`${API_BASE}/database/import?${params.toString()}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: file,
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
+      throw new Error(err.message || err.error || `HTTP ${res.status}`);
+    }
+    return res.json();
+  },
+};
+
 export const trafficApi = {
   get: (type = null) => api.get('/traffic', type ? { type } : {}),
 };

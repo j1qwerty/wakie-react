@@ -216,8 +216,11 @@ composer.lock
 
 # PHPUnit
 **/.phpunit.result.cache
-# Wakie cached avatar downloads
+# Wakie cached avatar downloads & local databases/backups
 back/avatars/
+back/backups/
+back/databases/
+back/.active_db.json
 back/wakie_tracker.db
 
 # task tracker (not committed)

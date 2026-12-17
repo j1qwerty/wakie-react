@@ -5,6 +5,7 @@ const path = require('path');
 const { DEFAULT_UDID, getDefaultPayload } = require('./config');
 const WakieTracker = require('./tracker');
 const avatarManager = require('./avatars');
+const dbManager = require('./dbManager');
 
 const app = express();
 const PORT = process.env.PORT || 8765;
@@ -1233,6 +1234,8 @@ app.get('/storage_stats', (req, res) => {
     const exportsDir = path.join(__dirname, '..', 'exports');
     const exportsStats = fs.existsSync(exportsDir) ? walkDirStats(exportsDir) : { files: 0, bytes: 0 };
 
+    const backupsStats = fs.existsSync(dbManager.BACKUPS_DIR) ? walkDirStats(dbManager.BACKUPS_DIR) : { files: 0, bytes: 0 };
+
     const tables = {};
     for (const t of STORAGE_TABLES) {
       try {
@@ -1256,13 +1259,311 @@ app.get('/storage_stats', (req, res) => {
         bytes: exportsStats.bytes,
         human: humanBytes(exportsStats.bytes),
       },
-      total_bytes: dbBytes + avatars.bytes + exportsStats.bytes,
-      total_human: humanBytes(dbBytes + avatars.bytes + exportsStats.bytes),
+      backups: {
+        files: backupsStats.files,
+        bytes: backupsStats.bytes,
+        human: humanBytes(backupsStats.bytes),
+      },
+      total_bytes: dbBytes + avatars.bytes + exportsStats.bytes + backupsStats.bytes,
+      total_human: humanBytes(dbBytes + avatars.bytes + exportsStats.bytes + backupsStats.bytes),
       tables,
       generated_at: new Date().toISOString(),
     });
   } catch (e) {
     sendJson(res, { error: e.message || 'storage_stats_failed' }, 500);
+  }
+});
+
+// ==================== Database & Backup Manager ====================
+
+app.get('/databases', (req, res) => {
+  try {
+    tracker.db._save();
+    const overview = dbManager.listAllDatabasesAndBackups(tracker.db.dbPath, avatarManager.AVATAR_DIR);
+    sendJson(res, {
+      ok: true,
+      ...overview,
+      connected: tracker.isConnected,
+      mode: tracker.isConnected ? 'online' : 'offline',
+    });
+  } catch (e) {
+    sendJson(res, { ok: false, error: e.message || 'list_databases_failed' }, 500);
+  }
+});
+
+app.get('/database/export', (req, res) => {
+  try {
+    const { target, include_avatars } = req.query || {};
+    const includeAvatars = include_avatars === '1' || include_avatars === 'true';
+    tracker.db._save();
+
+    let targetAbs = tracker.db.dbPath;
+    if (target) {
+      const resolved = dbManager.resolveAllowedPath(target, { allowZip: true, allowRoot: true });
+      if (!resolved || !fs.existsSync(resolved)) {
+        return sendJson(res, { ok: false, error: 'database_not_found' }, 404);
+      }
+      targetAbs = resolved;
+    }
+
+    const ext = path.extname(targetAbs).toLowerCase();
+    if (ext === '.zip') {
+      res.setHeader('Content-Disposition', `attachment; filename="${path.basename(targetAbs)}"`);
+      res.setHeader('Content-Type', 'application/zip');
+      return res.sendFile(targetAbs);
+    }
+
+    const base = path.basename(targetAbs, path.extname(targetAbs));
+    if (includeAvatars) {
+      const { buffer } = dbManager.buildBundleBufferForDb(targetAbs, avatarManager.AVATAR_DIR);
+      const outName = `${base}_with_avatars.zip`;
+      res.setHeader('Content-Disposition', `attachment; filename="${outName}"`);
+      res.setHeader('Content-Type', 'application/zip');
+      return res.send(buffer);
+    }
+
+    res.setHeader('Content-Disposition', `attachment; filename="${path.basename(targetAbs)}"`);
+    res.setHeader('Content-Type', 'application/octet-stream');
+    return res.sendFile(targetAbs);
+  } catch (e) {
+    sendJson(res, { ok: false, error: e.message || 'export_failed' }, 500);
+  }
+});
+
+app.post('/database/backup', (req, res) => {
+  try {
+    const { label = '', include_avatars = false } = req.body || {};
+    tracker.db._save();
+    const result = dbManager.takeBackup(tracker.db.dbPath, avatarManager.AVATAR_DIR, {
+      label,
+      includeAvatars: Boolean(include_avatars),
+    });
+    const overview = dbManager.listAllDatabasesAndBackups(tracker.db.dbPath, avatarManager.AVATAR_DIR);
+    sendJson(res, { ...result, ...overview });
+  } catch (e) {
+    sendJson(res, { ok: false, error: e.message || 'backup_failed' }, 500);
+  }
+});
+
+app.post('/database/create', async (req, res) => {
+  try {
+    const { name, switch_to = false } = req.body || {};
+    const safe = dbManager.safeName(name, '');
+    if (!safe) return sendJson(res, { ok: false, error: 'Valid database name is required' }, 400);
+
+    dbManager.ensureStorageDirs();
+    const destAbs = path.join(dbManager.DATABASES_DIR, `${safe}.db`);
+    if (fs.existsSync(destAbs)) {
+      return sendJson(res, { ok: false, error: `Database "${safe}.db" already exists` }, 409);
+    }
+
+    const WakieDB = require('./database');
+    const freshDb = new WakieDB(destAbs);
+    await freshDb.initPromise;
+    freshDb.close();
+
+    if (switch_to) {
+      await tracker.switchDatabase(destAbs);
+    }
+    const overview = dbManager.listAllDatabasesAndBackups(tracker.db.dbPath, avatarManager.AVATAR_DIR);
+    sendJson(res, {
+      ok: true,
+      created: `${safe}.db`,
+      connected: tracker.isConnected,
+      mode: tracker.isConnected ? 'online' : 'offline',
+      ...overview,
+    });
+  } catch (e) {
+    sendJson(res, { ok: false, error: e.message || 'create_db_failed' }, 500);
+  }
+});
+
+app.post('/database/switch', async (req, res) => {
+  try {
+    const { id, rel_path } = req.body || {};
+    const targetRel = id || rel_path;
+    const targetAbs = dbManager.resolveAllowedPath(targetRel, { allowZip: false, allowRoot: true });
+    if (!targetAbs || !fs.existsSync(targetAbs)) {
+      return sendJson(res, { ok: false, error: 'Database file not found' }, 404);
+    }
+    if (!dbManager.isValidSqliteFile(targetAbs)) {
+      return sendJson(res, { ok: false, error: 'File is not a valid SQLite database' }, 400);
+    }
+    const switchResult = await tracker.switchDatabase(targetAbs);
+    const overview = dbManager.listAllDatabasesAndBackups(tracker.db.dbPath, avatarManager.AVATAR_DIR);
+    sendJson(res, {
+      ...switchResult,
+      connected: tracker.isConnected,
+      mode: tracker.isConnected ? 'online' : 'offline',
+      ...overview,
+    });
+  } catch (e) {
+    sendJson(res, { ok: false, error: e.message || 'switch_db_failed' }, 500);
+  }
+});
+
+app.post('/database/restore', async (req, res) => {
+  try {
+    const { id, rel_path, restore_avatars = true, mode = 'replace' } = req.body || {};
+    const srcAbs = dbManager.resolveAllowedPath(id || rel_path, { allowZip: true, allowRoot: false });
+    if (!srcAbs || !fs.existsSync(srcAbs)) {
+      return sendJson(res, { ok: false, error: 'Backup file not found' }, 404);
+    }
+
+    tracker.db._save();
+    let safetyBackup = null;
+    if (mode === 'replace') {
+      safetyBackup = dbManager.takeBackup(tracker.db.dbPath, avatarManager.AVATAR_DIR, {
+        label: 'pre_restore_auto',
+        includeAvatars: false,
+      });
+    }
+
+    const ext = path.extname(srcAbs).toLowerCase();
+    let avatarsRestored = { files_restored: 0, bytes_restored: 0 };
+
+    if (ext === '.zip') {
+      const zipBuf = fs.readFileSync(srcAbs);
+      const { dbEntry, allEntries } = dbManager.extractZipBackupPayload(zipBuf);
+      if (mode === 'save') {
+        dbManager.ensureStorageDirs();
+        const destName = `${dbManager.safeName(path.basename(srcAbs, '.zip'), 'restored')}.db`;
+        const destAbs = path.join(dbManager.DATABASES_DIR, destName);
+        fs.writeFileSync(destAbs, dbEntry.data);
+        await tracker.switchDatabase(destAbs);
+      } else {
+        const activeAbs = tracker.db.dbPath;
+        if (tracker.isConnected || tracker.ws) tracker.disconnect();
+        tracker.db.close();
+        fs.writeFileSync(activeAbs, dbEntry.data);
+        if (restore_avatars) {
+          avatarsRestored = dbManager.safeRestoreAvatarsFromZipEntries(allEntries, avatarManager.AVATAR_DIR);
+        }
+        await tracker.switchDatabase(activeAbs);
+      }
+    } else {
+      if (!dbManager.isValidSqliteFile(srcAbs)) {
+        return sendJson(res, { ok: false, error: 'Backup is not a valid SQLite database' }, 400);
+      }
+      if (mode === 'save') {
+        await tracker.switchDatabase(srcAbs);
+      } else {
+        const activeAbs = tracker.db.dbPath;
+        if (path.resolve(srcAbs) !== path.resolve(activeAbs)) {
+          if (tracker.isConnected || tracker.ws) tracker.disconnect();
+          tracker.db.close();
+          fs.copyFileSync(srcAbs, activeAbs);
+          await tracker.switchDatabase(activeAbs);
+        }
+      }
+    }
+
+    const overview = dbManager.listAllDatabasesAndBackups(tracker.db.dbPath, avatarManager.AVATAR_DIR);
+    sendJson(res, {
+      ok: true,
+      safety_backup: safetyBackup?.filename || null,
+      avatars_restored: avatarsRestored,
+      ...overview,
+    });
+  } catch (e) {
+    sendJson(res, { ok: false, error: e.message || 'restore_failed' }, 500);
+  }
+});
+
+app.post('/database/import', express.raw({ type: '*/*', limit: '512mb' }), async (req, res) => {
+  try {
+    const {
+      filename = 'imported.db',
+      mode = 'save',
+      switch_after = '0',
+      restore_avatars = '1',
+    } = req.query || {};
+
+    const rawBuf = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    if (!rawBuf.length) {
+      return sendJson(res, { ok: false, error: 'Empty file uploaded' }, 400);
+    }
+
+    const isZip = rawBuf.length >= 4 && rawBuf.readUInt32LE(0) === 0x04034b50;
+    let dbBuffer = rawBuf;
+    let allZipEntries = [];
+    let suggestedDbBase = dbManager.safeName(filename, 'imported_db');
+
+    if (isZip) {
+      const parsed = dbManager.extractZipBackupPayload(rawBuf);
+      dbBuffer = parsed.dbEntry.data;
+      allZipEntries = parsed.allEntries;
+      suggestedDbBase = dbManager.safeName(path.basename(filename, '.zip'), 'imported_bundle');
+    } else if (!dbManager.isValidSqliteBuffer(rawBuf)) {
+      return sendJson(res, { ok: false, error: 'Uploaded file is not a valid SQLite (.db) or ZIP bundle' }, 400);
+    }
+
+    tracker.db._save();
+    let safetyBackup = null;
+    let avatarsRestored = { files_restored: 0, bytes_restored: 0 };
+    let savedRelPath = '';
+
+    if (mode === 'replace') {
+      safetyBackup = dbManager.takeBackup(tracker.db.dbPath, avatarManager.AVATAR_DIR, {
+        label: 'pre_import_auto',
+        includeAvatars: false,
+      });
+      const activeAbs = tracker.db.dbPath;
+      if (tracker.isConnected || tracker.ws) tracker.disconnect();
+      tracker.db.close();
+      fs.writeFileSync(activeAbs, dbBuffer);
+      if (isZip && (restore_avatars === '1' || restore_avatars === 'true')) {
+        avatarsRestored = dbManager.safeRestoreAvatarsFromZipEntries(allZipEntries, avatarManager.AVATAR_DIR);
+      }
+      await tracker.switchDatabase(activeAbs);
+      savedRelPath = path.relative(dbManager.BACK_DIR, activeAbs).replace(/\\/g, '/');
+    } else {
+      dbManager.ensureStorageDirs();
+      let destAbs = path.join(dbManager.DATABASES_DIR, `${suggestedDbBase}.db`);
+      if (fs.existsSync(destAbs)) {
+        destAbs = path.join(dbManager.DATABASES_DIR, `${suggestedDbBase}_${Date.now()}.db`);
+      }
+      fs.writeFileSync(destAbs, dbBuffer);
+      if (isZip && (restore_avatars === '1' || restore_avatars === 'true')) {
+        avatarsRestored = dbManager.safeRestoreAvatarsFromZipEntries(allZipEntries, avatarManager.AVATAR_DIR);
+      }
+      savedRelPath = path.relative(dbManager.BACK_DIR, destAbs).replace(/\\/g, '/');
+      if (switch_after === '1' || switch_after === 'true') {
+        await tracker.switchDatabase(destAbs);
+      }
+    }
+
+    const overview = dbManager.listAllDatabasesAndBackups(tracker.db.dbPath, avatarManager.AVATAR_DIR);
+    sendJson(res, {
+      ok: true,
+      saved_rel_path: savedRelPath,
+      safety_backup: safetyBackup?.filename || null,
+      avatars_restored: avatarsRestored,
+      ...overview,
+    });
+  } catch (e) {
+    sendJson(res, { ok: false, error: e.message || 'import_failed' }, 500);
+  }
+});
+
+app.post('/database/delete', (req, res) => {
+  try {
+    const { id, rel_path } = req.body || {};
+    const targetAbs = dbManager.resolveAllowedPath(id || rel_path, { allowZip: true, allowRoot: false });
+    if (!targetAbs || !fs.existsSync(targetAbs)) {
+      return sendJson(res, { ok: false, error: 'Database or backup file not found in databases/ or backups/' }, 404);
+    }
+    if (path.resolve(targetAbs) === path.resolve(tracker.db.dbPath)) {
+      return sendJson(res, { ok: false, error: 'Cannot delete the currently active database. Switch to another database first.' }, 400);
+    }
+    if (path.resolve(targetAbs) === path.resolve(dbManager.PRIMARY_DB_PATH)) {
+      return sendJson(res, { ok: false, error: 'Cannot delete primary wakie_tracker.db' }, 400);
+    }
+    fs.unlinkSync(targetAbs);
+    const overview = dbManager.listAllDatabasesAndBackups(tracker.db.dbPath, avatarManager.AVATAR_DIR);
+    sendJson(res, { ok: true, deleted: id || rel_path, ...overview });
+  } catch (e) {
+    sendJson(res, { ok: false, error: e.message || 'delete_failed' }, 500);
   }
 });
 

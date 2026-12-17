@@ -83,13 +83,19 @@ export function Header() {
           <Link to="/" className="text-lg font-bold text-gray-800 tracking-tight">
             Wake<span className="text-blue-600">Up</span>
           </Link>
-          <span
-            className={`inline-block h-2.5 w-2.5 rounded-full ${
-              mode === 'online' ? 'bg-emerald-500' : 'bg-amber-400'
-            }`}
-            title={mode === 'online' ? 'Live (Online)' : 'Local data (Offline)'}
-            aria-label={mode === 'online' ? 'Live' : 'Local data'}
-          />
+          <button
+            type="button"
+            onClick={handleConnectToggle}
+            title={connected ? 'Online (Live) — click to disconnect' : 'Offline (Local data) — click to connect'}
+            aria-label={connected ? 'Online — click to disconnect' : 'Offline — click to connect'}
+            className="inline-flex items-center justify-center p-1 rounded-full hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-300 cursor-pointer transition-colors"
+          >
+            <span
+              className={`inline-block h-2.5 w-2.5 rounded-full ${
+                mode === 'online' ? 'bg-emerald-500' : 'bg-amber-400'
+              }`}
+            />
+          </button>
           {/* <Badge variant={mode === 'online' ? 'primary' : 'warning'}>
             {mode === 'online' ? 'Live' : 'Local data'}
           </Badge> */}
