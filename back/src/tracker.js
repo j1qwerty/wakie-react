@@ -1815,7 +1815,7 @@ class WakieTracker {
     if (reactionType) content.reaction_type = reactionType;
     const res = await this.apiRequest('like.get_reactions', content);
     if (res && res.ok === false) return this._apiError(res);
-    likesModule.handleLikesListResponse(this, res);
+    likesModule.handleLikesListResponse(this, res, { contentId, contentType });
     if ((contentType || 'topic') === 'topic') {
       const accountToken = this.getActiveAccount();
       if (accountToken) this.db.markTopicLikesSynced(accountToken, contentId);

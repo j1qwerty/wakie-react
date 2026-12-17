@@ -203,18 +203,20 @@ function handleCommentsResponse(tracker, data, fallbackTopicId = null) {
     console.log('[Comments] Handling', rawItems.length, 'comments');
 
     const windowsByTopic = new Map();
-    for (const item of rawItems) {
-        const res = upsertCommentItem(tracker, accountToken, item, fallbackTopicId);
-        if (res && res.topicId && res.id) {
-            if (!windowsByTopic.has(res.topicId)) {
-                windowsByTopic.set(res.topicId, { ids: [], minCreated: res.createdAt, maxCreated: res.createdAt });
+    tracker.db.runBatch(() => {
+        for (const item of rawItems) {
+            const res = upsertCommentItem(tracker, accountToken, item, fallbackTopicId);
+            if (res && res.topicId && res.id) {
+                if (!windowsByTopic.has(res.topicId)) {
+                    windowsByTopic.set(res.topicId, { ids: [], minCreated: res.createdAt, maxCreated: res.createdAt });
+                }
+                const win = windowsByTopic.get(res.topicId);
+                win.ids.push(res.id);
+                if (res.createdAt && (!win.minCreated || res.createdAt < win.minCreated)) win.minCreated = res.createdAt;
+                if (res.createdAt && (!win.maxCreated || res.createdAt > win.maxCreated)) win.maxCreated = res.createdAt;
             }
-            const win = windowsByTopic.get(res.topicId);
-            win.ids.push(res.id);
-            if (res.createdAt && (!win.minCreated || res.createdAt < win.minCreated)) win.minCreated = res.createdAt;
-            if (res.createdAt && (!win.maxCreated || res.createdAt > win.maxCreated)) win.maxCreated = res.createdAt;
         }
-    }
+    });
 
     if (tracker.db && typeof tracker.db.markMissingCommentsDeleted === 'function' && (fallbackTopicId || (data.request_id || '').includes('get_list'))) {
         for (const [tid, win] of windowsByTopic.entries()) {

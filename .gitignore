@@ -222,6 +222,7 @@ back/backups/
 back/databases/
 back/.active_db.json
 back/wakie_tracker.db
+back/wakie_tracker.db.tmp.*
 
 # task tracker (not committed)
 TASK_TRACKER.tmp.md

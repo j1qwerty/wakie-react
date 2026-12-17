@@ -168,38 +168,42 @@ function handleFeedResponse(tracker, data, feedType = "live") {
   const rawItems = extractItems(data.content);
   console.log('[Feed] Extracted', rawItems.length, 'items');
 
-  for (const item of rawItems) {
-    if (!item || typeof item !== 'object') continue;
+  tracker.db.runBatch(() => {
+    for (const item of rawItems) {
+      if (!item || typeof item !== 'object') continue;
 
-    // Handle both wrapper format {id, content: {...}} and direct format
-    const topic = item.content && typeof item.content === 'object' ? item.content : item;
-    const parsed = parseSingleTopic(tracker, topic, feedType);
+      // Handle both wrapper format {id, content: {...}} and direct format
+      const topic = item.content && typeof item.content === 'object' ? item.content : item;
+      const parsed = parseSingleTopic(tracker, topic, feedType);
 
-    if (parsed) {
-      if (feedType === "personal") {
-        tracker.personalFeed[parsed.topic_id] = parsed;
-      } else if (feedType === "my") {
-        tracker.myFeed[parsed.topic_id] = parsed;
-      } else {
-        tracker.liveFeed[parsed.topic_id] = parsed;
+      if (parsed) {
+        if (feedType === "personal") {
+          tracker.personalFeed[parsed.topic_id] = parsed;
+        } else if (feedType === "my") {
+          tracker.myFeed[parsed.topic_id] = parsed;
+        } else {
+          tracker.liveFeed[parsed.topic_id] = parsed;
+        }
       }
     }
-  }
+  });
 }
 
 function handleMyTopicsResponse(tracker, data) {
   const rawItems = extractItems(data.content);
 
-  for (const item of rawItems) {
-    if (!item || typeof item !== 'object') continue;
+  tracker.db.runBatch(() => {
+    for (const item of rawItems) {
+      if (!item || typeof item !== 'object') continue;
 
-    const topic = item.content && typeof item.content === 'object' ? item.content : item;
-    const parsed = parseSingleTopic(tracker, topic, "my");
+      const topic = item.content && typeof item.content === 'object' ? item.content : item;
+      const parsed = parseSingleTopic(tracker, topic, "my");
 
-    if (parsed) {
-      tracker.myFeed[parsed.topic_id] = parsed;
+      if (parsed) {
+        tracker.myFeed[parsed.topic_id] = parsed;
+      }
     }
-  }
+  });
 }
 
 function handleCommentsResponse(tracker, data) {

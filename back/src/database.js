@@ -650,14 +650,18 @@ class WakieDB {
     const data = this.db.export();
     const buffer = Buffer.from(data);
     const tmpPath = `${this.dbPath}.tmp.${process.pid}`;
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (let attempt = 0; attempt < 5; attempt++) {
       try {
         fs.writeFileSync(tmpPath, buffer);
         fs.renameSync(tmpPath, this.dbPath);
         return;
       } catch (err) {
         try { if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath); } catch {}
-        if (attempt === 2) {
+        if (attempt < 4) {
+          try {
+            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 40 * (attempt + 1));
+          } catch {}
+        } else {
           fs.writeFileSync(this.dbPath, buffer);
         }
       }

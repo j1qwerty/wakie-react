@@ -134,54 +134,74 @@ function handleLikeUpdated(tracker, data) {
  * Handle like.get_reactions response
  * This contains the list of users who liked content
  */
-function handleLikesListResponse(tracker, data) {
+function handleLikesListResponse(tracker, data, { contentId: fallbackContentId = null, contentType: fallbackContentType = null } = {}) {
     const accountToken = tracker.getActiveAccount();
     if (!accountToken) return;
 
-    const content = data.content;
-    if (!content) return;
+    const content = data?.content || {};
+    const contentId = content.content_id || fallbackContentId;
+    const contentType = content.content_type || fallbackContentType || 'topic';
+    const items = Array.isArray(content.content)
+        ? content.content
+        : (Array.isArray(content.items) ? content.items : (Array.isArray(content) ? content : []));
+    const count = content.count || items.length;
 
-    const contentId = content.content_id;
-    const contentType = content.content_type;
-    const users = content.content || [];
-    const count = content.count || users.length;
+    if (!contentId) return;
+    console.log('[Likes] Got', items.length, 'likes for', contentType, contentId);
 
-    console.log('[Likes] Got', users.length, 'likes for', contentType, contentId);
+    const computedCounters = {};
+    const computedAvatars = {};
 
-    // Process each user who liked
-    for (const user of users) {
-        if (!user || !user.id) continue;
+    tracker.db.runBatch(() => {
+        for (const item of items) {
+            if (!item || typeof item !== 'object') continue;
+            const user = (item.user && typeof item.user === 'object') ? item.user : item;
+            if (!user || !user.id) continue;
 
-        const userId = user.id;
-        const userName = user.name || "Unknown";
-        const reactionType = user.reaction_type || "thumbs_up";
+            const userId = user.id;
+            const userName = user.name || 'Unknown';
+            const reactionType = item.reaction_type || user.reaction_type || 'thumbs_up';
 
-        let avatarUrl = '';
-        if (typeof user.avatar === 'string') {
-            avatarUrl = user.avatar.replace('{size}', '304');
-        } else if (user.avatar && typeof user.avatar === 'object') {
-            avatarUrl = (user.avatar.url || '').replace('{size}', '304');
+            computedCounters[reactionType] = (computedCounters[reactionType] || 0) + 1;
+
+            let rawAvatar = '';
+            let avatarUrl = '';
+            if (typeof user.avatar === 'string') {
+                rawAvatar = user.avatar;
+                avatarUrl = user.avatar.replace('{size}', '304');
+            } else if (user.avatar && typeof user.avatar === 'object') {
+                rawAvatar = user.avatar.url || '';
+                avatarUrl = rawAvatar.replace('{size}', '304');
+            }
+
+            if (!computedAvatars[reactionType]) computedAvatars[reactionType] = [];
+            computedAvatars[reactionType].push({
+                user_id: userId,
+                url: rawAvatar || avatarUrl,
+                gender: user.gender || null,
+            });
+
+            if (avatarUrl || userName !== 'Unknown') {
+                const age = user.age || 'N/A';
+                const country = (user.country && user.country.title) || 'Unknown';
+                tracker.db.upsertUser(accountToken, userId, userName, age, country, avatarUrl, { userObj: user });
+            }
+
+            tracker.db.saveLikeUser(accountToken, contentId, contentType, userId, userName, reactionType);
         }
 
-        // Store user info
-        if (avatarUrl) {
-            const age = user.age || "N/A";
-            const country = (user.country && user.country.title) || "Unknown";
-            tracker.db.upsertUser(accountToken, userId, userName, age, country, avatarUrl, { userObj: user });
-        }
-
-        // Store the like info
-        tracker.db.saveLikeUser(accountToken, contentId, contentType, userId, userName, reactionType);
-    }
-
-    // Also update the overall like info
-    const counters = content.counters || {};
-    const avatars = content.avatars || {};
-    const isSet = content.is_set !== undefined ? Boolean(content.is_set) : undefined;
-    const myReaction = content.is_set !== undefined
-        ? (content.is_set ? (content.reaction_type || 'thumbs_up') : null)
-        : undefined;
-    tracker.db.saveLikeInfo(accountToken, contentId, contentType, count, counters, avatars, myReaction, isSet);
+        const counters = content.counters && Object.keys(content.counters).length > 0
+            ? content.counters
+            : computedCounters;
+        const avatars = content.avatars && Object.keys(content.avatars).length > 0
+            ? content.avatars
+            : computedAvatars;
+        const isSet = content.is_set !== undefined ? Boolean(content.is_set) : undefined;
+        const myReaction = content.is_set !== undefined
+            ? (content.is_set ? (content.reaction_type || 'thumbs_up') : null)
+            : undefined;
+        tracker.db.saveLikeInfo(accountToken, contentId, contentType, count, counters, avatars, myReaction, isSet);
+    });
 }
 
 /**
