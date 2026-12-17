@@ -36,6 +36,7 @@ export function ChatDetailPage() {
   const [hasMore, setHasMore] = useState(false);
   const pageSize = 50;
   const displayLimitRef = useRef(pageSize);
+  const oldestStoredMessageIdRef = useRef(null);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -161,6 +162,7 @@ export function ChatDetailPage() {
       imagesOffsetRef.current = 200;
 
       const msgs = msgData.messages || [];
+      oldestStoredMessageIdRef.current = msgData.oldest_id || oldestStoredMessageIdRef.current;
       setTotalMessages(msgData.total || msgs.length);
 
       if (append) {
@@ -276,7 +278,7 @@ export function ChatDetailPage() {
     setLoadAllProgress('Starting...');
 
     try {
-      let cursor = null;
+      let cursor = oldestStoredMessageIdRef.current;
       let iteration = 0;
       let totalInDb = totalMessages;
       const maxIterations = 400;

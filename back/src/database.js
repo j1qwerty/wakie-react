@@ -808,6 +808,16 @@ class WakieDB {
     this._run('INSERT OR REPLACE INTO settings(key, value) VALUES(?, ?)', [key, value]);
   }
 
+  getOldestMessageId(accountToken, chatId) {
+    const row = this._queryOne(`SELECT message_id FROM messages WHERE account_token = ? AND chat_id = ? ORDER BY created_ts ASC LIMIT 1`, [accountToken, chatId]);
+    return row?.message_id || null;
+  }
+
+  getOldestChatId(accountToken) {
+    const row = this._queryOne(`SELECT chat_id FROM chats WHERE account_token = ? ORDER BY updated_at ASC LIMIT 1`, [accountToken]);
+    return row?.chat_id || null;
+  }
+
   upsertAppAccount(token, udid, userId, name, avatarUrl) {
     const now = new Date().toISOString();
     this._run(`

@@ -15,6 +15,7 @@ const SYNC_LABELS = {
 export function Header() {
   const {
     connected,
+    connectionBusy,
     mode,
     stats,
     syncing,
@@ -67,6 +68,7 @@ export function Header() {
   }, [userMenuOpen]);
 
   const handleConnectToggle = () => {
+    if (connectionBusy) return;
     if (connected) {
       disconnect();
     } else {
@@ -86,13 +88,14 @@ export function Header() {
           <button
             type="button"
             onClick={handleConnectToggle}
-            title={connected ? 'Online (Live) — click to disconnect' : 'Offline (Local data) — click to connect'}
-            aria-label={connected ? 'Online — click to disconnect' : 'Offline — click to connect'}
-            className="inline-flex items-center justify-center p-1 rounded-full hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-300 cursor-pointer transition-colors"
+            disabled={connectionBusy}
+            title={connectionBusy ? (mode === 'connecting' ? 'Connecting…' : 'Disconnecting…') : connected ? 'Online (Live) — click to disconnect' : 'Offline (Local data) — click to connect'}
+            aria-label={connectionBusy ? (mode === 'connecting' ? 'Connecting' : 'Disconnecting') : connected ? 'Online — click to disconnect' : 'Offline — click to connect'}
+            className="inline-flex items-center justify-center p-1 rounded-full hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-300 cursor-pointer transition-colors disabled:cursor-wait"
           >
             <span
               className={`inline-block h-2.5 w-2.5 rounded-full ${
-                mode === 'online' ? 'bg-emerald-500' : 'bg-amber-400'
+                mode === 'connecting' ? 'bg-blue-500 animate-pulse' : mode === 'online' ? 'bg-emerald-500' : 'bg-amber-400'
               }`}
             />
           </button>

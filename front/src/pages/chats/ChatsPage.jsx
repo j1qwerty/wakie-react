@@ -21,6 +21,7 @@ export function ChatsPage() {
   const [chats, setChats] = useState([]);
   const [total, setTotal] = useState(0);
   const [hasMore, setHasMore] = useState(false);
+  const oldestStoredChatIdRef = useRef(null);
 
   const [imagesLoading, setImagesLoading] = useState(false);
   const [images, setImages] = useState([]);
@@ -48,6 +49,7 @@ export function ChatsPage() {
         offset,
         ...(query ? { search: query } : {}),
       });
+      oldestStoredChatIdRef.current = data.oldest_id || oldestStoredChatIdRef.current;
       const newChats = data.chats || [];
 
       if (append) {
@@ -156,7 +158,7 @@ export function ChatsPage() {
     setLoadAllProgress('Starting...');
 
     try {
-      let cursor = null;
+      let cursor = oldestStoredChatIdRef.current;
       let iteration = 0;
       let totalInDb = total;
       const maxIterations = 200;

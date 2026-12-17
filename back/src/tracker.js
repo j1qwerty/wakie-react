@@ -948,7 +948,10 @@ class WakieTracker {
       await this.ensureReady();
 
       if (this.ws) {
-        this.ws.close();
+        const previousSocket = this.ws;
+        this.ws = null;
+        previousSocket.removeAllListeners();
+        previousSocket.close();
       }
 
       try {
@@ -979,28 +982,34 @@ class WakieTracker {
 
         const wsUrl = WSS_URL;
 
-        this.ws = new WebSocket(wsUrl, {
+        const socket = new WebSocket(wsUrl, {
           headers: headers
         });
+        this.ws = socket;
 
-        this.ws.on('open', () => {
-          this.ws.send(JSON.stringify(payload));
+        socket.on('open', () => {
+          if (this.ws !== socket) return;
+          socket.send(JSON.stringify(payload));
           this.logTraffic("Sent", payload);
         });
 
-        this.ws.on('message', (data) => {
+        socket.on('message', (data) => {
+          if (this.ws !== socket) return;
           const message = data.toString();
           this.processMessage(message);
         });
 
-        this.ws.on('close', (code, reason) => {
+        socket.on('close', (code, reason) => {
+          if (this.ws !== socket) return;
+          this.ws = null;
           this.isConnected = false;
           this._rejectPendingApiRequests('ws_closed');
           this.logTraffic("System", { status: "Disconnected", code: code, msg: reason.toString() });
           this._maybeScheduleReconnect(code, reason.toString());
         });
 
-        this.ws.on('error', (err) => {
+        socket.on('error', (err) => {
+          if (this.ws !== socket) return;
           this.lastWsError = err.message || String(err);
           this.logTraffic("System", { error: this.lastWsError });
         });
@@ -2117,8 +2126,9 @@ class WakieTracker {
 
         // Phase 1: Page through all My Topics via feed.get_user_cards
         const seenCursors = new Set();
-        let lastId = null;
-        while (!this.myTopicsSync.cancelled && this.isConnected && !this.isSyncPaused()) {
+        const scanCursorKey = `my_topics_scan_cursor:${accountToken}`;
+        let lastId = this.db.getSetting(scanCursorKey, null) || null;
+        while (!this.myTopicsSync.cancelled && this.isConnected) {
           if (!(await this._waitForMyTopicSyncResume())) break;
           if (!this.isConnected) break;
           const content = { direction: 'desc', limit: 50 };
@@ -2138,9 +2148,11 @@ class WakieTracker {
 
           const last = items[items.length - 1];
           const nextCursor = last?.id || last?.content?.id || null;
-          if (items.length < 50 || !nextCursor || seenCursors.has(nextCursor)) break;
+          if (!nextCursor || seenCursors.has(nextCursor)) break;
           seenCursors.add(nextCursor);
           lastId = nextCursor;
+          this.db.setSetting(scanCursorKey, lastId);
+          if (items.length < 50) break;
           await new Promise((r) => setTimeout(r, Math.max(250, this.getRateLimitMs())));
         }
 
@@ -2907,6 +2919,14 @@ class WakieTracker {
 
   getMessagesForApi(chatId, limit = 50, offset = 0, search = null, imagesOnly = false) {
     return this.db.getMessages(this.activeAccountToken, chatId, limit, offset, search, imagesOnly);
+  }
+
+  getOldestMessageId(chatId) {
+    return this.db.getOldestMessageId(this.activeAccountToken, chatId);
+  }
+
+  getOldestChatId() {
+    return this.db.getOldestChatId(this.activeAccountToken);
   }
 
   getMessagesCount(chatId, search = null, imagesOnly = false) {

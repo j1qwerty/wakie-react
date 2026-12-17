@@ -1241,7 +1241,7 @@ app.get('/chats', (req, res) => {
   applyAvatarUrls(chats, ['other_user_id', 'user_id'], tracker.getCurrentAvatarMap());
   const total = tracker.getChatsCount(search || null);
 
-  sendJson(res, { chats, total, has_more: offsetVal + chats.length < total });
+  sendJson(res, { chats, total, has_more: offsetVal + chats.length < total, oldest_id: tracker.getOldestChatId() });
 });
 
 app.get('/chat_messages', (req, res) => {
@@ -1265,7 +1265,7 @@ app.get('/chat_messages', (req, res) => {
 
   const total = tracker.getMessagesCount(chat_id, search || null, imagesOnly);
 
-  sendJson(res, { messages, total, has_more: offsetVal + messages.length < total });
+  sendJson(res, { messages, total, has_more: offsetVal + messages.length < total, oldest_id: tracker.getOldestMessageId(chat_id) });
 });
 
 app.get('/chat_images', (req, res) => {

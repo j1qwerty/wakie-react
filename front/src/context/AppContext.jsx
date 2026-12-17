@@ -5,6 +5,7 @@ const AppContext = createContext(null);
 
 export function AppProvider({ children }) {
   const [connected, setConnected] = useState(false);
+  const [connectionBusy, setConnectionBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState({
     total_topics: 0,
@@ -39,9 +40,9 @@ export function AppProvider({ children }) {
   const fetchStatus = useCallback(async () => {
     try {
       const data = await statusApi.get();
-      setConnected(Boolean(data.connected));
+      if (!connectionBusy) setConnected(Boolean(data.connected));
       setStats(data);
-      setMode(data.mode || (data.connected ? 'online' : 'offline'));
+      if (!connectionBusy) setMode(data.mode || (data.connected ? 'online' : 'offline'));
       setSession(data.session || null);
       setStealthModeState(Boolean(data.stealth_mode));
       setSyncing(Boolean(data.syncing));
@@ -52,7 +53,7 @@ export function AppProvider({ children }) {
     } catch (err) {
       console.error('Failed to fetch status:', err);
     }
-  }, []);
+  }, [connectionBusy]);
 
   const fetchAccounts = useCallback(async () => {
     try {
@@ -99,6 +100,9 @@ export function AppProvider({ children }) {
   }, [refresh]);
 
   const connect = useCallback(async (token = null, udid = null) => {
+    if (connectionBusy) return null;
+    setConnectionBusy(true);
+    setMode('connecting');
     try {
       let payload;
       if (token) {
@@ -119,24 +123,35 @@ export function AppProvider({ children }) {
         setConnected(true);
         setMode('online');
         refresh();
+      } else {
+        setConnected(false);
+        setMode('offline');
       }
       return result;
     } catch (err) {
       console.error('Connection failed:', err);
-      throw err;
-    }
-  }, [config, refresh]);
-
-  const disconnect = useCallback(async () => {
-    try {
-      await connectionApi.disconnect();
       setConnected(false);
       setMode('offline');
+      throw err;
+    } finally {
+      setConnectionBusy(false);
+    }
+  }, [config, refresh, connectionBusy]);
+
+  const disconnect = useCallback(async () => {
+    if (connectionBusy) return;
+    setConnectionBusy(true);
+    setConnected(false);
+    setMode('offline');
+    try {
+      await connectionApi.disconnect();
       refresh();
     } catch (err) {
       console.error('Disconnect failed:', err);
+    } finally {
+      setConnectionBusy(false);
     }
-  }, [refresh]);
+  }, [refresh, connectionBusy]);
 
   const setStealthMode = useCallback(async (enabled) => {
     setStealthUpdating(true);
@@ -167,6 +182,7 @@ export function AppProvider({ children }) {
 
   const value = {
     connected,
+    connectionBusy,
     loading,
     stats,
     activeAccount,
