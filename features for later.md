@@ -80,7 +80,7 @@ High-Value V2 Addons
 36. [pending] Saved Filter Presets (Addon): Let you save your most-used filter combinations (e.g., "Deleted Topics Only", "Faves + Today") as one-click chips.
 
 ## fixes or updates
-- [pending] for keyword and topic alerts and bookmarks etc we need to store topic link also so we can directly click on it and go to that topic or any other way also to do this 
+- [done] for keyword and topic alerts and bookmarks etc we need to store topic link also so we can directly click on it and go to that topic or any other way also to do this 
 and also the users some time post users link or topic links in format [some text](topic or profile link) so on topics show those properly rendered and also on click open that topic or user profile , also if its user then on topic itself show user name and image mentioned from database if it exists
 
 App Name - WakeUp
