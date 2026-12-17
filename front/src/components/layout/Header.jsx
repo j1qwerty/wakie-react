@@ -25,6 +25,10 @@ const navItems = [
     label: 'Visitors',
   },
   {
+    path: '/notifications',
+    label: 'Notifications',
+  },
+  {
     path: '/accounts',
     label: 'Accounts',
   },
@@ -112,6 +116,11 @@ export function Header() {
               {item.path === '/visitors' && (stats.stored_visitors > 0 || stats.visitor_count > 0) && (
                 <span className="ml-1.5 text-xs bg-purple-100 text-purple-700 px-1.5 py-0.5 rounded-full">
                   {stats.stored_visitors || stats.visitor_count}
+                </span>
+              )}
+              {item.path === '/notifications' && stats.notification_unread > 0 && (
+                <span className="ml-1.5 text-xs bg-red-100 text-red-700 px-1.5 py-0.5 rounded-full">
+                  {stats.notification_unread}
                 </span>
               )}
             </Link>

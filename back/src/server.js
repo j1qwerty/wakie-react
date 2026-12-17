@@ -68,12 +68,15 @@ app.get('/health', (req, res) => {
 
 app.get('/status', (req, res) => {
   const stats = tracker.getDbStats();
+  const notificationStats = tracker.getNotificationStats();
   sendJson(res, {
     connected: tracker.isConnected,
     active_token: tracker.getActiveAccount(),
     self_user_id: tracker.selfUserId || tracker.getProfile()?.user_id || '',
     chats_count: tracker.getChatsCount(),
     visitor_count: tracker.profileVisitorCount,
+    notification_unread: notificationStats.unread,
+    notification_count: notificationStats.total,
     timestamp: new Date().toISOString(),
     ...stats
   });
@@ -435,6 +438,41 @@ app.post('/load_faves', (req, res) => {
   }
   tracker.fetchFaves();
   sendJson(res, { result: 'faves_load_requested' });
+});
+
+app.get('/notifications', (req, res) => {
+  const { type, status, search, limit, offset } = req.query;
+  const notifications = tracker.getNotifications({
+    type: type || null,
+    status: status || null,
+    search: search || null,
+    limit: parseInt(limit) || 100,
+    offset: parseInt(offset) || 0,
+  });
+  applyAvatarUrls(notifications, ['author_id'], tracker.getCurrentAvatarMap());
+  sendJson(res, {
+    notifications,
+    total: notifications.length,
+    stats: tracker.getNotificationStats(),
+  });
+});
+
+app.post('/load_notifications', async (req, res) => {
+  if (!tracker.isConnected || !tracker.ws) {
+    return sendJson(res, { ok: false, error: 'offline', message: 'WebSocket not connected. Please connect first.' }, 503);
+  }
+  try {
+    const result = await tracker.fetchNotifications();
+    if (!result.ok) {
+      const status = result.error === 'offline' || result.error === 'no_account' ? 503 : 500;
+      return sendJson(res, result, status);
+    }
+    const notifications = tracker.getNotifications({ limit: 100 });
+    applyAvatarUrls(notifications, ['author_id'], tracker.getCurrentAvatarMap());
+    sendJson(res, { ...result, notifications, stats: tracker.getNotificationStats() });
+  } catch (err) {
+    sendJson(res, { ok: false, error: err.code || 'request_failed', message: err.message }, 500);
+  }
 });
 
 app.post('/load_visitors', (req, res) => {

@@ -17,6 +17,8 @@ export function AppProvider({ children }) {
     chats_count: 0,
     my_faves_count: 0,
     faved_me_count: 0,
+    notification_unread: 0,
+    notification_count: 0,
   });
   const [activeAccount, setActiveAccountState] = useState(null);
   const [accounts, setAccounts] = useState([]);

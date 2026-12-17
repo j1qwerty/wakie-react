@@ -326,6 +326,29 @@ class WakieDB {
       )
     `);
 
+    // ==================== Notifications (activity.get) ====================
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS notifications (
+        account_token TEXT NOT NULL,
+        notification_id TEXT NOT NULL,
+        content_type TEXT,
+        text TEXT,
+        status TEXT DEFAULT 'new',
+        author_id TEXT,
+        author_name TEXT,
+        author_avatar TEXT,
+        topic_id TEXT,
+        comment_id TEXT,
+        reaction_type TEXT,
+        content_json TEXT,
+        created_at TEXT,
+        updated_at TEXT,
+        fetched_at TEXT,
+        raw_json TEXT,
+        PRIMARY KEY (account_token, notification_id)
+      )
+    `);
+
     this._ensureMigrations();
     this._createIndices();
     this._backfillAvatarHistory();
@@ -382,6 +405,9 @@ class WakieDB {
     this.db.run('CREATE INDEX IF NOT EXISTS idx_avatar_history_user ON avatar_history(account_token, user_id, is_current DESC, first_seen DESC)');
     this.db.run('CREATE INDEX IF NOT EXISTS idx_avatar_history_status ON avatar_history(account_token, status, attempts)');
     this.db.run('CREATE INDEX IF NOT EXISTS idx_avatar_keep_users ON avatar_keep_users(account_token, updated_at DESC)');
+    this.db.run('CREATE INDEX IF NOT EXISTS idx_notifications_created ON notifications(account_token, created_at DESC)');
+    this.db.run('CREATE INDEX IF NOT EXISTS idx_notifications_type ON notifications(account_token, content_type)');
+
   }
 
   _save() {
@@ -1957,6 +1983,149 @@ class WakieDB {
     return row ? row.count : 0;
   }
 
+  // ==================== Notifications (activity.get) ====================
+
+  _parseNotificationRow(row) {
+    if (!row) return row;
+    let content = null;
+    let raw = null;
+    if (typeof row.content_json === 'string' && row.content_json.trim()) {
+      try { content = JSON.parse(row.content_json); } catch (e) { content = null; }
+    }
+    if (typeof row.raw_json === 'string' && row.raw_json.trim()) {
+      try { raw = JSON.parse(row.raw_json); } catch (e) { raw = null; }
+    }
+    const parsed = { ...row, content };
+    parsed.club = raw && raw.club !== undefined ? raw.club : null;
+    if (row.author_avatar_now) {
+      parsed.author_avatar = row.author_avatar_now;
+      delete parsed.author_avatar_now;
+    }
+    delete parsed.raw_json;
+    return parsed;
+  }
+
+  upsertNotifications(accountToken, items) {
+    if (!accountToken || !Array.isArray(items) || items.length === 0) return 0;
+    const now = new Date().toISOString();
+    let saved = 0;
+
+    for (const item of items) {
+      if (!item || typeof item !== 'object') continue;
+      const notificationId = item.id || item.notification_id;
+      if (!notificationId) continue;
+
+      const author = item.author && typeof item.author === 'object' ? item.author : {};
+      let authorAvatar = '';
+      if (typeof author.avatar === 'string') {
+        authorAvatar = author.avatar.replace('{size}', '304');
+      } else if (author.avatar && typeof author.avatar === 'object') {
+        authorAvatar = String(author.avatar.url || '').replace('{size}', '304');
+      }
+
+      const content = item.content && typeof item.content === 'object' ? item.content : {};
+
+      this._run(`
+        INSERT INTO notifications(
+          account_token, notification_id, content_type, text, status,
+          author_id, author_name, author_avatar, topic_id, comment_id, reaction_type,
+          content_json, created_at, updated_at, fetched_at, raw_json
+        ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(account_token, notification_id) DO UPDATE SET
+          content_type = excluded.content_type,
+          text = excluded.text,
+          status = excluded.status,
+          author_id = excluded.author_id,
+          author_name = excluded.author_name,
+          author_avatar = excluded.author_avatar,
+          topic_id = excluded.topic_id,
+          comment_id = excluded.comment_id,
+          reaction_type = excluded.reaction_type,
+          content_json = excluded.content_json,
+          updated_at = excluded.updated_at,
+          fetched_at = excluded.fetched_at,
+          raw_json = excluded.raw_json
+      `, [
+        accountToken,
+        String(notificationId),
+        item.content_type || null,
+        item.text || null,
+        item.status || 'new',
+        author.id || null,
+        author.name || null,
+        authorAvatar || null,
+        content.topic_id || null,
+        content.comment_id || null,
+        content.reaction_type || null,
+        JSON.stringify(content),
+        item.created || null,
+        item.updated || null,
+        now,
+        JSON.stringify(item),
+      ]);
+      saved++;
+    }
+
+    return saved;
+  }
+
+  getNotifications(accountToken, { type = null, status = null, search = null, limit = 100, offset = 0 } = {}) {
+    if (!accountToken) return [];
+
+    const conditions = ['n.account_token = ?'];
+    const params = [accountToken];
+
+    if (type && type !== 'all') {
+      conditions.push('n.content_type = ?');
+      params.push(type);
+    }
+    if (status && status !== 'all') {
+      conditions.push('n.status = ?');
+      params.push(status);
+    }
+    if (search) {
+      conditions.push('(n.text LIKE ? OR n.author_name LIKE ? OR n.content_type LIKE ?)');
+      params.push(`%${search}%`, `%${search}%`, `%${search}%`);
+    }
+
+    const lim = Math.max(1, Math.min(Number(limit) || 100, 500));
+    const off = Math.max(0, Number(offset) || 0);
+    params.push(lim, off);
+
+    return this._queryAll(`
+      SELECT n.*, COALESCE(u.avatar_url, n.author_avatar) AS author_avatar_now
+      FROM notifications n
+      LEFT JOIN users u ON n.author_id = u.user_id AND n.account_token = u.account_token
+      WHERE ${conditions.join(' AND ')}
+      ORDER BY COALESCE(n.created_at, n.fetched_at) DESC, n.notification_id DESC
+      LIMIT ? OFFSET ?
+    `, params).map(row => this._parseNotificationRow(row));
+  }
+
+  getNotificationStats(accountToken) {
+    const empty = { total: 0, unread: 0, by_type: {} };
+    if (!accountToken) return empty;
+
+    const rows = this._queryAll(`
+      SELECT COALESCE(content_type, 'unknown') AS content_type,
+             COUNT(*) AS count,
+             SUM(CASE WHEN status = 'new' OR status IS NULL OR status != 'read' THEN 1 ELSE 0 END) AS unread
+      FROM notifications
+      WHERE account_token = ?
+      GROUP BY COALESCE(content_type, 'unknown')
+    `, [accountToken]);
+
+    const stats = { total: 0, unread: 0, by_type: {} };
+    for (const row of rows) {
+      const count = Number(row.count) || 0;
+      const unread = Number(row.unread) || 0;
+      stats.by_type[row.content_type] = { count, unread };
+      stats.total += count;
+      stats.unread += unread;
+    }
+    return stats;
+  }
+
   getStats(accountToken) {
     if (!accountToken) {
       return {
@@ -2021,6 +2190,7 @@ class WakieDB {
     this._run('DELETE FROM avatar_history WHERE account_token = ?', [accountToken]);
     this._run('DELETE FROM avatar_keep_users WHERE account_token = ?', [accountToken]);
     this._run('DELETE FROM avatar_clear_state WHERE account_token = ?', [accountToken]);
+    this._run('DELETE FROM notifications WHERE account_token = ?', [accountToken]);
     this._run('DELETE FROM app_accounts WHERE token = ?', [accountToken]);
   }
 

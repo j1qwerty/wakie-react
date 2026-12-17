@@ -142,6 +142,12 @@ export const favesApi = {
   load: () => api.post('/load_faves', {}),
 };
 
+export const notificationsApi = {
+  get: (params = {}) => api.get('/notifications', params),
+  load: () => api.post('/load_notifications', {}),
+};
+
+
 export const accountsApi = {
   get: () => api.get('/accounts'),
   getActive: () => api.get('/active_account'),

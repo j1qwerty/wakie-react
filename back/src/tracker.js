@@ -32,6 +32,9 @@ class WakieTracker {
     this.activeAccountToken = null;
     this.avatarWorkerTimer = null;
     this.avatarWorkerBusy = false;
+    this.notificationsTimer = null;
+    this.notificationsPromise = null;
+    this.notificationsBusy = false;
     this._initPromise = this._init();
   }
 
@@ -253,6 +256,10 @@ class WakieTracker {
         this._handleVisitorCounterUpdate(data);
       }
 
+      if (action === 'activity.counter.updated' || action === 'activity.updated' || msgType === 'activity.counter.updated') {
+        this._handleActivityUpdate(data);
+      }
+
     } catch (e) {
       this.logTraffic("Error", { error: e.message, message_preview: message.slice(0, 200) });
     }
@@ -275,6 +282,8 @@ class WakieTracker {
         this._handleTopicRemoved(item.content || item);
       } else if (itAction === 'visitor.counter.updated') {
         this._handleVisitorCounterUpdate(item);
+      } else if (itAction === 'activity.counter.updated' || itAction === 'activity.updated') {
+        this._handleActivityUpdate(item);
       }
     }
 
@@ -506,6 +515,11 @@ class WakieTracker {
     }
   }
 
+  _handleActivityUpdate() {
+    if (!this.isConnected) return;
+    this._scheduleNotificationsFetch(2500);
+  }
+
   _handleLoginResponse(data) {
     const content = data.content || {};
     const profile = content.profile && typeof content.profile === 'object' ? content.profile : {};
@@ -543,6 +557,7 @@ class WakieTracker {
       this.fetchVisitors(50, false);
       this.fetchFaves();
       feedModule.fetchMyTopics(this, this.ws, null, 50);
+      this._scheduleNotificationsFetch(1500);
     } else if (content.error) {
       this.lastLoginError = content.error;
       this.isConnected = false;
@@ -835,6 +850,76 @@ class WakieTracker {
     const nextCursor = last?.id || last?.content?.id || topics[topics.length - 1]?.topic_id || null;
     const hasMore = items.length === lim && !!nextCursor && nextCursor !== lastId;
     return { ok: true, topics, nextCursor, hasMore, count: topics.length };
+  }
+
+  // ==================== Notifications (activity.get) ====================
+
+  _scheduleNotificationsFetch(delay = 2000) {
+    if (this.notificationsTimer) clearTimeout(this.notificationsTimer);
+    this.notificationsTimer = setTimeout(() => {
+      this.notificationsTimer = null;
+      this.fetchNotifications().catch(() => {});
+    }, Math.max(500, Number(delay) || 2000));
+    if (this.notificationsTimer.unref) this.notificationsTimer.unref();
+  }
+
+  async fetchNotifications() {
+    const accountToken = this.getActiveAccount();
+    if (!accountToken) {
+      return { ok: false, error: 'no_account', message: 'No active account selected.' };
+    }
+    if (!this.isConnected || !this.ws) {
+      return { ok: false, error: 'offline', message: 'Connect to Wakie first.' };
+    }
+    if (this.notificationsPromise) return this.notificationsPromise;
+
+    this.notificationsBusy = true;
+    this.notificationsPromise = (async () => {
+      try {
+        const res = await this.apiRequest('activity.get', {}, 15000);
+        if (!res || res.ok === false) {
+          return this._apiError(res, 'notifications_fetch_failed');
+        }
+        const content = res.content;
+        let items = [];
+        if (Array.isArray(content)) {
+          items = content;
+        } else if (Array.isArray(content?.items)) {
+          items = content.items;
+        } else if (Array.isArray(content?.notifications)) {
+          items = content.notifications;
+        } else if (Array.isArray(content?.activity)) {
+          items = content.activity;
+        }
+        const saved = this.db.upsertNotifications(accountToken, items);
+        this.notificationsLastFetch = new Date().toISOString();
+        return {
+          ok: true,
+          fetched: items.length,
+          saved,
+          stats: this.db.getNotificationStats(accountToken),
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          error: err.code || 'request_failed',
+          message: err.message || 'Could not load notifications.',
+        };
+      } finally {
+        this.notificationsBusy = false;
+        this.notificationsPromise = null;
+      }
+    })();
+
+    return this.notificationsPromise;
+  }
+
+  getNotifications(options = {}) {
+    return this.db.getNotifications(this.getActiveAccount(), options);
+  }
+
+  getNotificationStats() {
+    return this.db.getNotificationStats(this.getActiveAccount());
   }
 
   // Fetches BOTH fave directions:

@@ -10,6 +10,7 @@ import { SettingsPage } from './pages/settings';
 import { ExportPage } from './pages/export';
 import { VisitorsPage } from './pages/visitors';
 import { FavesPage } from './pages/faves';
+import { NotificationsPage } from './pages/notifications';
 import { PageLoader } from './components/ui';
 
 function App() {
@@ -24,6 +25,7 @@ function App() {
             <Route path="/chats" element={<ChatsPage />} />
             <Route path="/chats/:chatId" element={<ChatDetailPage />} />
             <Route path="/faves" element={<FavesPage />} />
+            <Route path="/notifications" element={<NotificationsPage />} />
             <Route path="/visitors" element={<VisitorsPage />} />
             <Route path="/accounts" element={<AccountsPage />} />
             <Route path="/settings" element={<SettingsPage />} />
