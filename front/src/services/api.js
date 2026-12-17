@@ -18,7 +18,9 @@ async function request(endpoint, options = {}) {
   const response = await fetch(url, config);
 
   if (!response.ok) {
-    const error = await response.json().catch(() => ({ error: 'Request failed' }));
+    const error = await response.json().catch(() => ({
+      error: `HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ''}`,
+    }));
     throw new Error(error.message || error.error || `HTTP ${response.status}`);
   }
 

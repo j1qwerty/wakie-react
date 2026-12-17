@@ -43,6 +43,7 @@ export function UsersPage() {
 
   // History tab state (purely local DB unless user clicks Refresh on a card)
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState('');
   const [historyUsers, setHistoryUsers] = useState([]);
   const [historySearch, setHistorySearch] = useState('');
   const [historySort, setHistorySort] = useState('last_seen_desc');
@@ -66,11 +67,18 @@ export function UsersPage() {
 
   const fetchHistoryUsers = useCallback(async () => {
     setHistoryLoading(true);
+    setHistoryError('');
     try {
       const data = await usersApi.getHistory();
       setHistoryUsers(data.users || []);
     } catch (err) {
       console.error('Failed to fetch users history:', err);
+      const msg = err?.message || 'Failed to load user history.';
+      setHistoryError(
+        msg.includes('404') || msg.toLowerCase().includes('not found')
+          ? `${msg} — If you updated the app recently, restart the backend server (Ctrl+C then npm start).`
+          : msg
+      );
     } finally {
       setHistoryLoading(false);
     }
@@ -355,14 +363,23 @@ export function UsersPage() {
             </p>
           </div>
 
+          {historyError && (
+            <div className="p-3 bg-red-50 border border-red-200 rounded-xl flex items-center justify-between gap-3">
+              <p className="text-xs text-red-700">{historyError}</p>
+              <Button size="sm" variant="outline" onClick={fetchHistoryUsers} loading={historyLoading}>
+                Retry
+              </Button>
+            </div>
+          )}
+
           {historyLoading && historyUsers.length === 0 ? (
             <PageLoader />
-          ) : filteredAndSortedHistory.length === 0 ? (
+          ) : !historyError && filteredAndSortedHistory.length === 0 ? (
             <EmptyState
               title="No matching user history"
               description="Try clearing your search or changing the active filter."
             />
-          ) : (
+          ) : historyError && filteredAndSortedHistory.length === 0 ? null : (
             <div className="space-y-3">
               {visibleHistory.map((user) => (
                 <UserHistoryCard
