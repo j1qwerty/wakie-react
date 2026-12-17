@@ -14,7 +14,7 @@
 | 5 | Separate offline/online modes with background sync; show existing local data while syncing and a blinking dot in the top-right corner | Addon | **Done** | Offline browses SQLite data; `/status` reports aggregate `syncing` / `sync` background work; Header top-right shows blinking blue sync dot with active task tooltip |
 | 6 | User profile last seen: Wakie profile value if available, otherwise app DB last seen in a different color | Addon | **Done** | User profile shows green `Last seen (Wakie)` from `profileRaw.last_seen`, or amber `Last seen (app DB)` fallback from `users.last_seen`; user cards label local data as `App last seen` |
 | 7 | Watch feed: mark users to watch and show their activity history on a feed | Addon | **Done** | `Watch` page + Watch toggle on user profile; `watch_users`/`watch_activities`; tracks topics, comments, reactions, status, last seen, and picture changes; `Sync now` + background 60s worker |
-| 8 | "Load All + Stop" for chats list and full chat messages, matching My Topics | Addon | **Pending** | Same pattern as existing My Topics full load/stop |
+| 8 | "Load All + Stop" for chats list and full chat messages, matching My Topics | Addon | **Done** | `⚡ Load All` + `Stop` buttons on both `ChatsPage` (chats list) and `ChatDetailPage` (full chat messages), backed by `POST /load_chats` & `POST /load_messages` `wait: true` cursor paging |
 | 9 | Keep full visitor history beyond the latest 50 | Addon | **Done** | Paginated `visitor.get_list_v2` archive with `last_id`; stores and displays all old/new visitors |
 
 ## Core Features (Wakie data & tracking)

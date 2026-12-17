@@ -116,12 +116,12 @@ export const chatsApi = {
   get: (params = {}) => api.get('/chats', params),
   getMessages: (chatId, params = {}) => api.get('/chat_messages', { chat_id: chatId, ...params }),
   getImages: (params = {}) => api.get('/chat_images', params),
-  loadMessages: (chatId, lastId = null, limit = 50) =>
-    api.post('/load_messages', { chat_id: chatId, last_id: lastId, limit }),
+  loadMessages: (chatId, lastId = null, limit = 50, wait = false) =>
+    api.post('/load_messages', { chat_id: chatId, last_id: lastId, limit, ...(wait ? { wait: true } : {}) }),
   getByDate: (fromDate, toDate) =>
     api.post('/export', { type: 'chats', from_date: fromDate, to_date: toDate }),
-  fetch: (topicId = null, lastId = null, limit = 50) =>
-    api.post('/load_chats', { topic_id: topicId, last_id: lastId, limit }),
+  fetch: (topicId = null, lastId = null, limit = 50, wait = false) =>
+    api.post('/load_chats', { topic_id: topicId, last_id: lastId, limit, ...(wait ? { wait: true } : {}) }),
 };
 
 export const messagesApi = {

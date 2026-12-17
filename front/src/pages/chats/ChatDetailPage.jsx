@@ -8,11 +8,15 @@ import { MessageBubble } from '../../components/chats';
 export function ChatDetailPage() {
   const { chatId } = useParams();
   const navigate = useNavigate();
-  const { refreshKey, connected } = useApp();
+  const { refreshKey, connected, fetchStatus } = useApp();
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [loadingAll, setLoadingAll] = useState(false);
+  const [loadAllProgress, setLoadAllProgress] = useState('');
+  const loadAllCancelledRef = useRef(false);
   const [chat, setChat] = useState(null);
   const [messages, setMessages] = useState([]);
+  const [totalMessages, setTotalMessages] = useState(0);
   const [chatImages, setChatImages] = useState([]);
   const [chatImagesTotal, setChatImagesTotal] = useState(0);
   const [viewMode, setViewMode] = useState('messages'); // 'messages' | 'images'
@@ -22,6 +26,7 @@ export function ChatDetailPage() {
   const [selfUserId, setSelfUserId] = useState(null);
   const [hasMore, setHasMore] = useState(false);
   const pageSize = 50;
+  const displayLimitRef = useRef(pageSize);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -31,10 +36,18 @@ export function ChatDetailPage() {
   }, [searchInput]);
 
   useEffect(() => {
+    loadAllCancelledRef.current = true;
+    setLoadingAll(false);
+    setLoadAllProgress('');
+    displayLimitRef.current = pageSize;
     setSearchInput('');
     setSearchQuery('');
     setViewMode('messages');
   }, [chatId]);
+
+  useEffect(() => () => {
+    loadAllCancelledRef.current = true;
+  }, []);
 
   const messagesEndRef = useRef(null);
   const scrollContainerRef = useRef(null);
@@ -56,7 +69,7 @@ export function ChatDetailPage() {
 
       const [msgData, imgData, chatsData, profileData] = await Promise.all([
         chatsApi.getMessages(chatId, {
-          limit: pageSize,
+          limit: offset === 0 ? displayLimitRef.current : pageSize,
           offset,
           ...(searchQuery ? { search: searchQuery } : {}),
         }),
@@ -73,6 +86,7 @@ export function ChatDetailPage() {
       setChatImagesTotal(imgData?.total || 0);
 
       const msgs = msgData.messages || [];
+      setTotalMessages(msgData.total || msgs.length);
 
       if (append) {
         setMessages(prev => {
@@ -167,18 +181,70 @@ export function ChatDetailPage() {
   };
 
   const handleFetchOlderServer = async () => {
-    if (!connected || loadingMore) return;
+    if (!connected || loadingMore || loadingAll) return;
     setLoadingMore(true);
     try {
       const oldestMsg = messages[0];
-      await chatsApi.loadMessages(chatId, oldestMsg?.message_id || null, pageSize);
-      await new Promise(resolve => setTimeout(resolve, 1800));
+      await chatsApi.loadMessages(chatId, oldestMsg?.message_id || null, pageSize, true);
       await fetchChatData(true, oldestMsg ? messages.length : 0);
     } catch (err) {
       console.error('Failed to fetch older chat messages:', err);
     } finally {
       setLoadingMore(false);
     }
+  };
+
+  const handleLoadAllMessages = async () => {
+    if (!connected || loadingAll || !chatId) return;
+    setLoadingAll(true);
+    loadAllCancelledRef.current = false;
+    setLoadAllProgress('Starting...');
+
+    try {
+      let cursor = null;
+      let iteration = 0;
+      let totalInDb = totalMessages;
+      const maxIterations = 400;
+
+      while (iteration < maxIterations && !loadAllCancelledRef.current) {
+        iteration++;
+        setLoadAllProgress(`Loading batch ${iteration}... (${totalInDb} messages so far)`);
+        const res = await chatsApi.loadMessages(chatId, cursor, 50, true);
+        totalInDb = res.total ?? totalInDb;
+        if (loadAllCancelledRef.current) break;
+
+        displayLimitRef.current = Math.max(displayLimitRef.current, totalInDb, pageSize);
+        await fetchChatData(true, 0);
+        setLoadAllProgress(`Loading batch ${iteration}... (${totalInDb} messages loaded)`);
+
+        if (!res.has_more || !res.next_cursor || res.next_cursor === cursor || res.count === 0) {
+          break;
+        }
+        cursor = res.next_cursor;
+      }
+
+      if (totalInDb > 0) {
+        displayLimitRef.current = Math.max(displayLimitRef.current, totalInDb);
+        await fetchChatData(true, 0);
+      }
+      await fetchStatus();
+      setLoadAllProgress(
+        loadAllCancelledRef.current
+          ? `Stopped at ${totalInDb} messages`
+          : `Done! Full chat loaded (${totalInDb} messages)`
+      );
+    } catch (err) {
+      console.error('Failed to load full chat:', err);
+      setLoadAllProgress('Error loading full chat');
+    } finally {
+      setLoadingAll(false);
+      setTimeout(() => setLoadAllProgress(''), 4000);
+    }
+  };
+
+  const cancelLoadAllMessages = () => {
+    loadAllCancelledRef.current = true;
+    setLoadAllProgress('Stopping...');
   };
 
   const formatImageDateTime = (dateStr, createdTs) => {
@@ -332,16 +398,40 @@ export function ChatDetailPage() {
           ref={scrollContainerRef}
           className="h-[500px] overflow-y-auto flex flex-col px-4 pb-4 bg-gray-50 rounded-lg shadow"
         >
-          <div className="sticky top-0 z-10 flex justify-center gap-2 -mx-4 px-4 pt-3 pb-2.5 mb-4 bg-gray-50 border-b border-gray-200">
+          <div className="sticky top-0 z-10 flex flex-wrap items-center justify-center gap-2 -mx-4 px-4 pt-3 pb-2.5 mb-4 bg-gray-50 border-b border-gray-200">
             {hasMore && (
-              <Button variant="outline" size="sm" onClick={handleLoadMoreDB} loading={loadingMore}>
+              <Button variant="outline" size="sm" onClick={handleLoadMoreDB} loading={loadingMore} disabled={loadingAll}>
                 Load Older from DB
               </Button>
             )}
             {connected && !searchQuery && (
-              <Button variant="primary" size="sm" onClick={handleFetchOlderServer} loading={loadingMore}>
+              <Button variant="primary" size="sm" onClick={handleFetchOlderServer} loading={loadingMore} disabled={loadingAll}>
                 {messages.length > 0 ? 'Fetch Older from Server' : 'Fetch Messages from Server'}
               </Button>
+            )}
+            {connected && !searchQuery && (
+              <Button
+                size="sm"
+                variant={loadingAll ? 'danger' : 'secondary'}
+                onClick={loadingAll ? cancelLoadAllMessages : handleLoadAllMessages}
+              >
+                {loadingAll ? (
+                  <>
+                    <span className="inline-block w-3.5 h-3.5 mr-1.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                    Stop
+                  </>
+                ) : (
+                  '⚡ Load All'
+                )}
+              </Button>
+            )}
+            <span className="text-xs text-gray-500">
+              {messages.length}/{totalMessages || messages.length} messages
+            </span>
+            {loadAllProgress && (
+              <span className="text-xs font-medium text-blue-700">
+                {loadAllProgress}
+              </span>
             )}
           </div>
 

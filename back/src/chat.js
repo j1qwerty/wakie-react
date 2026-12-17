@@ -302,8 +302,22 @@ function parseEpoch(created) {
   }
 }
 
+function extractPageMeta(data, limit = 50, prevCursor = null) {
+  const items = extractItems(data?.content);
+  const last = items.length ? items[items.length - 1] : null;
+  const inner = last && last.content && typeof last.content === 'object' ? last.content : last;
+  const nextCursor = inner ? (inner.id || inner.message_id || inner.chat_id || inner.topic_id || null) : null;
+  const hasMore = items.length > 0 && Boolean(nextCursor) && nextCursor !== prevCursor;
+  return {
+    count: items.length,
+    next_cursor: nextCursor,
+    has_more: hasMore,
+  };
+}
+
 module.exports = {
   fetchChats,
   fetchMessages,
-  handleChatResponse
+  handleChatResponse,
+  extractPageMeta
 };

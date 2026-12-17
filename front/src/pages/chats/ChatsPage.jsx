@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { chatsApi, resolveWakieImageUrl } from '../../services/api';
@@ -6,7 +6,7 @@ import { ChatCard } from '../../components/chats';
 import { Avatar, Button, Input, PageLoader, EmptyState, ImageModal } from '../../components/ui';
 
 export function ChatsPage() {
-  const { refreshKey, connected } = useApp();
+  const { refreshKey, connected, fetchStatus } = useApp();
   const navigate = useNavigate();
   const [viewMode, setViewMode] = useState('chats'); // 'chats' | 'images'
   const [searchInput, setSearchInput] = useState('');
@@ -15,6 +15,9 @@ export function ChatsPage() {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadingAll, setLoadingAll] = useState(false);
+  const [loadAllProgress, setLoadAllProgress] = useState('');
+  const loadAllCancelledRef = useRef(false);
   const [chats, setChats] = useState([]);
   const [total, setTotal] = useState(0);
   const [hasMore, setHasMore] = useState(false);
@@ -35,13 +38,13 @@ export function ChatsPage() {
     return () => clearTimeout(timer);
   }, [searchInput]);
 
-  const fetchChats = useCallback(async (append = false, offset = 0, query = searchQuery) => {
+  const fetchChats = useCallback(async (append = false, offset = 0, query = searchQuery, limitOverride = pageSize) => {
     if (append) setLoadingMore(true);
     else setLoading(true);
 
     try {
       const data = await chatsApi.get({
-        limit: pageSize,
+        limit: limitOverride,
         offset,
         ...(query ? { search: query } : {}),
       });
@@ -102,6 +105,10 @@ export function ChatsPage() {
     fetchChatImages(false, 0, searchQuery);
   }, [fetchChats, fetchChatImages, refreshKey, searchQuery]);
 
+  useEffect(() => () => {
+    loadAllCancelledRef.current = true;
+  }, []);
+
   const handleChatClick = (chatId) => {
     navigate(`/chats/${chatId}`);
   };
@@ -129,18 +136,66 @@ export function ChatsPage() {
   };
 
   const handleFetchOlder = async () => {
-    if (!connected || loadingMore) return;
+    if (!connected || loadingMore || loadingAll) return;
     setLoadingMore(true);
     try {
       const oldestChat = chats[chats.length - 1];
-      await chatsApi.fetch(null, oldestChat?.chat_id || null, pageSize);
-      await new Promise(resolve => setTimeout(resolve, 1800));
+      await chatsApi.fetch(null, oldestChat?.chat_id || null, pageSize, true);
       await fetchChats(Boolean(oldestChat), oldestChat ? chats.length : 0, searchQuery);
     } catch (err) {
       console.error('Failed to fetch older chats:', err);
     } finally {
       setLoadingMore(false);
     }
+  };
+
+  const handleLoadAll = async () => {
+    if (!connected || loadingAll) return;
+    setLoadingAll(true);
+    loadAllCancelledRef.current = false;
+    setLoadAllProgress('Starting...');
+
+    try {
+      let cursor = null;
+      let iteration = 0;
+      let totalInDb = total;
+      const maxIterations = 200;
+
+      while (iteration < maxIterations && !loadAllCancelledRef.current) {
+        iteration++;
+        setLoadAllProgress(`Loading batch ${iteration}... (${totalInDb} chats so far)`);
+        const res = await chatsApi.fetch(null, cursor, 50, true);
+        totalInDb = res.total ?? totalInDb;
+        if (loadAllCancelledRef.current) break;
+
+        await fetchChats(false, 0, searchQuery, Math.max(pageSize, totalInDb));
+        setLoadAllProgress(`Loading batch ${iteration}... (${totalInDb} chats loaded)`);
+
+        if (!res.has_more || !res.next_cursor || res.next_cursor === cursor || res.count === 0) {
+          break;
+        }
+        cursor = res.next_cursor;
+      }
+
+      await fetchChatImages(false, 0, searchQuery);
+      await fetchStatus();
+      setLoadAllProgress(
+        loadAllCancelledRef.current
+          ? `Stopped at ${totalInDb} chats`
+          : `Done! ${totalInDb} chats loaded`
+      );
+    } catch (err) {
+      console.error('Failed to load all chats:', err);
+      setLoadAllProgress('Error loading chats');
+    } finally {
+      setLoadingAll(false);
+      setTimeout(() => setLoadAllProgress(''), 3000);
+    }
+  };
+
+  const cancelLoadAll = () => {
+    loadAllCancelledRef.current = true;
+    setLoadAllProgress('Stopping...');
   };
 
   const handleSearchSubmit = (e) => {
@@ -192,11 +247,11 @@ export function ChatsPage() {
           </div>
 
           {connected && viewMode === 'chats' && (
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <button
                 type="button"
                 onClick={handleRefreshChats}
-                disabled={refreshing}
+                disabled={refreshing || loadingAll}
                 className="px-3 py-1.5 text-sm font-medium rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50"
               >
                 {refreshing ? 'Refreshing...' : 'Refresh from Server'}
@@ -204,11 +259,30 @@ export function ChatsPage() {
               <button
                 type="button"
                 onClick={handleFetchOlder}
-                disabled={loadingMore}
+                disabled={loadingMore || loadingAll}
                 className="px-3 py-1.5 text-sm font-medium rounded-lg bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 disabled:opacity-50"
               >
                 {loadingMore ? 'Fetching...' : 'Fetch Older'}
               </button>
+              <Button
+                size="sm"
+                variant={loadingAll ? 'danger' : 'secondary'}
+                onClick={loadingAll ? cancelLoadAll : handleLoadAll}
+              >
+                {loadingAll ? (
+                  <>
+                    <span className="inline-block w-3.5 h-3.5 mr-1.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                    Stop
+                  </>
+                ) : (
+                  '⚡ Load All'
+                )}
+              </Button>
+              {loadAllProgress && (
+                <span className="text-xs sm:text-sm text-blue-700 font-medium">
+                  {loadAllProgress}
+                </span>
+              )}
             </div>
           )}
         </div>
@@ -269,12 +343,13 @@ export function ChatsPage() {
               ))}
             </div>
 
-            <div className="flex justify-center gap-2">
+            <div className="flex justify-center gap-2 flex-wrap">
               {hasMore && (
                 <Button
                   variant="outline"
                   onClick={handleLoadMore}
                   loading={loadingMore}
+                  disabled={loadingAll}
                 >
                   Load More from DB
                 </Button>
@@ -284,8 +359,24 @@ export function ChatsPage() {
                   variant="primary"
                   onClick={handleFetchOlder}
                   loading={loadingMore}
+                  disabled={loadingAll}
                 >
                   Fetch Older from Server
+                </Button>
+              )}
+              {connected && (
+                <Button
+                  variant={loadingAll ? 'danger' : 'secondary'}
+                  onClick={loadingAll ? cancelLoadAll : handleLoadAll}
+                >
+                  {loadingAll ? (
+                    <>
+                      <span className="inline-block w-3.5 h-3.5 mr-1.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                      Stop
+                    </>
+                  ) : (
+                    '⚡ Load All'
+                  )}
                 </Button>
               )}
             </div>

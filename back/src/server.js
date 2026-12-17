@@ -891,16 +891,30 @@ app.post('/load_likes', (req, res) => {
   sendJson(res, { result: 'likes_requested', content_id });
 });
 
-app.post('/load_chats', (req, res) => {
-  const { topic_id, last_id, limit } = req.body;
+app.post('/load_chats', async (req, res) => {
+  const { topic_id, last_id, limit, wait } = req.body || {};
+
+  if (wait) {
+    if (!tracker.isConnected || !tracker.ws) {
+      return sendJson(res, { error: 'WebSocket not connected. Please connect first.' }, 503);
+    }
+    try {
+      const result = await tracker.fetchChatsPage(last_id || null, topic_id || null, limit || 50);
+      if (!result.ok) return sendJson(res, result, apiErrorStatus(result));
+      return sendJson(res, { result: 'chat_loaded', ...result });
+    } catch (e) {
+      const r = { ok: false, error: e.code || 'request_failed', message: e.message };
+      return sendJson(res, r, apiErrorStatus(r));
+    }
+  }
 
   tracker.fetchChats(last_id, topic_id, limit || 50);
 
   sendJson(res, { result: 'chat_load_requested' });
 });
 
-app.post('/load_messages', (req, res) => {
-  const { chat_id, last_id, limit } = req.body;
+app.post('/load_messages', async (req, res) => {
+  const { chat_id, last_id, limit, wait } = req.body || {};
 
   if (!chat_id) return sendJson(res, { error: 'chat_id required' }, 400);
 
@@ -908,6 +922,17 @@ app.post('/load_messages', (req, res) => {
   if (!tracker.isConnected || !tracker.ws) {
     console.log('[Server] WebSocket not connected, cannot fetch messages');
     return sendJson(res, { error: 'WebSocket not connected. Please connect first.' }, 503);
+  }
+
+  if (wait) {
+    try {
+      const result = await tracker.fetchMessagesPage(chat_id, last_id || null, limit || 50);
+      if (!result.ok) return sendJson(res, result, apiErrorStatus(result));
+      return sendJson(res, { result: 'messages_loaded', ...result });
+    } catch (e) {
+      const r = { ok: false, error: e.code || 'request_failed', message: e.message };
+      return sendJson(res, r, apiErrorStatus(r));
+    }
   }
 
   tracker.fetchMessages(chat_id, last_id, limit || 50);

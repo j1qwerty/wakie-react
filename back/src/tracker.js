@@ -1157,6 +1157,7 @@ class WakieTracker {
       avatars: Boolean(this.avatarWorkerBusy),
       scheduler: Boolean(this.schedulerBusy),
       watch: Boolean(this.watchSyncBusy),
+      chats: Boolean(this.chatsSyncBusy),
     };
     const active = Object.keys(components).filter((key) => components[key]);
     return {
@@ -1324,8 +1325,42 @@ class WakieTracker {
     chatModule.fetchChats(this, this.ws, lastId, topicId, limit);
   }
 
+  async fetchChatsPage(lastId = null, topicId = null, limit = 50) {
+    const safeLimit = Math.min(Math.max(parseInt(limit, 10) || 50, 1), 100);
+    const content = { limit: safeLimit, direction: 'desc' };
+    if (topicId) content.topic_id = topicId;
+    if (lastId) content.last_id = lastId;
+    this.chatsSyncBusy = true;
+    try {
+      const res = await this.apiRequest('chat.get_list', content);
+      if (res && res.ok === false) return this._apiError(res);
+      chatModule.handleChatResponse(this, res);
+      const page = chatModule.extractPageMeta(res, safeLimit, lastId);
+      return { ok: true, ...page, total: this.getChatsCount() };
+    } finally {
+      this.chatsSyncBusy = false;
+    }
+  }
+
   fetchMessages(chatId, lastId, limit) {
     chatModule.fetchMessages(this, this.ws, chatId, lastId, limit);
+  }
+
+  async fetchMessagesPage(chatId, lastId = null, limit = 50) {
+    if (!chatId) return { ok: false, error: 'chat_id_required' };
+    const safeLimit = Math.min(Math.max(parseInt(limit, 10) || 50, 1), 100);
+    const content = { id: chatId, direction: 'desc', limit: safeLimit };
+    if (lastId) content.last_id = lastId;
+    this.chatsSyncBusy = true;
+    try {
+      const res = await this.apiRequest('chat.message.get_list', content);
+      if (res && res.ok === false) return this._apiError(res);
+      chatModule.handleChatResponse(this, res);
+      const page = chatModule.extractPageMeta(res, safeLimit, lastId);
+      return { ok: true, ...page, total: this.getMessagesCount(chatId) };
+    } finally {
+      this.chatsSyncBusy = false;
+    }
   }
 
   fetchLikesList(contentId, contentType = "topic", reactionType = null, limit = 20) {
