@@ -377,12 +377,23 @@ export function FeedPage() {
     fetchStatus();
   }, [feedType, fetchStatus]);
 
+  const newTopicsCounts = stats?.new_topics_counts || { all: 0, live: 0, personal: 0, my: 0 };
+  const activeNewCount = feedType === 'saved' ? 0 : (newTopicsCounts[feedType] || 0);
+
+  useEffect(() => {
+    if (feedType === 'saved' || loading || activeNewCount <= 0) return undefined;
+    const t = setTimeout(() => {
+      topicsApi.markSeen(feedType).then(() => fetchStatus()).catch(() => {});
+    }, 2500);
+    return () => clearTimeout(t);
+  }, [feedType, loading, activeNewCount, fetchStatus]);
+
   const feedTabs = [
-    { id: 'all', label: 'All', count: stats.total_topics },
-    { id: 'live', label: 'Live', count: stats.live_topics },
-    { id: 'personal', label: 'Personal & Favs', count: stats.personal_topics },
-    { id: 'my', label: 'My Topics', count: stats.my_topics },
-    { id: 'saved', label: '🔖 Saved', count: stats.saved_topics || 0 },
+    { id: 'all', label: 'All', count: newTopicsCounts.all > 0 ? newTopicsCounts.all : undefined },
+    { id: 'live', label: 'Live', count: newTopicsCounts.live > 0 ? newTopicsCounts.live : undefined },
+    { id: 'personal', label: 'Personal & Favs', count: newTopicsCounts.personal > 0 ? newTopicsCounts.personal : undefined },
+    { id: 'my', label: 'My Topics', count: newTopicsCounts.my > 0 ? newTopicsCounts.my : undefined },
+    { id: 'saved', label: '🔖 Saved' },
   ];
 
   return (

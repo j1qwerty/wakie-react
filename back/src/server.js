@@ -184,6 +184,12 @@ app.post('/topics/bookmark', (req, res) => {
   sendJson(res, result);
 });
 
+app.post('/topics/mark_seen', (req, res) => {
+  const { feed_type } = req.body || {};
+  const counts = tracker.markFeedSeen(feed_type || 'all');
+  sendJson(res, { ok: true, new_topics_counts: counts, new_topics_count: counts.all || 0 });
+});
+
 app.post('/topics/create', async (req, res) => {
   const { title, language_code } = req.body || {};
   try {
@@ -638,8 +644,14 @@ app.get('/visitors', (req, res) => {
     total: visitors.length,
     stored_total: tracker.getVisitorsCount(),
     visitor_count: tracker.profileVisitorCount,
+    new_visitors_count: tracker.db.getNewVisitorsCount(tracker.getActiveAccount()),
     history_sync: tracker.getVisitorSyncStatus()
   });
+});
+
+app.post('/visitors/mark_seen', (req, res) => {
+  tracker.markVisitorsSeen();
+  sendJson(res, { ok: true, new_visitors_count: 0 });
 });
 
 app.get('/faves', (req, res) => {

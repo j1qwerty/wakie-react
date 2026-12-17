@@ -1778,6 +1778,14 @@ class WakieTracker {
     return this.db.getTopicBookmarkSnapshot(this.getActiveAccount(), topicId);
   }
 
+  markFeedSeen(feedType = 'all') {
+    return this.db.markFeedSeen(this.getActiveAccount(), feedType);
+  }
+
+  markVisitorsSeen() {
+    return this.db.markVisitorsSeen(this.getActiveAccount());
+  }
+
   getUsersForApi() {
     return this.db.getAllUsers(this.activeAccountToken);
   }

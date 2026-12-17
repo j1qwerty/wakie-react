@@ -523,7 +523,8 @@ class WakieDB {
     ensureColumns('topics', [
       ['attachments', 'TEXT'],
       ['deleted', 'INTEGER DEFAULT 0'],
-      ['deleted_at', 'TEXT']
+      ['deleted_at', 'TEXT'],
+      ['first_fetched_at', 'TEXT']
     ]);
 
     ensureColumns('messages', [
@@ -541,7 +542,8 @@ class WakieDB {
       ['visit_count', 'INTEGER DEFAULT 1'],
       ['is_new', 'INTEGER DEFAULT 0'],
       ['is_locked', 'INTEGER DEFAULT 1'],
-      ['raw_user', 'TEXT']
+      ['raw_user', 'TEXT'],
+      ['first_seen_at', 'TEXT']
     ]);
 
     ensureColumns('comments', [
@@ -2296,8 +2298,8 @@ class WakieDB {
     );
 
     this._run(`
-      INSERT INTO topics(topic_id, account_token, author_id, author_name, avatar_url, title, likes, comments, feed_type, attachments, created_at, fetched_at, fetched_date)
-      VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO topics(topic_id, account_token, author_id, author_name, avatar_url, title, likes, comments, feed_type, attachments, created_at, fetched_at, fetched_date, first_fetched_at)
+      VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(topic_id, account_token) DO UPDATE SET
         author_name = excluded.author_name,
         avatar_url = excluded.avatar_url,
@@ -2309,12 +2311,13 @@ class WakieDB {
           ELSE topics.attachments
         END,
         fetched_at = excluded.fetched_at,
+        first_fetched_at = COALESCE(topics.first_fetched_at, excluded.first_fetched_at),
         feed_type = CASE 
           WHEN (SELECT feed_type FROM topics WHERE topic_id = excluded.topic_id AND account_token = excluded.account_token) = 'my' THEN 'my'
           WHEN (SELECT feed_type FROM topics WHERE topic_id = excluded.topic_id AND account_token = excluded.account_token) = 'personal' AND excluded.feed_type != 'my' THEN 'personal'
           ELSE excluded.feed_type 
         END
-    `, [topicId, accountToken, authorId, authorName, avatarUrl, title, likes, comments, feedType, attachmentsJson, createdAt, now, day]);
+    `, [topicId, accountToken, authorId, authorName, avatarUrl, title, likes, comments, feedType, attachmentsJson, createdAt, now, day, now]);
     return { isNew: !existing, previous: existing || null };
   }
 
@@ -2990,9 +2993,10 @@ class WakieDB {
     const isLocked = extra.isLocked === false ? 0 : 1;
     const rawUserJson = extra.rawUser ? JSON.stringify(extra.rawUser) : null;
 
+    const visitorNow = new Date().toISOString();
     this._run(`
-      INSERT INTO visitors(user_id, account_token, matched_user_id, name, avatar_url, country, last_seen, visit_count, is_new, is_locked, raw_user)
-      VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO visitors(user_id, account_token, matched_user_id, name, avatar_url, country, last_seen, visit_count, is_new, is_locked, raw_user, first_seen_at)
+      VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(user_id, account_token) DO UPDATE SET
         matched_user_id = COALESCE(excluded.matched_user_id, visitors.matched_user_id),
         name = CASE
@@ -3014,7 +3018,8 @@ class WakieDB {
           WHEN excluded.is_locked = 0 THEN 0
           ELSE visitors.is_locked
         END,
-        raw_user = COALESCE(excluded.raw_user, visitors.raw_user)
+        raw_user = COALESCE(excluded.raw_user, visitors.raw_user),
+        first_seen_at = COALESCE(visitors.first_seen_at, excluded.first_seen_at)
     `, [
       userId,
       accountToken,
@@ -3022,11 +3027,12 @@ class WakieDB {
       resolvedName,
       avatarUrl || '',
       resolvedCountry,
-      lastSeen || new Date().toISOString(),
+      lastSeen || visitorNow,
       visitCount,
       isNew,
       isLocked,
-      rawUserJson
+      rawUserJson,
+      visitorNow
     ]);
   }
 
@@ -4392,6 +4398,8 @@ class WakieDB {
     const myFavesCount = this._queryOne("SELECT COUNT(*) as count FROM faves WHERE account_token = ? AND direction = 'sent'", [accountToken]);
     const favedMeCount = this._queryOne("SELECT COUNT(*) as count FROM faves WHERE account_token = ? AND direction = 'received'", [accountToken]);
     const savedTopicsCount = this._queryOne('SELECT COUNT(*) as count FROM topic_bookmarks WHERE account_token = ?', [accountToken]);
+    const newTopicsCounts = this.getNewTopicsCounts(accountToken);
+    const newVisitorsCount = this.getNewVisitorsCount(accountToken);
 
     return {
       total_topics: totalTopics ? totalTopics.count : 0,
@@ -4399,11 +4407,93 @@ class WakieDB {
       personal_topics: persCount ? persCount.count : 0,
       my_topics: myCount ? myCount.count : 0,
       saved_topics: savedTopicsCount ? savedTopicsCount.count : 0,
+      new_topics_count: newTopicsCounts.all || 0,
+      new_topics_counts: newTopicsCounts,
       users_count: usersCount ? usersCount.count : 0,
       stored_visitors: visitorCount ? visitorCount.count : 0,
+      new_visitors_count: newVisitorsCount,
       my_faves_count: myFavesCount ? myFavesCount.count : 0,
       faved_me_count: favedMeCount ? favedMeCount.count : 0
     };
+  }
+
+  _ensureSeenBaseline(key, fallbackNow = new Date().toISOString()) {
+    const existing = this._queryOne('SELECT value FROM settings WHERE key = ?', [key]);
+    if (existing && existing.value) return existing.value;
+    this._run('INSERT OR REPLACE INTO settings(key, value) VALUES(?, ?)', [key, fallbackNow]);
+    return fallbackNow;
+  }
+
+  getNewTopicsCounts(accountToken) {
+    if (!accountToken) return { all: 0, live: 0, personal: 0, my: 0 };
+    const now = new Date().toISOString();
+    const sAll = this._ensureSeenBaseline(`feed_seen_at_all_${accountToken}`, now);
+    const sLive = this._ensureSeenBaseline(`feed_seen_at_live_${accountToken}`, now);
+    const sPersonal = this._ensureSeenBaseline(`feed_seen_at_personal_${accountToken}`, now);
+    const sMy = this._ensureSeenBaseline(`feed_seen_at_my_${accountToken}`, now);
+
+    const allRow = this._queryOne(`
+      SELECT COUNT(*) as count FROM topics
+      WHERE account_token = ? AND COALESCE(first_fetched_at, fetched_at) > ?
+    `, [accountToken, sAll]);
+    const liveRow = this._queryOne(`
+      SELECT COUNT(*) as count FROM topics
+      WHERE account_token = ? AND feed_type = 'live' AND COALESCE(first_fetched_at, fetched_at) > ?
+    `, [accountToken, sLive]);
+    const personalRow = this._queryOne(`
+      SELECT COUNT(*) as count FROM topics
+      LEFT JOIN users ON topics.author_id = users.user_id AND topics.account_token = users.account_token
+      WHERE topics.account_token = ?
+        AND (topics.feed_type = 'personal' OR COALESCE(users.is_favorite, 0) = 1)
+        AND COALESCE(topics.first_fetched_at, topics.fetched_at) > ?
+    `, [accountToken, sPersonal]);
+    const myRow = this._queryOne(`
+      SELECT COUNT(*) as count FROM topics
+      WHERE account_token = ? AND feed_type = 'my' AND COALESCE(first_fetched_at, fetched_at) > ?
+    `, [accountToken, sMy]);
+
+    return {
+      all: allRow ? allRow.count : 0,
+      live: liveRow ? liveRow.count : 0,
+      personal: personalRow ? personalRow.count : 0,
+      my: myRow ? myRow.count : 0,
+    };
+  }
+
+  markFeedSeen(accountToken, feedType = 'all') {
+    if (!accountToken) return { all: 0, live: 0, personal: 0, my: 0 };
+    const now = new Date().toISOString();
+    const target = ['all', 'live', 'personal', 'my'].includes(feedType) ? feedType : 'all';
+    this._run('INSERT OR REPLACE INTO settings(key, value) VALUES(?, ?)', [`feed_seen_at_${target}_${accountToken}`, now]);
+    if (target === 'all') {
+      this._run('INSERT OR REPLACE INTO settings(key, value) VALUES(?, ?)', [`feed_seen_at_live_${accountToken}`, now]);
+      this._run('INSERT OR REPLACE INTO settings(key, value) VALUES(?, ?)', [`feed_seen_at_personal_${accountToken}`, now]);
+      this._run('INSERT OR REPLACE INTO settings(key, value) VALUES(?, ?)', [`feed_seen_at_my_${accountToken}`, now]);
+    }
+    return this.getNewTopicsCounts(accountToken);
+  }
+
+  getNewVisitorsCount(accountToken) {
+    if (!accountToken) return 0;
+    const now = new Date().toISOString();
+    const seenAt = this._ensureSeenBaseline(`visitors_seen_at_${accountToken}`, now);
+    const row = this._queryOne(`
+      SELECT COUNT(*) as count FROM visitors
+      WHERE account_token = ?
+        AND (
+          COALESCE(first_seen_at, '') > ?
+          OR (COALESCE(is_new, 0) = 1 AND COALESCE(last_seen, '') > ?)
+        )
+    `, [accountToken, seenAt, seenAt]);
+    return row ? row.count : 0;
+  }
+
+  markVisitorsSeen(accountToken) {
+    if (!accountToken) return 0;
+    const now = new Date().toISOString();
+    this._run('INSERT OR REPLACE INTO settings(key, value) VALUES(?, ?)', [`visitors_seen_at_${accountToken}`, now]);
+    this._run('UPDATE visitors SET is_new = 0 WHERE account_token = ? AND is_new = 1', [accountToken]);
+    return 0;
   }
 
   // ==================== Topic Bookmarks / Saved Topics (ADDON #34) ====================

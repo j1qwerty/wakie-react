@@ -106,6 +106,15 @@ export function VisitorsPage() {
     }
   };
 
+  // Auto-clear new visitor badge shortly after viewing Visitors page
+  useEffect(() => {
+    if (loading || !(appStats.new_visitors_count > 0)) return undefined;
+    const t = setTimeout(() => {
+      profileApi.markVisitorsSeen().then(() => fetchStatus()).catch(() => {});
+    }, 2000);
+    return () => clearTimeout(t);
+  }, [loading, appStats.new_visitors_count, fetchStatus]);
+
   const formatDate = (dateStr) => {
     if (!dateStr) return 'Unknown';
     const d = new Date(dateStr);

@@ -93,6 +93,7 @@ export const topicsApi = {
   remove: (topicId) => api.post('/topics/delete', { topic_id: topicId }),
   setBookmark: (topicId, bookmarked = true, note = '') =>
     api.post('/topics/bookmark', { topic_id: topicId, bookmarked: Boolean(bookmarked), note }),
+  markSeen: (feedType = 'all') => api.post('/topics/mark_seen', { feed_type: feedType }),
   getComments: (topicId) => api.get('/comments', { topic_id: topicId }),
   loadComments: (topicId, lastId = null, limit = 50, wait = false) =>
     api.post('/load_comments', { topic_id: topicId, last_id: lastId, limit, ...(wait ? { wait: true } : {}) }),
@@ -165,6 +166,7 @@ export const profileApi = {
   getVisitors: (limit = null) => api.get('/visitors', limit ? { limit } : {}),
   loadVisitors: (limit = 100, isReset = false) =>
     api.post('/load_visitors', { limit, is_reset: isReset }),
+  markVisitorsSeen: () => api.post('/visitors/mark_seen', {}),
 };
 
 export const favesApi = {
