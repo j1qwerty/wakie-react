@@ -18,21 +18,21 @@ function DiscoverMiniCard({ card, onSkip, skipping }) {
   const avatarSrc = resolveWakieImageUrl(typeof author.avatar === 'object' ? (author.avatar?.url || '') : author.avatar);
 
   return (
-    <div className="flex-shrink-0 snap-start w-[82%] sm:w-[48%] lg:w-[calc(25%-9px)] bg-white rounded-xl border border-gray-200 shadow-sm flex flex-col justify-between overflow-hidden">
-      <div className="p-3 flex items-start gap-2.5 border-b border-gray-100">
-        <Avatar src={avatarSrc} name={author.name || 'User'} size="md" />
+    <div className="flex-shrink-0 min-w-0 snap-start w-[calc(25%-4.5px)] sm:w-[calc(25%-9px)] bg-white rounded-xl border border-gray-200 shadow-sm flex flex-col justify-between overflow-hidden">
+      <div className="p-1.5 sm:p-3 flex items-start gap-1.5 sm:gap-2.5 border-b border-gray-100">
+        <Avatar src={avatarSrc} name={author.name || 'User'} size="sm" className="sm:w-10 sm:h-10" />
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5 flex-wrap">
+          <div className="flex items-center gap-1 flex-wrap">
             {author.id ? (
-              <Link to={`/users/${author.id}`} className="font-semibold text-xs text-gray-900 hover:text-blue-700 truncate">
-                {author.name || 'Unknown user'}
+              <Link to={`/users/${author.id}`} className="font-semibold text-[11px] sm:text-xs text-gray-900 hover:text-blue-700 truncate">
+                {author.name || 'Unknown'}
               </Link>
             ) : (
-              <span className="font-semibold text-xs text-gray-900 truncate">{author.name || 'Unknown user'}</span>
+              <span className="font-semibold text-[11px] sm:text-xs text-gray-900 truncate">{author.name || 'Unknown'}</span>
             )}
-            {author.status === 'online' && <Badge variant="success" size="sm">online</Badge>}
+            {author.status === 'online' && <span className="h-2 w-2 rounded-full bg-emerald-500 shrink-0" title="online" />}
           </div>
-          <div className="flex items-center gap-1.5 text-[10px] text-gray-400 mt-0.5">
+          <div className="hidden sm:flex items-center gap-1.5 text-[10px] text-gray-400 mt-0.5">
             {author.rating && typeof author.rating.value === 'number' && (
               <span>★ {author.rating.value.toFixed(1)}</span>
             )}
@@ -41,29 +41,29 @@ function DiscoverMiniCard({ card, onSkip, skipping }) {
         </div>
       </div>
 
-      <div className="p-3 flex-1 flex flex-col justify-between gap-2">
-        <div className="text-xs text-gray-800 whitespace-pre-wrap line-clamp-4">
+      <div className="p-1.5 sm:p-3 flex-1 flex flex-col justify-between gap-1.5 sm:gap-2">
+        <div className="text-[11px] sm:text-xs text-gray-800 whitespace-pre-wrap line-clamp-3 sm:line-clamp-4 break-words">
           <RichText text={c.text || ''} />
         </div>
         {attachments.length > 0 && (
-          <img src={attachments[0]} alt="attachment" className="rounded-lg max-h-28 w-full object-cover" loading="lazy" />
+          <img src={attachments[0]} alt="attachment" className="rounded-lg max-h-20 sm:max-h-28 w-full object-cover" loading="lazy" />
         )}
-        <div className="flex items-center gap-2 text-[11px] text-gray-500">
+        <div className="flex items-center gap-1.5 sm:gap-2 text-[10px] sm:text-[11px] text-gray-500">
           <span>❤️ {likes.count || 0}</span>
           <span>💬 {c.comments_count ?? 0}</span>
-          {c.is_boosted && <Badge variant="info" size="sm">Boosted</Badge>}
         </div>
       </div>
 
-      <div className="flex items-center justify-between gap-1.5 px-3 py-2 bg-gray-50 border-t border-gray-100">
+      <div className="flex items-center justify-between gap-1 px-1.5 py-1.5 sm:px-3 sm:py-2 bg-gray-50 border-t border-gray-100">
         <Link
           to={`/topic/${c.id}`}
-          className="px-2 py-1 rounded border border-gray-300 bg-white text-[11px] font-medium text-gray-700 hover:bg-gray-100"
+          className="px-1.5 sm:px-2 py-0.5 sm:py-1 rounded border border-gray-300 bg-white text-[10px] sm:text-[11px] font-medium text-gray-700 hover:bg-gray-100 truncate"
         >
           Open
         </Link>
-        <Button size="sm" variant="danger" loading={skipping} onClick={onSkip} title="Skip & remove card">
-          ✕ Skip
+        <Button size="sm" variant="danger" loading={skipping} onClick={onSkip} title="Skip & remove card" className="!px-1.5 sm:!px-2.5 !py-0.5 sm:!py-1 !text-[10px] sm:!text-xs">
+          <span className="sm:hidden">✕</span>
+          <span className="hidden sm:inline">✕ Skip</span>
         </Button>
       </div>
     </div>
@@ -182,7 +182,7 @@ export function ClubsPage() {
         ) : (
           <div
             ref={discoverRowRef}
-            className="flex gap-3 overflow-x-auto pb-2 snap-x snap-mandatory"
+            className="flex gap-1.5 sm:gap-3 overflow-x-auto pb-2 snap-x snap-mandatory"
           >
             {discoverCards.map((card, i) => (
               <DiscoverMiniCard
