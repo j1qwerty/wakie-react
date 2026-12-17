@@ -81,7 +81,7 @@ export function FeedPage() {
 
   // Initial fetch or when feedType/search/filters change — full reset
   const fetchTopics = useCallback(async (append = false, beforeId = null, offsetVal = 0) => {
-    if (feedType === 'scheduled') {
+    if (feedType === 'scheduled' || feedType === 'keywords') {
       setLoading(false);
       setLoadingMore(false);
       return;
@@ -145,7 +145,7 @@ export function FeedPage() {
   const pollNewTopics = useCallback(async () => {
     if (pollBusyRef.current) return;
     if (typeof document !== 'undefined' && document.hidden) return;
-    if (sortBy !== 'date_desc' || fromDate || deletedOnly || feedType === 'saved' || feedType === 'scheduled') return;
+    if (sortBy !== 'date_desc' || fromDate || deletedOnly || feedType === 'saved' || feedType === 'scheduled' || feedType === 'keywords') return;
     const st = fetchStateRef.current;
     if (st.loading || st.loadingMore || st.loadingAll) return;
 
@@ -425,10 +425,10 @@ export function FeedPage() {
   }, []);
 
   useEffect(() => {
-    if (showAlertsPanel) {
+    if (feedType === 'keywords' || showAlertsPanel) {
       loadAlerts();
     }
-  }, [showAlertsPanel, loadAlerts, stats.keyword_alerts_unread]);
+  }, [feedType, showAlertsPanel, loadAlerts, stats.keyword_alerts_unread]);
 
   const handleAddAlert = async (e) => {
     e.preventDefault();
@@ -492,10 +492,10 @@ export function FeedPage() {
   }, [feedType, fetchStatus]);
 
   const newTopicsCounts = stats?.new_topics_counts || { all: 0, live: 0, personal: 0, my: 0 };
-  const activeNewCount = (feedType === 'saved' || feedType === 'scheduled') ? 0 : (newTopicsCounts[feedType] || 0);
+  const activeNewCount = (feedType === 'saved' || feedType === 'scheduled' || feedType === 'keywords') ? 0 : (newTopicsCounts[feedType] || 0);
 
   useEffect(() => {
-    if (feedType === 'saved' || feedType === 'scheduled' || loading || activeNewCount <= 0) return undefined;
+    if (feedType === 'saved' || feedType === 'scheduled' || feedType === 'keywords' || loading || activeNewCount <= 0) return undefined;
     const t = setTimeout(() => {
       topicsApi.markSeen(feedType).then(() => fetchStatus()).catch(() => {});
     }, 2500);
@@ -532,6 +532,17 @@ export function FeedPage() {
         </svg>
       ),
     },
+    {
+      id: 'keywords',
+      title: 'Keyword & Topic Alerts',
+      ariaLabel: 'Keyword Alerts',
+      count: stats?.keyword_alerts_unread > 0 ? stats.keyword_alerts_unread : undefined,
+      label: (
+        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A2 2 0 013 12V7a4 4 0 014-4z" />
+        </svg>
+      ),
+    },
   ];
 
   return (
@@ -544,7 +555,7 @@ export function FeedPage() {
           onChange={handleFeedTypeChange}
         />
 
-        {feedType !== 'scheduled' && (
+        {feedType !== 'scheduled' && feedType !== 'keywords' && (
           <div className="flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-2 flex-wrap">
             {hasMore && topics.length > 0 && (
@@ -585,23 +596,6 @@ export function FeedPage() {
                 )}
               </Button>
             )}
-            <button
-              type="button"
-              onClick={() => setShowAlertsPanel((v) => !v)}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
-                showAlertsPanel || (stats.keyword_alerts_unread > 0)
-                  ? 'bg-amber-50 border-amber-300 text-amber-800 hover:bg-amber-100'
-                  : 'bg-white border-gray-300 text-gray-700 hover:bg-gray-50'
-              }`}
-              title="Manage Keyword & Topic Alerts for Live Feed"
-            >
-              <span>🔔 Keyword Alerts</span>
-              {stats.keyword_alerts_unread > 0 && (
-                <span className="px-1.5 py-0.2 rounded-full bg-red-600 text-white text-[10px]">
-                  {stats.keyword_alerts_unread}
-                </span>
-              )}
-            </button>
           </div>
 
           {(loadAllProgress || fetchStatusMsg || (feedType === 'my' && isMyFullSyncRunning)) && (
@@ -619,10 +613,7 @@ export function FeedPage() {
 
       {feedType === 'scheduled' ? (
         <ScheduledPage embedded />
-      ) : (
-        <>
-
-      {showAlertsPanel && (
+      ) : feedType === 'keywords' ? (
         <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-4 space-y-3">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div>
@@ -655,7 +646,7 @@ export function FeedPage() {
               <option value="purple">Purple highlight</option>
             </select>
             <Button type="submit" size="sm" variant="primary" loading={savingAlert}>
-              + Add Alert
+              + Add Keyword
             </Button>
           </form>
 
@@ -674,7 +665,7 @@ export function FeedPage() {
                     className="cursor-pointer"
                     title="Click to pause/resume keyword alert"
                   >
-                    🔔 {al.keyword}
+                    🏷️ {al.keyword}
                   </button>
                   <button
                     type="button"
@@ -689,9 +680,9 @@ export function FeedPage() {
             </div>
           )}
 
-          {alertHits.length > 0 && (
-            <div className="bg-white border border-amber-200 rounded-lg divide-y divide-gray-100 max-h-48 overflow-y-auto">
-              {alertHits.slice(0, 20).map((hit) => (
+          {alertHits.length > 0 ? (
+            <div className="bg-white border border-amber-200 rounded-lg divide-y divide-gray-100 max-h-96 overflow-y-auto">
+              {alertHits.slice(0, 50).map((hit) => (
                 <div key={hit.id} className={`px-3 py-2 text-xs flex items-center justify-between gap-2 ${!hit.is_read ? 'bg-amber-50/50' : ''}`}>
                   <div className="min-w-0 flex-1 flex items-center gap-1.5 flex-wrap">
                     <span className="inline-block px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-semibold">
@@ -711,9 +702,14 @@ export function FeedPage() {
                 </div>
               ))}
             </div>
+          ) : (
+            <div className="bg-white/70 border border-amber-200 rounded-lg px-4 py-4 text-xs text-amber-900">
+              No keyword hits recorded yet. Add a keyword above to highlight &amp; capture matching Live Feed topics.
+            </div>
           )}
         </div>
-      )}
+      ) : (
+        <>
 
       <form onSubmit={handleCreateTopic} className="bg-white rounded-lg shadow-sm border border-gray-200 p-3 space-y-2">
         <textarea
