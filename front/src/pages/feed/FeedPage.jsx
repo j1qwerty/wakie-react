@@ -507,13 +507,8 @@ export function FeedPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h2 className="text-xl font-bold text-gray-800">Feed</h2>
-        {feedType !== 'scheduled' && <span className="text-sm text-gray-500">{total} topics</span>}
-      </div>
-
       {/* Sticky Tabs & Feed Actions */}
-      <div className="sticky top-[53px] z-20 bg-gray-100 border-b border-gray-200 py-2.5 -mx-4 px-4 space-y-2">
+      <div className="sticky top-[53px] z-20 bg-gray-100 border-b border-gray-200 -mt-4 pt-1 pb-2.5 -mx-4 px-4 space-y-2">
         <Tabs
           tabs={feedTabs}
           activeTab={feedType}
