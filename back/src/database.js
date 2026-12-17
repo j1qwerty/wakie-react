@@ -90,6 +90,8 @@ class WakieDB {
         comments INTEGER DEFAULT 0,
         feed_type TEXT DEFAULT 'live',
         attachments TEXT,
+        deleted INTEGER DEFAULT 0,
+        deleted_at TEXT,
         created_at TEXT,
         fetched_at TEXT,
         fetched_date TEXT,
@@ -349,7 +351,9 @@ class WakieDB {
     ]);
 
     ensureColumns('topics', [
-      ['attachments', 'TEXT']
+      ['attachments', 'TEXT'],
+      ['deleted', 'INTEGER DEFAULT 0'],
+      ['deleted_at', 'TEXT']
     ]);
 
     ensureColumns('messages', [
@@ -1151,10 +1155,14 @@ class WakieDB {
 
   upsertTopic(accountToken, topicId, authorId, authorName, avatarUrl, title, likes, comments, feedType, createdAt, attachments = []) {
     const now = new Date().toISOString();
-    if (!accountToken || !topicId) return;
+    if (!accountToken || !topicId) return { isNew: false };
 
     const day = createdAt ? createdAt.slice(0, 10) : now.slice(0, 10);
     const attachmentsJson = JSON.stringify(Array.isArray(attachments) ? attachments : []);
+    const existing = this._queryOne(
+      'SELECT topic_id, author_id, title, likes, comments, feed_type FROM topics WHERE topic_id = ? AND account_token = ?',
+      [topicId, accountToken]
+    );
 
     this._run(`
       INSERT INTO topics(topic_id, account_token, author_id, author_name, avatar_url, title, likes, comments, feed_type, attachments, created_at, fetched_at, fetched_date)
@@ -1176,6 +1184,26 @@ class WakieDB {
           ELSE excluded.feed_type 
         END
     `, [topicId, accountToken, authorId, authorName, avatarUrl, title, likes, comments, feedType, attachmentsJson, createdAt, now, day]);
+    return { isNew: !existing, previous: existing || null };
+  }
+
+  getTopicById(accountToken, topicId) {
+    if (!accountToken || !topicId) return null;
+    const row = this._queryOne(
+      'SELECT * FROM topics WHERE account_token = ? AND topic_id = ?',
+      [accountToken, topicId]
+    );
+    return this._parseTopicRow(row);
+  }
+
+  markTopicDeleted(accountToken, topicId, deletedAt = null) {
+    if (!accountToken || !topicId) return 0;
+    const now = deletedAt || new Date().toISOString();
+    this._run(
+      'UPDATE topics SET deleted = 1, deleted_at = COALESCE(deleted_at, ?) WHERE account_token = ? AND topic_id = ?',
+      [now, accountToken, topicId]
+    );
+    return 1;
   }
 
   _parseTopicRow(row) {

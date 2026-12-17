@@ -71,6 +71,7 @@ app.get('/status', (req, res) => {
   sendJson(res, {
     connected: tracker.isConnected,
     active_token: tracker.getActiveAccount(),
+    self_user_id: tracker.selfUserId || tracker.getProfile()?.user_id || '',
     chats_count: tracker.getChatsCount(),
     visitor_count: tracker.profileVisitorCount,
     timestamp: new Date().toISOString(),
@@ -118,6 +119,34 @@ app.get('/topics', (req, res) => {
     limit: limitVal,
     has_more: hasMore
   });
+});
+
+app.post('/topics/create', async (req, res) => {
+  const { title, language_code } = req.body || {};
+  try {
+    const result = await tracker.createTopic(title, { language_code });
+    if (!result.ok) {
+      const status = result.error === 'offline' ? 503 : 400;
+      return sendJson(res, result, status);
+    }
+    sendJson(res, result);
+  } catch (err) {
+    sendJson(res, { ok: false, error: err.message || 'topic_create_failed' }, 500);
+  }
+});
+
+app.post('/topics/delete', async (req, res) => {
+  const { topic_id, topicId } = req.body || {};
+  try {
+    const result = await tracker.deleteTopic(topic_id || topicId);
+    if (!result.ok) {
+      const status = result.error === 'offline' ? 503 : (result.error === 'not_owner' ? 403 : 400);
+      return sendJson(res, result, status);
+    }
+    sendJson(res, result);
+  } catch (err) {
+    sendJson(res, { ok: false, error: err.message || 'topic_remove_failed' }, 500);
+  }
 });
 
 app.get('/topic_likes', (req, res) => {

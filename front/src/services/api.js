@@ -19,7 +19,7 @@ async function request(endpoint, options = {}) {
 
   if (!response.ok) {
     const error = await response.json().catch(() => ({ error: 'Request failed' }));
-    throw new Error(error.error || `HTTP ${response.status}`);
+    throw new Error(error.message || error.error || `HTTP ${response.status}`);
   }
 
   return response.json();
@@ -82,6 +82,8 @@ export const statusApi = {
 
 export const topicsApi = {
   get: (params = {}) => api.get('/topics', params),
+  create: (title, languageCode = 'en') => api.post('/topics/create', { title, language_code: languageCode }),
+  remove: (topicId) => api.post('/topics/delete', { topic_id: topicId }),
   getComments: (topicId) => api.get('/comments', { topic_id: topicId }),
   loadComments: (topicId) => api.post('/load_comments', { topic_id: topicId }),
   loadLikes: (contentId, contentType = 'topic', reactionType = null) =>

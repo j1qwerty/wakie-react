@@ -4,8 +4,10 @@ import { Avatar, Badge, PageLoader, Modal, ImageModal, FavoriteStarButton } from
 import { useApp } from '../../context/AppContext';
 import { topicsApi, resolveWakieImageUrl } from '../../services/api';
 
-export function TopicCard({ topic, onClick, onFavoriteChange }) {
-  const { connected } = useApp();
+export function TopicCard({ topic, onClick, onFavoriteChange, onDeleted }) {
+  const { connected, stats } = useApp();
+  const [locallyDeleted, setLocallyDeleted] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [showComments, setShowComments] = useState(false);
   const [loadingComments, setLoadingComments] = useState(false);
   const [commentsList, setCommentsList] = useState([]);
@@ -17,6 +19,29 @@ export function TopicCard({ topic, onClick, onFavoriteChange }) {
   const attachments = Array.isArray(topic.attachments)
     ? topic.attachments.map(resolveWakieImageUrl).filter(Boolean)
     : [];
+  const isDeleted = Boolean(topic.deleted) || locallyDeleted;
+  const ownUserId = stats?.self_user_id || '';
+  const isOwnTopic = topic.feed_type === 'my' || Boolean(ownUserId && topic.author_id === ownUserId);
+
+  const handleDelete = async (e) => {
+    e.stopPropagation();
+    if (!isOwnTopic || isDeleted || deleting) return;
+    if (!connected) {
+      alert('Connect to Wakie before deleting a topic.');
+      return;
+    }
+    if (!window.confirm('Delete this topic from Wakie? It will stay in your local database marked as deleted.')) return;
+    setDeleting(true);
+    try {
+      await topicsApi.remove(topic.topic_id);
+      setLocallyDeleted(true);
+      if (onDeleted) onDeleted(topic.topic_id);
+    } catch (err) {
+      alert(err.message || 'Could not delete topic.');
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const feedTypeColors = {
     live: 'bg-blue-100 text-blue-800',
@@ -101,7 +126,11 @@ export function TopicCard({ topic, onClick, onFavoriteChange }) {
     <>
       <div
         onClick={onClick || toggleComments}
-        className="bg-white rounded-lg shadow-sm border border-gray-200 p-4 hover:shadow-md transition-shadow cursor-pointer"
+        className={`rounded-lg shadow-sm border p-4 hover:shadow-md transition-shadow cursor-pointer ${
+          isDeleted
+            ? 'bg-gray-50 border-red-200 opacity-75'
+            : 'bg-white border-gray-200'
+        }`}
       >
         <div className="flex items-start gap-3">
           <div className="flex flex-col items-center gap-1 shrink-0">
@@ -139,6 +168,16 @@ export function TopicCard({ topic, onClick, onFavoriteChange }) {
               <Badge className={feedTypeColors[topic.feed_type] || ''}>
                 {topic.feed_type}
               </Badge>
+              {isDeleted && (
+                <span
+                  title={topic.deleted_at ? `Deleted from Wakie (${new Date(topic.deleted_at).toLocaleString()})` : 'Deleted from Wakie'}
+                  className="inline-flex items-center text-red-600 shrink-0"
+                >
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6M9 7V4a1 1 0 011-1h4a1 1 0 011 1v3M4 7h16" />
+                  </svg>
+                </span>
+              )}
               {topic.author_topics > 0 && (
                 <span className="text-xs text-gray-500">
                   {topic.author_topics} posts
@@ -183,6 +222,20 @@ export function TopicCard({ topic, onClick, onFavoriteChange }) {
             <div className="flex items-center justify-between text-xs text-gray-500 mt-2">
               <span>{formatDate(topic.created_at)}</span>
               <div className="flex items-center gap-3">
+                {isOwnTopic && !isDeleted && (
+                  <button
+                    type="button"
+                    disabled={deleting || !connected}
+                    onClick={handleDelete}
+                    title={connected ? 'Delete topic from Wakie' : 'Connect to delete'}
+                    className="flex items-center gap-1 px-2.5 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 rounded-full transition-colors border border-red-100 disabled:opacity-50"
+                  >
+                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6M9 7V4a1 1 0 011-1h4a1 1 0 011 1v3M4 7h16" />
+                    </svg>
+                    <span className="font-medium">{deleting ? 'Deleting...' : 'Delete'}</span>
+                  </button>
+                )}
                 <button
                   className="flex items-center gap-1.5 px-3 py-1.5 bg-gray-50 hover:bg-gray-100 rounded-full transition-colors border border-gray-100"
                   onClick={(e) => { e.stopPropagation(); }}

@@ -235,6 +235,11 @@ class WakieTracker {
         console.log('[Tracker] Unmatched request_id:', reqId, 'action:', action);
       }
 
+      // Handle real-time topic removal events
+      if (action === 'topic.removed' || action === 'feed.card.removed') {
+        this._handleTopicRemoved(data.content || data);
+      }
+
       // Handle real-time update events (not responses)
       if (action === 'like.updated') {
         console.log('[Tracker] Handling like.updated event');
@@ -266,6 +271,8 @@ class WakieTracker {
         if (parsed) {
           this.liveFeed[parsed.topic_id] = parsed;
         }
+      } else if (itAction === 'topic.removed' || itAction === 'feed.card.removed') {
+        this._handleTopicRemoved(item.content || item);
       } else if (itAction === 'visitor.counter.updated') {
         this._handleVisitorCounterUpdate(item);
       }
@@ -285,6 +292,82 @@ class WakieTracker {
 
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify(bulkResponse));
+    }
+  }
+
+  _handleTopicRemoved(payload) {
+    const accountToken = this.getActiveAccount();
+    if (!accountToken || !payload) return;
+    const content = payload.content && typeof payload.content === 'object' ? payload.content : payload;
+    const topicId = content.id || content.topic_id || payload.id || payload.topic_id;
+    if (!topicId) return;
+    this.db.markTopicDeleted(accountToken, topicId);
+    delete this.liveFeed[topicId];
+    delete this.personalFeed[topicId];
+    delete this.myFeed[topicId];
+  }
+
+  async createTopic(title, options = {}) {
+    if (!this.isConnected || !this.ws) {
+      return { ok: false, error: 'offline', message: 'Connect to Wakie first.' };
+    }
+    const text = typeof title === 'string' ? title.trim() : '';
+    if (!text) return { ok: false, error: 'title_missing', message: 'Enter your message.' };
+    if (text.length < 10) return { ok: false, error: 'title_len_short', message: 'Topic: 10 characters min.' };
+
+    const languageCode = (options && typeof options.language_code === 'string' && options.language_code.trim())
+      ? options.language_code.trim()
+      : 'en';
+    try {
+      const res = await this.apiRequest('topic.create', { title: text, language_code: languageCode }, 15000);
+      if (!res || res.ok === false) return this._apiError(res, 'topic_create_failed');
+
+      const accountToken = this.getActiveAccount();
+      let parsed = null;
+      const content = res.content;
+      if (content && typeof content === 'object') {
+        const candidate = content.topic || content.card || content;
+        if (candidate && typeof candidate === 'object' && (candidate.id || candidate.topic_id)) {
+          if (!candidate.id && candidate.topic_id) candidate.id = candidate.topic_id;
+          parsed = feedModule.parseSingleTopic(this, candidate, 'my');
+        }
+      }
+      if (parsed) return { ok: true, topic: parsed };
+
+      // Some successful create responses do not include the card; refresh own topics.
+      feedModule.fetchMyTopics(this, this.ws, null, 50);
+      await new Promise(r => setTimeout(r, 700));
+      const topics = this.db.getTopics(accountToken, 'my', 10);
+      const found = topics.find(t => t.title === text);
+      return { ok: true, topic: found || null, created: true };
+    } catch (err) {
+      return { ok: false, error: err.code || 'request_failed', message: err.message || 'Could not post topic.' };
+    }
+  }
+
+  async deleteTopic(topicId) {
+    if (!topicId) return { ok: false, error: 'topic_id_required', message: 'Topic id is required.' };
+    if (!this.isConnected || !this.ws) {
+      return { ok: false, error: 'offline', message: 'Connect to Wakie first.' };
+    }
+    const accountToken = this.getActiveAccount();
+    const existing = this.db.getTopicById(accountToken, topicId);
+    const ownId = this.selfUserId || this.getProfile()?.user_id;
+    if (existing && existing.feed_type !== 'my' && ownId && existing.author_id && existing.author_id !== ownId) {
+      return { ok: false, error: 'not_owner', message: 'Only your own topics can be deleted.' };
+    }
+
+    try {
+      const res = await this.apiRequest('topic.remove', { id: topicId }, 15000);
+      if (!res || res.ok === false) return this._apiError(res, 'topic_remove_failed');
+      const deletedAt = new Date().toISOString();
+      this.db.markTopicDeleted(accountToken, topicId, deletedAt);
+      delete this.liveFeed[topicId];
+      delete this.personalFeed[topicId];
+      delete this.myFeed[topicId];
+      return { ok: true, topic_id: topicId, deleted_at: deletedAt };
+    } catch (err) {
+      return { ok: false, error: err.code || 'request_failed', message: err.message || 'Could not delete topic.' };
     }
   }
 

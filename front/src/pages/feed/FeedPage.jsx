@@ -16,6 +16,10 @@ export function FeedPage() {
   const [feedType, setFeedType] = useState('all');
   const [search, setSearch] = useState('');
   const [hasMore, setHasMore] = useState(false);
+  const [newTopicTitle, setNewTopicTitle] = useState('');
+  const [postingTopic, setPostingTopic] = useState(false);
+  const [postTopicMessage, setPostTopicMessage] = useState('');
+  const [postTopicError, setPostTopicError] = useState('');
   const pageSize = 20;
   const lastRefreshKeyRef = useRef(refreshKey);
   const loadAllCancelledRef = useRef(false);
@@ -239,6 +243,60 @@ export function FeedPage() {
     setLoadAllProgress('Stopping...');
   };
 
+  const handleCreateTopic = async (e) => {
+    e.preventDefault();
+    const text = newTopicTitle.trim();
+    setPostTopicError('');
+    setPostTopicMessage('');
+    if (!connected) {
+      setPostTopicError('Connect to Wakie before posting.');
+      return;
+    }
+    if (!text) {
+      setPostTopicError('Enter your message.');
+      return;
+    }
+    if (text.length < 10) {
+      setPostTopicError('Topic: 10 characters minimum.');
+      return;
+    }
+    setPostingTopic(true);
+    try {
+      const res = await topicsApi.create(text);
+      setNewTopicTitle('');
+      setPostTopicMessage('Topic posted.');
+      if (res.topic) {
+        setTopics(prev => {
+          const id = res.topic.topic_id;
+          if (prev.some(t => t.topic_id === id)) {
+            return prev.map(t => (t.topic_id === id ? { ...t, ...res.topic } : t));
+          }
+          if (feedType === 'my' || feedType === 'all' || res.topic.feed_type === feedType) {
+            return [res.topic, ...prev];
+          }
+          return prev;
+        });
+        setTotal(prev => prev + 1);
+      } else {
+        await fetchTopics(false, null);
+      }
+      await fetchStatus();
+      setTimeout(() => setPostTopicMessage(''), 3000);
+    } catch (err) {
+      setPostTopicError(err.message || 'Could not post topic.');
+    } finally {
+      setPostingTopic(false);
+    }
+  };
+
+  const handleTopicDeleted = useCallback((topicId) => {
+    setTopics(prev => prev.map(t =>
+      t.topic_id === topicId
+        ? { ...t, deleted: 1, deleted_at: new Date().toISOString() }
+        : t
+    ));
+  }, []);
+
   const handleFavoriteChange = useCallback((userId, nextFavorite) => {
     setTopics(prev => {
       const updated = prev.map(t =>
@@ -324,6 +382,28 @@ export function FeedPage() {
         </div>
       </div>
 
+      <form onSubmit={handleCreateTopic} className="bg-white rounded-lg shadow-sm border border-gray-200 p-3 space-y-2">
+        <textarea
+          value={newTopicTitle}
+          onChange={(e) => setNewTopicTitle(e.target.value)}
+          placeholder={connected ? 'Write a new topic (10 characters minimum)...' : 'Connect to Wakie to post a new topic'}
+          rows={2}
+          maxLength={1000}
+          disabled={!connected || postingTopic}
+          className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-400 disabled:bg-gray-50 disabled:text-gray-400"
+        />
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs text-gray-400">{newTopicTitle.trim().length} characters</span>
+          <div className="flex items-center gap-2">
+            {postTopicError && <span className="text-xs text-red-600">{postTopicError}</span>}
+            {postTopicMessage && <span className="text-xs text-green-700">{postTopicMessage}</span>}
+            <Button type="submit" size="sm" variant="primary" loading={postingTopic} disabled={!connected}>
+              Post Topic
+            </Button>
+          </div>
+        </div>
+      </form>
+
       <form onSubmit={handleSearch} className="flex gap-2">
         <Input
           placeholder="Search topics..."
@@ -355,6 +435,7 @@ export function FeedPage() {
                   key={topic.topic_id}
                   topic={topic}
                   onFavoriteChange={handleFavoriteChange}
+                  onDeleted={handleTopicDeleted}
                 />
               ))}
             </div>
