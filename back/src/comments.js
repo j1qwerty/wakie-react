@@ -136,10 +136,12 @@ function upsertCommentItem(tracker, accountToken, item, fallbackTopicId = null) 
     const createdAt = comment.created || new Date().toISOString();
 
     if (authorId) {
-        tracker.db.upsertUser(accountToken, authorId, authorName, "N/A", "Unknown", avatarUrl);
+        const cAge = comment.author.age || "N/A";
+        const cCountry = (comment.author.country && comment.author.country.title) || "Unknown";
+        tracker.db.upsertUser(accountToken, authorId, authorName, cAge, cCountry, avatarUrl, { userObj: comment.author });
     }
     if (quote?.author?.id) {
-        tracker.db.upsertUser(accountToken, quote.author.id, quote.author.name, "N/A", "Unknown", quote.author.avatar || '');
+        tracker.db.upsertUser(accountToken, quote.author.id, quote.author.name, "N/A", "Unknown", quote.author.avatar || '', { userObj: comment.quote?.author });
     }
 
     tracker.db.upsertComment(

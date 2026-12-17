@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
-import { avatarApi, usernameApi, usersApi, topicsApi, watchApi } from '../../services/api';
+import { avatarApi, usernameApi, bioApi, usersApi, topicsApi, watchApi } from '../../services/api';
 import {
   Avatar,
   Badge,
@@ -95,6 +95,10 @@ export function UserDetailPage() {
   const [usernameHistory, setUsernameHistory] = useState(null);
   const [usernameHistoryLoading, setUsernameHistoryLoading] = useState(false);
   const [usernameHistoryError, setUsernameHistoryError] = useState(null);
+
+  const [bioHistory, setBioHistory] = useState(null);
+  const [bioHistoryLoading, setBioHistoryLoading] = useState(false);
+  const [bioHistoryError, setBioHistoryError] = useState(null);
 
   const [watching, setWatching] = useState(false);
   const [watchSaving, setWatchSaving] = useState(false);
@@ -191,6 +195,21 @@ export function UserDetailPage() {
     }
   }, [userId]);
 
+  const loadBioHistory = useCallback(async () => {
+    if (!userId) return;
+    setBioHistoryLoading(true);
+    setBioHistoryError(null);
+    try {
+      const data = await bioApi.getHistory(userId);
+      setBioHistory(data);
+    } catch (err) {
+      console.error('Failed to fetch bio history:', err);
+      setBioHistoryError(err.message || 'request_failed');
+    } finally {
+      setBioHistoryLoading(false);
+    }
+  }, [userId]);
+
   useEffect(() => {
     autoLoadedForRef.current = null;
     setClubs(null);
@@ -209,6 +228,8 @@ export function UserDetailPage() {
     setAvatarHistoryError(null);
     setUsernameHistory(null);
     setUsernameHistoryError(null);
+    setBioHistory(null);
+    setBioHistoryError(null);
     setPreviewImage(null);
     setWatching(false);
     setWatchError(null);
@@ -235,7 +256,8 @@ export function UserDetailPage() {
   useEffect(() => {
     loadAvatarHistory();
     loadUsernameHistory();
-  }, [loadAvatarHistory, loadUsernameHistory, refreshKey]);
+    loadBioHistory();
+  }, [loadAvatarHistory, loadUsernameHistory, loadBioHistory, refreshKey]);
 
   const loadClubs = useCallback(async () => {
     if (!userId) return;
@@ -374,6 +396,7 @@ export function UserDetailPage() {
   const pictureHistory = avatarHistory?.history || [];
   const pictureKept = Boolean(avatarHistory?.kept);
   const nameHistory = usernameHistory?.history || [];
+  const bioHistoryList = bioHistory?.history || [];
   const pastNames = nameHistory.filter((n) => !n.is_current).map((n) => n.name).filter(Boolean);
   const wakieLastSeen = profileRaw?.last_seen || null;
   const appLastSeen = user.last_seen || null;
@@ -750,6 +773,61 @@ export function UserDetailPage() {
                   <span className="mx-1.5">·</span>
                   <span>Last: {fmtDateTime(item.last_seen)}</span>
                 </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
+
+      <Card
+        title="Bio history"
+        actions={(
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={loadBioHistory}
+            loading={bioHistoryLoading}
+          >
+            Refresh
+          </Button>
+        )}
+      >
+        <div className="flex flex-wrap items-center gap-2 text-xs text-gray-500">
+          <span>{bioHistoryList.length} recorded bio{bioHistoryList.length === 1 ? '' : 's'}</span>
+          {Number(bioHistory?.changes || 0) > 0 && (
+            <Badge variant="info" size="sm">
+              {bioHistory.changes} change{bioHistory.changes === 1 ? '' : 's'}
+            </Badge>
+          )}
+          <span className="text-gray-400">Bio changes are recorded automatically whenever seen.</span>
+        </div>
+
+        {bioHistoryError && (
+          <div className="mt-3 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+            {bioHistoryError}
+          </div>
+        )}
+
+        {bioHistoryLoading && !bioHistory ? (
+          <div className="py-4 flex justify-center"><Loader /></div>
+        ) : bioHistoryList.length === 0 ? (
+          <p className="text-sm text-gray-500 mt-3">
+            No bio history recorded yet for this user.
+          </p>
+        ) : (
+          <div className="mt-3 divide-y divide-gray-100 border border-gray-200 rounded-lg max-h-72 overflow-y-auto">
+            {bioHistoryList.map((item) => (
+              <div
+                key={item.id || `${item.bio}-${item.first_seen}`}
+                className={`px-3 py-2.5 ${item.is_current ? 'bg-blue-50/40' : 'bg-white'}`}
+              >
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  {item.is_current ? <Badge variant="primary" size="sm">Current</Badge> : <Badge variant="default" size="sm">Past</Badge>}
+                  <span className="text-[11px] text-gray-500">
+                    First: {fmtDateTime(item.first_seen)} · Last: {fmtDateTime(item.last_seen)}
+                  </span>
+                </div>
+                <p className="text-sm text-gray-800 whitespace-pre-wrap">{item.bio}</p>
               </div>
             ))}
           </div>

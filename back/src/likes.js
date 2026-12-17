@@ -165,7 +165,9 @@ function handleLikesListResponse(tracker, data) {
 
         // Store user info
         if (avatarUrl) {
-            tracker.db.upsertUser(accountToken, userId, userName, "N/A", "Unknown", avatarUrl);
+            const age = user.age || "N/A";
+            const country = (user.country && user.country.title) || "Unknown";
+            tracker.db.upsertUser(accountToken, userId, userName, age, country, avatarUrl, { userObj: user });
         }
 
         // Store the like info

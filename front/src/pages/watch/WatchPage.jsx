@@ -13,6 +13,7 @@ const TYPE_FILTERS = [
   { value: 'like', label: 'Reactions' },
   { value: 'avatar', label: 'Pictures' },
   { value: 'username', label: 'Usernames' },
+  { value: 'bio', label: 'Bios' },
   { value: 'status', label: 'Status' },
   { value: 'last_seen', label: 'Last seen' },
 ];
@@ -23,6 +24,7 @@ const TYPE_META = {
   like: { label: 'Reaction', variant: 'warning' },
   avatar: { label: 'Picture', variant: 'success' },
   username: { label: 'Username', variant: 'info' },
+  bio: { label: 'Bio', variant: 'info' },
   status: { label: 'Status', variant: 'default' },
   last_seen: { label: 'Last seen', variant: 'default' },
 };
@@ -343,6 +345,7 @@ export function WatchPage() {
                     <div className="text-xs text-gray-500 mt-1 flex flex-wrap gap-x-2 gap-y-0.5">
                       <span>{u.activity_count || 0} activities</span>
                       {u.latest_activity_at && <span>Latest: {fmtDateTime(u.latest_activity_at)}</span>}
+                      {u.user_last_seen && <span className="text-amber-700">App last seen: {fmtDateTime(u.user_last_seen)}</span>}
                     </div>
                     <div className="text-[11px] text-gray-400 mt-0.5">
                       {u.last_synced_at ? `Synced ${fmtDateTime(u.last_synced_at)}` : 'Not synced yet'}

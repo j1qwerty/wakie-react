@@ -224,13 +224,39 @@ app.get('/users', (req, res) => {
   const { search } = req.query;
 
   const usernameMap = tracker.getUsernameChangesMap();
+  const bioMap = tracker.getBioChangesMap();
+  const avatarSummary = new Map(
+    (tracker.getAvatarUsersSummary() || []).map((a) => [a.user_id, a])
+  );
+  const watchMap = tracker.getWatchUsersMap();
+  const profilesMap = new Map(
+    tracker.db._queryAll(
+      'SELECT user_id, about, stats, fetched_at FROM user_profiles WHERE account_token = ?',
+      [tracker.getActiveAccount() || '']
+    ).map((p) => {
+      let parsedStats = null;
+      if (p.stats) { try { parsedStats = JSON.parse(p.stats); } catch (e) { parsedStats = null; } }
+      return [p.user_id, { about: p.about || '', stats: parsedStats, fetched_at: p.fetched_at || null }];
+    })
+  );
+
   let users = tracker.getUsersForApi().map((u) => {
     const hist = usernameMap[u.user_id];
     const previousNames = hist ? hist.previous_names : [];
+    const bHist = bioMap[u.user_id];
+    const aInfo = avatarSummary.get(u.user_id);
+    const pInfo = profilesMap.get(u.user_id);
     return {
       ...u,
+      bio: u.bio || pInfo?.about || '',
       previous_names: previousNames,
       username_changes: previousNames.length,
+      bio_changes: bHist ? Math.max(0, (bHist.total || 0) - 1) : 0,
+      avatar_versions: aInfo?.history_count || 0,
+      profile_cached: Boolean(pInfo),
+      profile_fetched_at: pInfo?.fetched_at || null,
+      profile_stats: pInfo?.stats || null,
+      is_watching: Boolean(watchMap[u.user_id]),
     };
   });
 
@@ -239,18 +265,53 @@ app.get('/users', (req, res) => {
     users = users.filter((u) =>
       (u.name || '').toLowerCase().includes(s) ||
       (u.user_id || '').toLowerCase().includes(s) ||
+      (u.country || '').toLowerCase().includes(s) ||
+      (u.bio || '').toLowerCase().includes(s) ||
       u.previous_names.some((pn) => pn.toLowerCase().includes(s))
     );
   }
 
   const map = tracker.getCurrentAvatarMap();
   applyAvatarUrls(users, ['user_id'], map);
-  const watchMap = tracker.getWatchUsersMap();
-  for (const u of users) {
-    u.is_watching = Boolean(u.user_id && watchMap[u.user_id]);
-  }
 
   sendJson(res, { users, total: users.length });
+});
+
+app.get('/users/history', (req, res) => {
+  const { user_id } = req.query;
+  const map = tracker.getCurrentAvatarMap();
+  const users = tracker.getUsersHistory(user_id || null);
+  applyAvatarUrls(users, ['user_id'], map);
+  if (user_id) {
+    const one = users[0] || null;
+    if (!one) return sendJson(res, { error: 'User not found' }, 404);
+    return sendJson(res, { user: one });
+  }
+  sendJson(res, { users, total: users.length });
+});
+
+app.post('/users/history/refresh', async (req, res) => {
+  const { user_id } = req.body || {};
+  if (!user_id) return sendJson(res, { error: 'user_id required' }, 400);
+  try {
+    const result = await tracker.refreshUserHistoryCard(user_id);
+    if (!result.ok) return sendJson(res, result, apiErrorStatus(result));
+    if (result.user) {
+      applyAvatarUrl(result.user, ['user_id'], tracker.getCurrentAvatarMap());
+    }
+    sendJson(res, result);
+  } catch (e) {
+    const r = { ok: false, error: e.code || 'request_failed', message: e.message };
+    sendJson(res, r, apiErrorStatus(r));
+  }
+});
+
+app.get('/bio_history', (req, res) => {
+  const { user_id } = req.query;
+  if (!user_id) return sendJson(res, { error: 'user_id required' }, 400);
+  const data = tracker.getBioHistory(user_id);
+  if (!data) return sendJson(res, { error: 'Unable to load bio history' }, 404);
+  sendJson(res, data);
 });
 
 app.get('/user_detail', (req, res) => {

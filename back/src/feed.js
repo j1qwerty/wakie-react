@@ -328,8 +328,9 @@ function parseSingleTopic(tracker, topic, feedType = "live") {
 
     const age = author.age || wrapperAuthor.age || "N/A";
     const country = (author.country && author.country.title) || (wrapperAuthor.country && wrapperAuthor.country.title) || "Unknown";
+    const mergedAuthor = { ...wrapperAuthor, ...author };
 
-    topicsCount = tracker.db.upsertUser(accountToken, aid, aname, age, country, aurl, { inFaves });
+    topicsCount = tracker.db.upsertUser(accountToken, aid, aname, age, country, aurl, { inFaves, userObj: mergedAuthor });
   }
 
   tracker.db.upsertTopic(

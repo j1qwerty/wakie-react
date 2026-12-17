@@ -315,6 +315,20 @@ class WakieDB {
       )
     `);
 
+    // One row per distinct bio/about text a user has been seen with.
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS bio_history (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        account_token TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        bio TEXT NOT NULL,
+        first_seen TEXT,
+        last_seen TEXT,
+        is_current INTEGER DEFAULT 0,
+        UNIQUE(account_token, user_id, bio)
+      )
+    `);
+
     this.db.run(`
       CREATE TABLE IF NOT EXISTS avatar_keep_users (
         account_token TEXT NOT NULL,
@@ -428,6 +442,8 @@ class WakieDB {
     this._createIndices();
     this._backfillAvatarHistory();
     this._backfillUsernameHistory();
+    this._backfillBioHistory();
+    this._backfillUserMetaFromCache();
     this._save();
   }
 
@@ -446,7 +462,16 @@ class WakieDB {
       ['avatar_path', 'TEXT'],
       ['avatar_key', 'TEXT'],
       ['is_favorite', 'INTEGER DEFAULT 0'],
-      ['favorite_manual', 'INTEGER DEFAULT 0']
+      ['favorite_manual', 'INTEGER DEFAULT 0'],
+      ['gender', 'TEXT'],
+      ['status', 'TEXT'],
+      ['wakie_last_seen', 'TEXT'],
+      ['rating_value', 'REAL DEFAULT 0'],
+      ['rating_count', 'INTEGER DEFAULT 0'],
+      ['languages', 'TEXT'],
+      ['timezone', 'TEXT'],
+      ['in_faves', 'TEXT'],
+      ['bio', 'TEXT']
     ]);
 
     ensureColumns('topics', [
@@ -502,6 +527,7 @@ class WakieDB {
     this.db.run('CREATE INDEX IF NOT EXISTS idx_avatar_history_user ON avatar_history(account_token, user_id, is_current DESC, first_seen DESC)');
     this.db.run('CREATE INDEX IF NOT EXISTS idx_username_history_user ON username_history(account_token, user_id, is_current DESC, last_seen DESC)');
     this.db.run('CREATE INDEX IF NOT EXISTS idx_username_history_name ON username_history(account_token, name)');
+    this.db.run('CREATE INDEX IF NOT EXISTS idx_bio_history_user ON bio_history(account_token, user_id, is_current DESC, last_seen DESC)');
     this.db.run('CREATE INDEX IF NOT EXISTS idx_avatar_history_status ON avatar_history(account_token, status, attempts)');
     this.db.run('CREATE INDEX IF NOT EXISTS idx_avatar_keep_users ON avatar_keep_users(account_token, updated_at DESC)');
     this.db.run('CREATE INDEX IF NOT EXISTS idx_notifications_created ON notifications(account_token, created_at DESC)');
@@ -905,6 +931,469 @@ class WakieDB {
       total_versions: versions?.count || 0,
       users_changed: changed?.count || 0,
     };
+  }
+
+  // ==================== BIO HISTORY ====================
+
+  _normalizeBio(bio) {
+    if (typeof bio !== 'string') return '';
+    return bio.trim();
+  }
+
+  _recordBio(accountToken, userId, rawBio, now = null) {
+    if (!accountToken || !userId) return { changed: false, bio: '' };
+    const bio = this._normalizeBio(rawBio);
+    if (!bio) return { changed: false, bio: '' };
+    const ts = now || new Date().toISOString();
+    const rows = this._queryAll(
+      'SELECT id, bio, is_current FROM bio_history WHERE account_token = ? AND user_id = ? ORDER BY is_current DESC, last_seen DESC, id DESC',
+      [accountToken, userId]
+    );
+    const current = rows.find((r) => r.is_current) || rows[0] || null;
+    const previousBio = current?.bio || '';
+    const changed = Boolean(previousBio && previousBio !== bio);
+    const existing = rows.find((r) => r.bio === bio);
+    this.db.run(
+      'UPDATE bio_history SET is_current = 0 WHERE account_token = ? AND user_id = ? AND bio != ?',
+      [accountToken, userId, bio]
+    );
+    if (existing) {
+      this.db.run(
+        'UPDATE bio_history SET last_seen = ?, is_current = 1 WHERE id = ?',
+        [ts, existing.id]
+      );
+    } else {
+      this.db.run(`
+        INSERT INTO bio_history(account_token, user_id, bio, first_seen, last_seen, is_current)
+        VALUES(?, ?, ?, ?, ?, 1)
+      `, [accountToken, userId, bio, ts, ts]);
+    }
+    return { changed, bio, previous_bio: previousBio };
+  }
+
+  _recordWatchedBioChange(accountToken, userId, bio, previousBio, now) {
+    if (!accountToken || !userId || !bio || !previousBio || bio === previousBio) return;
+    if (!this.isWatchingUser(accountToken, userId)) return;
+    this.upsertWatchActivities(accountToken, userId, [{
+      activity_type: 'bio',
+      object_id: `${now}:${bio.slice(0, 60)}`,
+      title: 'Updated bio',
+      text: bio,
+      activity_at: now,
+      metadata: { previous_bio: previousBio, bio },
+    }]);
+  }
+
+  _backfillBioHistory() {
+    try {
+      if (this.getSetting('bio_history_backfilled_v1') === '1') return;
+      const now = new Date().toISOString();
+      const profiles = this._queryAll(`
+        SELECT account_token, user_id, about, fetched_at
+        FROM user_profiles
+        WHERE account_token IS NOT NULL AND user_id IS NOT NULL AND about IS NOT NULL AND about != ''
+      `);
+      let inserted = 0;
+      for (const p of profiles) {
+        const bio = this._normalizeBio(p.about);
+        if (!bio) continue;
+        const existing = this._queryOne(
+          'SELECT id FROM bio_history WHERE account_token = ? AND user_id = ? AND bio = ?',
+          [p.account_token, p.user_id, bio]
+        );
+        if (existing) continue;
+        this.db.run(`
+          INSERT INTO bio_history(account_token, user_id, bio, first_seen, last_seen, is_current)
+          VALUES(?, ?, ?, ?, ?, 1)
+        `, [p.account_token, p.user_id, bio, p.fetched_at || now, p.fetched_at || now]);
+        inserted++;
+      }
+      this.setSetting('bio_history_backfilled_v1', '1');
+      if (inserted > 0) console.log(`[DB] Bio history backfilled: ${inserted} bios`);
+    } catch (e) {
+      console.log('[DB] Bio history backfill failed:', e.message);
+    }
+  }
+
+  _backfillUserMetaFromCache() {
+    try {
+      if (this.getSetting('user_meta_backfilled_v1') === '1') return;
+      let updated = 0;
+      const profiles = this._queryAll(`
+        SELECT account_token, user_id, about, gender, status, profile_json
+        FROM user_profiles
+        WHERE account_token IS NOT NULL AND user_id IS NOT NULL
+      `);
+      for (const p of profiles) {
+        let raw = null;
+        try { raw = p.profile_json ? JSON.parse(p.profile_json) : null; } catch (e) { raw = null; }
+        const langs = Array.isArray(raw?.user_languages) ? JSON.stringify(raw.user_languages) : null;
+        const bio = this._normalizeBio(p.about || raw?.about || raw?.expertise || '');
+        const wakieLastSeen = raw?.last_seen || null;
+        const ratingVal = Number(raw?.rating?.value || 0);
+        const ratingCnt = Number(raw?.rating?.count || 0);
+        const tz = raw?.timezone || null;
+        const inFaves = raw?.in_faves === 'yes' ? 'yes' : null;
+        this.db.run(`
+          UPDATE users SET
+            gender = COALESCE(NULLIF(gender, ''), ?),
+            status = COALESCE(NULLIF(status, ''), ?),
+            wakie_last_seen = COALESCE(NULLIF(wakie_last_seen, ''), ?),
+            rating_value = CASE WHEN COALESCE(rating_count, 0) = 0 AND ? > 0 THEN ? ELSE rating_value END,
+            rating_count = CASE WHEN COALESCE(rating_count, 0) = 0 AND ? > 0 THEN ? ELSE rating_count END,
+            languages = COALESCE(NULLIF(languages, ''), ?),
+            timezone = COALESCE(NULLIF(timezone, ''), ?),
+            in_faves = COALESCE(NULLIF(in_faves, ''), ?),
+            bio = COALESCE(NULLIF(bio, ''), ?)
+          WHERE account_token = ? AND user_id = ?
+        `, [
+          p.gender || raw?.gender || null,
+          p.status || raw?.status || null,
+          wakieLastSeen,
+          ratingCnt, ratingVal,
+          ratingCnt, ratingCnt,
+          langs,
+          tz,
+          inFaves,
+          bio || null,
+          p.account_token,
+          p.user_id,
+        ]);
+        updated++;
+      }
+
+      const faves = this._queryAll(`
+        SELECT account_token, user_id, gender, status, timezone, languages, rating_value, rating_count, in_faves
+        FROM faves
+        WHERE account_token IS NOT NULL AND user_id IS NOT NULL
+      `);
+      for (const f of faves) {
+        this.db.run(`
+          UPDATE users SET
+            gender = COALESCE(NULLIF(gender, ''), ?),
+            status = COALESCE(NULLIF(status, ''), ?),
+            rating_value = CASE WHEN COALESCE(rating_count, 0) = 0 AND ? > 0 THEN ? ELSE rating_value END,
+            rating_count = CASE WHEN COALESCE(rating_count, 0) = 0 AND ? > 0 THEN ? ELSE rating_count END,
+            languages = COALESCE(NULLIF(languages, ''), ?),
+            timezone = COALESCE(NULLIF(timezone, ''), ?),
+            in_faves = COALESCE(NULLIF(in_faves, ''), ?)
+          WHERE account_token = ? AND user_id = ?
+        `, [
+          f.gender || null,
+          f.status || null,
+          Number(f.rating_count) || 0, Number(f.rating_value) || 0,
+          Number(f.rating_count) || 0, Number(f.rating_count) || 0,
+          f.languages || null,
+          f.timezone || null,
+          f.in_faves || null,
+          f.account_token,
+          f.user_id,
+        ]);
+      }
+
+      const visitors = this._queryAll(`
+        SELECT account_token, matched_user_id, user_id, raw_user
+        FROM visitors
+        WHERE raw_user IS NOT NULL AND raw_user != ''
+      `);
+      for (const v of visitors) {
+        const uid = v.matched_user_id || v.user_id;
+        if (!uid) continue;
+        let raw = null;
+        try { raw = JSON.parse(v.raw_user); } catch (e) { raw = null; }
+        if (!raw || typeof raw !== 'object') continue;
+        const langs = Array.isArray(raw.user_languages) ? JSON.stringify(raw.user_languages) : null;
+        const bio = this._normalizeBio(raw.about || raw.expertise || '');
+        const ratingVal = Number(raw.rating?.value || 0);
+        const ratingCnt = Number(raw.rating?.count || 0);
+        this.db.run(`
+          UPDATE users SET
+            gender = COALESCE(NULLIF(gender, ''), ?),
+            status = COALESCE(NULLIF(status, ''), ?),
+            wakie_last_seen = COALESCE(NULLIF(wakie_last_seen, ''), ?),
+            rating_value = CASE WHEN COALESCE(rating_count, 0) = 0 AND ? > 0 THEN ? ELSE rating_value END,
+            rating_count = CASE WHEN COALESCE(rating_count, 0) = 0 AND ? > 0 THEN ? ELSE rating_count END,
+            languages = COALESCE(NULLIF(languages, ''), ?),
+            timezone = COALESCE(NULLIF(timezone, ''), ?),
+            in_faves = COALESCE(NULLIF(in_faves, ''), ?),
+            bio = COALESCE(NULLIF(bio, ''), ?)
+          WHERE account_token = ? AND user_id = ?
+        `, [
+          raw.gender || null,
+          raw.status || null,
+          raw.last_seen || null,
+          ratingCnt, ratingVal,
+          ratingCnt, ratingCnt,
+          langs,
+          raw.timezone || null,
+          raw.in_faves === 'yes' ? 'yes' : null,
+          bio || null,
+          v.account_token,
+          uid,
+        ]);
+      }
+
+      this.setSetting('user_meta_backfilled_v1', '1');
+      if (updated > 0) console.log(`[DB] User metadata backfilled from cache (${updated} profiles)`);
+    } catch (e) {
+      console.log('[DB] User metadata backfill failed:', e.message);
+    }
+  }
+
+  getBioHistory(accountToken, userId) {
+    if (!accountToken || !userId) return null;
+    const user = this.getUserById(accountToken, userId);
+    const rows = this._queryAll(`
+      SELECT * FROM bio_history
+      WHERE account_token = ? AND user_id = ?
+      ORDER BY is_current DESC, last_seen DESC, first_seen DESC, id DESC
+    `, [accountToken, userId]);
+    const history = rows.map((r) => ({
+      id: r.id,
+      user_id: r.user_id,
+      bio: r.bio || '',
+      first_seen: r.first_seen || null,
+      last_seen: r.last_seen || null,
+      is_current: Boolean(r.is_current),
+    }));
+    const current = history.find((h) => h.is_current) || history[0] || null;
+    return {
+      user_id: userId,
+      name: user?.name || 'Unknown',
+      bio: current?.bio || user?.bio || '',
+      history,
+      total: history.length,
+      changes: Math.max(0, history.length - 1),
+    };
+  }
+
+  getBioChangesMap(accountToken) {
+    if (!accountToken) return {};
+    const rows = this._queryAll(`
+      SELECT user_id, bio, is_current, first_seen, last_seen
+      FROM bio_history
+      WHERE account_token = ?
+      ORDER BY is_current DESC, last_seen DESC, id DESC
+    `, [accountToken]);
+    const map = {};
+    for (const r of rows) {
+      if (!map[r.user_id]) {
+        map[r.user_id] = { current_bio: '', previous_bios: [], total: 0 };
+      }
+      map[r.user_id].total += 1;
+      if (r.is_current && !map[r.user_id].current_bio) {
+        map[r.user_id].current_bio = r.bio;
+      } else {
+        map[r.user_id].previous_bios.push(r.bio);
+      }
+    }
+    return map;
+  }
+
+  getUsersHistory(accountToken, { userId = null } = {}) {
+    if (!accountToken) return [];
+    const userFilter = userId ? 'AND user_id = ?' : '';
+    const baseParams = userId ? [accountToken, userId] : [accountToken];
+
+    const users = this._queryAll(
+      `SELECT * FROM users WHERE account_token = ? ${userFilter} ORDER BY last_seen DESC`,
+      baseParams
+    ).map((u) => this._parseUserRow(u));
+
+    if (!users.length) return [];
+
+    const profilesByUser = new Map();
+    for (const p of this._queryAll(
+      `SELECT user_id, about, gender, status, birthday, is_private, show_list, stats, profile_json, fetched_at FROM user_profiles WHERE account_token = ? ${userFilter}`,
+      baseParams
+    )) {
+      const parse = (s, fb) => { try { return s ? JSON.parse(s) : fb; } catch (e) { return fb; } };
+      profilesByUser.set(p.user_id, {
+        ...p,
+        is_private: Boolean(p.is_private),
+        show_list: parse(p.show_list, []),
+        stats: parse(p.stats, {}),
+        profile: parse(p.profile_json, null),
+      });
+    }
+
+    const avatarsByUser = new Map();
+    for (const a of this._queryAll(
+      `SELECT * FROM avatar_history WHERE account_token = ? ${userFilter} ORDER BY is_current DESC, first_seen DESC, id DESC`,
+      baseParams
+    )) {
+      if (!avatarsByUser.has(a.user_id)) avatarsByUser.set(a.user_id, []);
+      avatarsByUser.get(a.user_id).push(this._formatAvatarHistoryRow(a));
+    }
+
+    const namesByUser = new Map();
+    for (const n of this._queryAll(
+      `SELECT id, user_id, name, first_seen, last_seen, is_current FROM username_history WHERE account_token = ? ${userFilter} ORDER BY is_current DESC, last_seen DESC, first_seen DESC, id DESC`,
+      baseParams
+    )) {
+      if (!namesByUser.has(n.user_id)) namesByUser.set(n.user_id, []);
+      namesByUser.get(n.user_id).push({
+        id: n.id,
+        name: n.name,
+        first_seen: n.first_seen || null,
+        last_seen: n.last_seen || null,
+        is_current: Boolean(n.is_current),
+      });
+    }
+
+    const biosByUser = new Map();
+    for (const b of this._queryAll(
+      `SELECT id, user_id, bio, first_seen, last_seen, is_current FROM bio_history WHERE account_token = ? ${userFilter} ORDER BY is_current DESC, last_seen DESC, first_seen DESC, id DESC`,
+      baseParams
+    )) {
+      if (!biosByUser.has(b.user_id)) biosByUser.set(b.user_id, []);
+      biosByUser.get(b.user_id).push({
+        id: b.id,
+        bio: b.bio,
+        first_seen: b.first_seen || null,
+        last_seen: b.last_seen || null,
+        is_current: Boolean(b.is_current),
+      });
+    }
+
+    const topicsMap = new Map();
+    for (const r of this._queryAll(
+      `SELECT author_id, COUNT(*) AS cnt, COALESCE(SUM(likes), 0) AS likes_sum FROM topics WHERE account_token = ? ${userId ? 'AND author_id = ?' : ''} GROUP BY author_id`,
+      baseParams
+    )) {
+      topicsMap.set(r.author_id, { count: r.cnt || 0, likes_sum: r.likes_sum || 0 });
+    }
+
+    const commentsMap = new Map();
+    for (const r of this._queryAll(
+      `SELECT author_id, COUNT(*) AS cnt FROM comments WHERE account_token = ? ${userId ? 'AND author_id = ?' : ''} GROUP BY author_id`,
+      baseParams
+    )) {
+      commentsMap.set(r.author_id, r.cnt || 0);
+    }
+
+    const chatsMap = new Map();
+    for (const r of this._queryAll(
+      `SELECT other_user_id, COUNT(*) AS cnt FROM chats WHERE account_token = ? ${userId ? 'AND other_user_id = ?' : ''} GROUP BY other_user_id`,
+      baseParams
+    )) {
+      chatsMap.set(r.other_user_id, r.cnt || 0);
+    }
+
+    const messagesMap = new Map();
+    for (const r of this._queryAll(
+      `SELECT sender_id, COUNT(*) AS cnt FROM messages WHERE account_token = ? ${userId ? 'AND sender_id = ?' : ''} GROUP BY sender_id`,
+      baseParams
+    )) {
+      messagesMap.set(r.sender_id, r.cnt || 0);
+    }
+
+    const visitorsMap = new Map();
+    for (const r of this._queryAll(
+      `SELECT COALESCE(matched_user_id, user_id) AS uid, MAX(visit_count) AS visits, MAX(last_seen) AS last_visit FROM visitors WHERE account_token = ? AND (matched_user_id IS NOT NULL OR is_locked = 0) ${userId ? 'AND COALESCE(matched_user_id, user_id) = ?' : ''} GROUP BY uid`,
+      baseParams
+    )) {
+      visitorsMap.set(r.uid, { visits: r.visits || 0, last_visit: r.last_visit || null });
+    }
+
+    const favesMap = new Map();
+    for (const r of this._queryAll(
+      `SELECT user_id, GROUP_CONCAT(direction) AS dirs, MAX(fave_created_at) AS fave_at FROM faves WHERE account_token = ? ${userFilter} GROUP BY user_id`,
+      baseParams
+    )) {
+      favesMap.set(r.user_id, {
+        directions: r.dirs ? r.dirs.split(',').filter(Boolean) : [],
+        fave_at: r.fave_at || null,
+      });
+    }
+
+    const watchMap = new Map();
+    for (const r of this._queryAll(
+      `SELECT user_id, is_active, added_at, ended_at FROM watch_users WHERE account_token = ? ${userFilter}`,
+      baseParams
+    )) {
+      watchMap.set(r.user_id, r);
+    }
+
+    return users.map((u) => {
+      const prof = profilesByUser.get(u.user_id) || null;
+      const rawProf = prof?.profile || null;
+      const avatarHist = avatarsByUser.get(u.user_id) || [];
+      const nameHist = namesByUser.get(u.user_id) || [];
+      const bioHist = biosByUser.get(u.user_id) || [];
+      const tInfo = topicsMap.get(u.user_id) || { count: u.topics_found || 0, likes_sum: 0 };
+      const cCount = commentsMap.get(u.user_id) || 0;
+      const chCount = chatsMap.get(u.user_id) || 0;
+      const mCount = messagesMap.get(u.user_id) || 0;
+      const vInfo = visitorsMap.get(u.user_id) || { visits: 0, last_visit: null };
+      const fInfo = favesMap.get(u.user_id) || { directions: [], fave_at: null };
+      const wInfo = watchMap.get(u.user_id) || null;
+
+      const wakieLastSeen = rawProf?.last_seen || u.wakie_last_seen || null;
+      const bio = u.bio || prof?.about || rawProf?.about || rawProf?.expertise || '';
+      const languages = (Array.isArray(u.languages) && u.languages.length > 0)
+        ? u.languages
+        : (Array.isArray(rawProf?.user_languages) ? rawProf.user_languages : []);
+      const customInfo = Array.isArray(rawProf?.custom_info)
+        ? rawProf.custom_info.flat().filter((x) => x && x.t)
+        : [];
+      const previousNames = nameHist.filter((n) => !n.is_current).map((n) => n.name).filter(Boolean);
+
+      const changeDates = [
+        ...avatarHist.map((a) => a.first_seen || a.last_seen),
+        ...nameHist.map((n) => n.first_seen || n.last_seen),
+        ...bioHist.map((b) => b.first_seen || b.last_seen),
+      ].filter(Boolean).sort();
+      const lastChangeAt = changeDates.length > 0 ? changeDates[changeDates.length - 1] : null;
+
+      return {
+        user_id: u.user_id,
+        name: u.name || 'Unknown',
+        avatar_url: u.avatar_url || '',
+        avatar_path: u.avatar_path || '',
+        first_seen: u.first_seen || null,
+        last_seen: u.last_seen || null,
+        wakie_last_seen: wakieLastSeen,
+        age: (u.age && u.age !== 'N/A') ? u.age : (rawProf?.age !== undefined && rawProf?.age !== null ? String(rawProf.age) : 'N/A'),
+        gender: u.gender || prof?.gender || rawProf?.gender || '',
+        country: (u.country && u.country !== 'Unknown') ? u.country : ((rawProf?.country?.title || rawProf?.country) || 'Unknown'),
+        status: u.status || prof?.status || rawProf?.status || '',
+        timezone: u.timezone || rawProf?.timezone || '',
+        languages,
+        rating_value: Number(u.rating_value || rawProf?.rating?.value || 0),
+        rating_count: Number(u.rating_count || rawProf?.rating?.count || 0),
+        in_faves: u.in_faves || rawProf?.in_faves || '',
+        bio,
+        birthday: prof?.birthday || rawProf?.birthday || '',
+        is_favorite: Boolean(u.is_favorite),
+        is_watching: Boolean(wInfo && wInfo.is_active !== 0),
+        watch_started_at: wInfo?.added_at || null,
+        watch_ended_at: wInfo?.ended_at || null,
+        username_history: nameHist,
+        username_changes: Math.max(0, nameHist.length - 1),
+        previous_names: previousNames,
+        avatar_history: avatarHist,
+        avatar_versions: avatarHist.length,
+        avatar_changes: Math.max(0, avatarHist.length - 1),
+        bio_history: bioHist,
+        bio_changes: Math.max(0, bioHist.length - 1),
+        topics_found: Math.max(Number(u.topics_found || 0), tInfo.count),
+        topics_likes_sum: tInfo.likes_sum,
+        comments_count: cCount,
+        chats_count: chCount,
+        messages_count: mCount,
+        visitor_visits: vInfo.visits,
+        last_visit: vInfo.last_visit,
+        fave_directions: fInfo.directions,
+        profile_cached: Boolean(prof),
+        profile_fetched_at: prof?.fetched_at || null,
+        profile_stats: prof?.stats || null,
+        custom_info: customInfo,
+        is_private: Boolean(prof?.is_private),
+        show_list: prof?.show_list || [],
+        last_change_at: lastChangeAt,
+      };
+    });
   }
 
   _recordAvatarVersion(accountToken, userId, avatarUrl, avatarKey, now) {
@@ -1413,12 +1902,69 @@ class WakieDB {
     };
   }
 
+  _extractUserMeta(options = {}) {
+    const raw = options.userObj && typeof options.userObj === 'object' ? options.userObj : {};
+    const gender = options.gender || raw.gender || '';
+    const status = options.status || raw.status || '';
+    const wakieLastSeen = options.wakieLastSeen || raw.last_seen || '';
+    const ratingValue = options.ratingValue !== undefined
+      ? Number(options.ratingValue || 0)
+      : Number(raw.rating?.value || 0);
+    const ratingCount = options.ratingCount !== undefined
+      ? Number(options.ratingCount || 0)
+      : Number(raw.rating?.count || 0);
+    const langsArr = Array.isArray(options.languages)
+      ? options.languages
+      : (Array.isArray(raw.user_languages) ? raw.user_languages : null);
+    const languages = langsArr && langsArr.length > 0 ? JSON.stringify(langsArr) : '';
+    const timezone = options.timezone || raw.timezone || '';
+    const inFaves = (options.inFaves === true || options.inFaves === 'yes' || raw.in_faves === 'yes')
+      ? 'yes'
+      : (options.inFaves === 'no' || raw.in_faves === 'no' ? 'no' : '');
+    const bio = this._normalizeBio(
+      options.bio !== undefined ? options.bio : (raw.about || raw.expertise || '')
+    );
+    return {
+      gender,
+      status,
+      wakieLastSeen,
+      ratingValue,
+      ratingCount,
+      languages,
+      timezone,
+      inFaves,
+      bio,
+    };
+  }
+
+  _parseUserRow(row) {
+    if (!row) return row;
+    let languages = [];
+    if (Array.isArray(row.languages)) {
+      languages = row.languages;
+    } else if (typeof row.languages === 'string' && row.languages.trim()) {
+      try {
+        const parsed = JSON.parse(row.languages);
+        if (Array.isArray(parsed)) languages = parsed;
+      } catch (e) {
+        languages = [];
+      }
+    }
+    return {
+      ...row,
+      languages,
+      rating_value: Number(row.rating_value || 0),
+      rating_count: Number(row.rating_count || 0),
+      bio: row.bio || '',
+    };
+  }
+
   upsertUser(accountToken, userId, name, age, country, avatarUrl, options = {}) {
     const now = new Date().toISOString();
     if (!accountToken || !userId) return 0;
 
     const existing = this._queryOne(
-      'SELECT name, avatar_url, avatar_path, avatar_key, is_favorite, favorite_manual FROM users WHERE user_id = ? AND account_token = ?',
+      'SELECT * FROM users WHERE user_id = ? AND account_token = ?',
       [userId, accountToken]
     );
 
@@ -1428,10 +1974,10 @@ class WakieDB {
       [userId, accountToken]
     );
     const actualTopicCount = topicCountRow ? topicCountRow.cnt : 0;
-    const inFavesFlag = (options.inFaves === true || options.inFaves === 'yes') ? 1 : 0;
     const avatarState = this._resolveAvatarUpdate(accountToken, userId, avatarUrl, now, existing || null);
     const incomingName = this._normalizeUsername(name);
     const finalName = incomingName || this._normalizeUsername(existing?.name) || existing?.name || 'Unknown';
+    const meta = this._extractUserMeta(options);
 
     // Keep username history in sync (ADDON 4.2). Placeholder names are ignored.
     const nameChange = this._recordUsername(accountToken, userId, incomingName, now);
@@ -1439,24 +1985,55 @@ class WakieDB {
       this._recordWatchedUsernameChange(accountToken, userId, nameChange.name, nameChange.previous_name, now);
     }
 
+    if (meta.bio) {
+      const bioChange = this._recordBio(accountToken, userId, meta.bio, now);
+      if (bioChange.changed) {
+        this._recordWatchedBioChange(accountToken, userId, bioChange.bio, bioChange.previous_bio, now);
+      }
+    }
+
+    const nextAge = (age && age !== 'N/A') ? String(age) : (existing?.age || 'N/A');
+    const nextCountry = (country && country !== 'Unknown') ? country : (existing?.country || 'Unknown');
+    const nextGender = meta.gender || existing?.gender || '';
+    const nextStatus = meta.status || existing?.status || '';
+    const nextWakieLastSeen = meta.wakieLastSeen || existing?.wakie_last_seen || '';
+    const nextRatingVal = meta.ratingCount > 0 ? meta.ratingValue : Number(existing?.rating_value || 0);
+    const nextRatingCnt = meta.ratingCount > 0 ? meta.ratingCount : Number(existing?.rating_count || 0);
+    const nextLanguages = meta.languages || existing?.languages || '';
+    const nextTimezone = meta.timezone || existing?.timezone || '';
+    const nextInFaves = meta.inFaves || existing?.in_faves || '';
+    const nextBio = meta.bio || existing?.bio || '';
+
     if (existing) {
       // Favorites (★) are a manual addon — never auto-set from Wakie fave data.
       const nextFav = existing.is_favorite ? 1 : 0;
       this._run(`
-        UPDATE users SET name = ?, age = ?, country = ?, avatar_url = ?, avatar_path = ?, avatar_key = ?, last_seen = ?, topics_found = ?, is_favorite = ?
+        UPDATE users SET
+          name = ?, age = ?, country = ?, avatar_url = ?, avatar_path = ?, avatar_key = ?,
+          last_seen = ?, topics_found = ?, is_favorite = ?,
+          gender = ?, status = ?, wakie_last_seen = ?, rating_value = ?, rating_count = ?,
+          languages = ?, timezone = ?, in_faves = ?, bio = ?
         WHERE user_id = ? AND account_token = ?
       `, [
-        finalName, age, country, avatarState.avatar_url, avatarState.avatar_path, avatarState.avatar_key,
-        now, actualTopicCount, nextFav, userId, accountToken
+        finalName, nextAge, nextCountry, avatarState.avatar_url, avatarState.avatar_path, avatarState.avatar_key,
+        now, actualTopicCount, nextFav,
+        nextGender, nextStatus, nextWakieLastSeen, nextRatingVal, nextRatingCnt,
+        nextLanguages, nextTimezone, nextInFaves, nextBio,
+        userId, accountToken
       ]);
       return actualTopicCount;
     } else {
       this._run(`
-        INSERT INTO users(user_id, account_token, name, age, country, avatar_url, avatar_path, avatar_key, topics_found, is_favorite, favorite_manual, first_seen, last_seen)
-        VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)
+        INSERT INTO users(
+          user_id, account_token, name, age, country, avatar_url, avatar_path, avatar_key,
+          topics_found, is_favorite, favorite_manual, first_seen, last_seen,
+          gender, status, wakie_last_seen, rating_value, rating_count, languages, timezone, in_faves, bio
+        )
+        VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `, [
-        userId, accountToken, finalName, age, country, avatarState.avatar_url, avatarState.avatar_path,
-        avatarState.avatar_key, actualTopicCount, now, now
+        userId, accountToken, finalName, nextAge, nextCountry, avatarState.avatar_url, avatarState.avatar_path,
+        avatarState.avatar_key, actualTopicCount, now, now,
+        nextGender, nextStatus, nextWakieLastSeen, nextRatingVal, nextRatingCnt, nextLanguages, nextTimezone, nextInFaves, nextBio
       ]);
       return actualTopicCount;
     }
@@ -1494,13 +2071,14 @@ class WakieDB {
 
   getUserById(accountToken, userId) {
     if (!accountToken || !userId) return null;
-    return this._queryOne('SELECT * FROM users WHERE account_token = ? AND user_id = ?', [accountToken, userId]);
+    const row = this._queryOne('SELECT * FROM users WHERE account_token = ? AND user_id = ?', [accountToken, userId]);
+    return row ? this._parseUserRow(row) : null;
   }
 
   getAllUsers(accountToken) {
     if (!accountToken) return [];
-    return this._queryAll('SELECT * FROM users WHERE account_token = ? ORDER BY last_seen DESC', [accountToken]);
-
+    return this._queryAll('SELECT * FROM users WHERE account_token = ? ORDER BY last_seen DESC', [accountToken])
+      .map(r => this._parseUserRow(r));
   }
 
   getUsersCount(accountToken) {
@@ -1966,6 +2544,7 @@ class WakieDB {
     if (!accountToken || !userId) return;
 
     this._recordUsername(accountToken, userId, name, now);
+    this._recordBio(accountToken, userId, about, now);
 
     this._run(`
       INSERT INTO self_profile(user_id, account_token, name, age, gender, country, about, avatar_url, stats, last_updated)
@@ -2103,6 +2682,7 @@ class WakieDB {
       }
     }
 
+    const watchMap = this.getWatchUsersMap(accountToken);
     return visitors.map((v) => {
       const hash = this._extractAvatarHash(v.avatar_url);
       const matched = (v.matched_user_id && usersById.get(v.matched_user_id)) || (hash && usersByHash.get(hash)) || null;
@@ -2110,14 +2690,24 @@ class WakieDB {
       if (v.raw_user) {
         try { rawUser = JSON.parse(v.raw_user); } catch (e) { rawUser = null; }
       }
+      const matchedId = matched ? matched.user_id : (v.matched_user_id || null);
       return {
         ...v,
-        matched_user_id: matched ? matched.user_id : (v.matched_user_id || null),
+        matched_user_id: matchedId,
         name: (v.name && v.name !== 'Locked Visitor' && v.name !== 'Unknown') ? v.name : (matched?.name || v.name || 'Locked Visitor'),
         country: (v.country && v.country !== 'Unknown') ? v.country : (matched?.country || v.country || 'Unknown'),
-        age: matched?.age || rawUser?.age || null,
-        gender: rawUser?.gender || null,
+        age: (matched?.age && matched.age !== 'N/A') ? matched.age : (rawUser?.age || null),
+        gender: matched?.gender || rawUser?.gender || null,
+        status: matched?.status || rawUser?.status || null,
+        wakie_last_seen: matched?.wakie_last_seen || rawUser?.last_seen || null,
+        app_last_seen: matched?.last_seen || null,
+        rating_value: Number(matched?.rating_value || rawUser?.rating?.value || 0),
+        rating_count: Number(matched?.rating_count || rawUser?.rating?.count || 0),
+        languages: matched?.languages || rawUser?.user_languages || [],
+        bio: matched?.bio || rawUser?.about || rawUser?.expertise || '',
         topics_found: matched?.topics_found || 0,
+        is_favorite: Boolean(matched?.is_favorite),
+        is_watching: Boolean(matchedId && watchMap[matchedId]),
         matched_user: matched,
         raw_user: rawUser
       };
@@ -2145,6 +2735,14 @@ class WakieDB {
     const nameChange = this._recordUsername(accountToken, profile.id, incomingName, now);
     if (nameChange.changed) {
       this._recordWatchedUsernameChange(accountToken, profile.id, nameChange.name, nameChange.previous_name, now);
+    }
+
+    const incomingBio = this._normalizeBio(profile.about || profile.expertise || '');
+    if (incomingBio) {
+      const bioChange = this._recordBio(accountToken, profile.id, incomingBio, now);
+      if (bioChange.changed) {
+        this._recordWatchedBioChange(accountToken, profile.id, bioChange.bio, bioChange.previous_bio, now);
+      }
     }
 
     this.db.run(`
@@ -2175,9 +2773,22 @@ class WakieDB {
 
     // Enrich the global users row without touching is_favorite / favorite_manual.
     const avatarState = this._resolveAvatarUpdate(accountToken, profile.id, avatarUrl, now, null);
+    const langsJson = Array.isArray(profile.user_languages) && profile.user_languages.length > 0
+      ? JSON.stringify(profile.user_languages)
+      : '';
+    const ratingVal = Number(profile.rating?.value || 0);
+    const ratingCnt = Number(profile.rating?.count || 0);
+    const wakieLastSeen = profile.last_seen || '';
+    const tz = profile.timezone || '';
+    const inFaves = profile.in_faves === 'yes' ? 'yes' : (profile.in_faves === 'no' ? 'no' : '');
+
     this.db.run(`
-      INSERT INTO users(user_id, account_token, name, age, country, avatar_url, avatar_path, avatar_key, topics_found, is_favorite, favorite_manual, first_seen, last_seen)
-      VALUES(?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?)
+      INSERT INTO users(
+        user_id, account_token, name, age, country, avatar_url, avatar_path, avatar_key,
+        topics_found, is_favorite, favorite_manual, first_seen, last_seen,
+        gender, status, wakie_last_seen, rating_value, rating_count, languages, timezone, in_faves, bio
+      )
+      VALUES(?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(user_id, account_token) DO UPDATE SET
         name = CASE
           WHEN excluded.name != '' AND excluded.name != 'Unknown' THEN excluded.name
@@ -2188,10 +2799,21 @@ class WakieDB {
         avatar_url = excluded.avatar_url,
         avatar_path = excluded.avatar_path,
         avatar_key = excluded.avatar_key,
-        last_seen = excluded.last_seen
+        last_seen = excluded.last_seen,
+        gender = COALESCE(NULLIF(excluded.gender, ''), users.gender),
+        status = COALESCE(NULLIF(excluded.status, ''), users.status),
+        wakie_last_seen = COALESCE(NULLIF(excluded.wakie_last_seen, ''), users.wakie_last_seen),
+        rating_value = CASE WHEN excluded.rating_count > 0 THEN excluded.rating_value ELSE users.rating_value END,
+        rating_count = CASE WHEN excluded.rating_count > 0 THEN excluded.rating_count ELSE users.rating_count END,
+        languages = COALESCE(NULLIF(excluded.languages, ''), users.languages),
+        timezone = COALESCE(NULLIF(excluded.timezone, ''), users.timezone),
+        in_faves = COALESCE(NULLIF(excluded.in_faves, ''), users.in_faves),
+        bio = COALESCE(NULLIF(excluded.bio, ''), users.bio)
     `, [
       profile.id, accountToken, safeProfileName, age || 'N/A', country || 'Unknown',
-      avatarState.avatar_url, avatarState.avatar_path, avatarState.avatar_key, now, now
+      avatarState.avatar_url, avatarState.avatar_path, avatarState.avatar_key, now, now,
+      profile.gender || '', profile.status || '', wakieLastSeen, ratingVal, ratingCnt,
+      langsJson, tz, inFaves, incomingBio || ''
     ]);
 
     this._save();
@@ -2276,9 +2898,17 @@ class WakieDB {
       const favoriteName = this._normalizeUsername(f.name);
       const safeFaveName = favoriteName || 'Unknown';
       this._recordUsername(accountToken, f.user_id, favoriteName, now);
+      const faveUserRaw = item && typeof item.user === 'object' ? item.user : item;
+      const faveBio = this._normalizeBio(faveUserRaw?.about || faveUserRaw?.expertise || '');
+      if (faveBio) this._recordBio(accountToken, f.user_id, faveBio, now);
+      const faveWakieLastSeen = faveUserRaw?.last_seen || '';
       this.db.run(`
-        INSERT INTO users(user_id, account_token, name, age, country, avatar_url, avatar_path, avatar_key, topics_found, is_favorite, favorite_manual, first_seen, last_seen)
-        VALUES(?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?)
+        INSERT INTO users(
+          user_id, account_token, name, age, country, avatar_url, avatar_path, avatar_key,
+          topics_found, is_favorite, favorite_manual, first_seen, last_seen,
+          gender, status, wakie_last_seen, rating_value, rating_count, languages, timezone, in_faves, bio
+        )
+        VALUES(?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(user_id, account_token) DO UPDATE SET
           name = CASE
             WHEN excluded.name != '' AND excluded.name != 'Unknown' THEN excluded.name
@@ -2289,10 +2919,21 @@ class WakieDB {
           avatar_url = excluded.avatar_url,
           avatar_path = excluded.avatar_path,
           avatar_key = excluded.avatar_key,
-          last_seen = excluded.last_seen
+          last_seen = excluded.last_seen,
+          gender = COALESCE(NULLIF(excluded.gender, ''), users.gender),
+          status = COALESCE(NULLIF(excluded.status, ''), users.status),
+          wakie_last_seen = COALESCE(NULLIF(excluded.wakie_last_seen, ''), users.wakie_last_seen),
+          rating_value = CASE WHEN excluded.rating_count > 0 THEN excluded.rating_value ELSE users.rating_value END,
+          rating_count = CASE WHEN excluded.rating_count > 0 THEN excluded.rating_count ELSE users.rating_count END,
+          languages = COALESCE(NULLIF(excluded.languages, ''), users.languages),
+          timezone = COALESCE(NULLIF(excluded.timezone, ''), users.timezone),
+          in_faves = COALESCE(NULLIF(excluded.in_faves, ''), users.in_faves),
+          bio = COALESCE(NULLIF(excluded.bio, ''), users.bio)
       `, [
         f.user_id, accountToken, safeFaveName, f.age || 'N/A', f.country || 'Unknown',
-        avatarState.avatar_url, avatarState.avatar_path, avatarState.avatar_key, now, now
+        avatarState.avatar_url, avatarState.avatar_path, avatarState.avatar_key, now, now,
+        f.gender || '', f.status || '', faveWakieLastSeen, f.rating_value || 0, f.rating_count || 0,
+        f.languages || '', f.timezone || '', f.in_faves || '', faveBio || ''
       ]);
       count++;
     }
@@ -2316,24 +2957,57 @@ class WakieDB {
 
   getFaves(accountToken, direction = null, search = null) {
     if (!accountToken) return [];
-    const conditions = ['account_token = ?'];
+    const conditions = ['f.account_token = ?'];
     const params = [accountToken];
     if (direction) {
-      conditions.push('direction = ?');
+      conditions.push('f.direction = ?');
       params.push(direction);
     }
     const term = typeof search === 'string' ? search.trim() : '';
     if (term) {
       const like = `%${term}%`;
-      conditions.push('(name LIKE ? OR user_id LIKE ? OR country LIKE ?)');
-      params.push(like, like, like);
+      conditions.push('(f.name LIKE ? OR f.user_id LIKE ? OR f.country LIKE ? OR COALESCE(u.bio, up.about, \'\') LIKE ?)');
+      params.push(like, like, like, like);
     }
     const rows = this._queryAll(`
-      SELECT * FROM faves
+      SELECT f.*,
+        u.last_seen AS app_last_seen,
+        u.first_seen AS app_first_seen,
+        u.wakie_last_seen AS user_wakie_last_seen,
+        u.topics_found AS topics_found,
+        u.is_favorite AS is_favorite,
+        COALESCE(NULLIF(u.bio, ''), up.about, '') AS bio,
+        up.stats AS profile_stats,
+        up.fetched_at AS profile_fetched_at,
+        up.birthday AS birthday,
+        CASE WHEN w.user_id IS NOT NULL AND COALESCE(w.is_active, 1) = 1 THEN 1 ELSE 0 END AS is_watching
+      FROM faves f
+      LEFT JOIN users u ON u.account_token = f.account_token AND u.user_id = f.user_id
+      LEFT JOIN user_profiles up ON up.account_token = f.account_token AND up.user_id = f.user_id
+      LEFT JOIN watch_users w ON w.account_token = f.account_token AND w.user_id = f.user_id
       WHERE ${conditions.join(' AND ')}
-      ORDER BY (fave_created_at IS NULL), fave_created_at DESC, name ASC
+      ORDER BY (f.fave_created_at IS NULL), f.fave_created_at DESC, f.name ASC
     `, params);
-    return rows.map(r => this._parseFaveRow(r));
+    const nameMap = this.getUsernameChangesMap(accountToken);
+    return rows.map((r) => {
+      const parsed = this._parseFaveRow(r);
+      let profileStats = null;
+      if (parsed.profile_stats && typeof parsed.profile_stats === 'string') {
+        try { profileStats = JSON.parse(parsed.profile_stats); } catch (e) { profileStats = null; }
+      }
+      const rawUser = parsed.raw?.user || parsed.raw || {};
+      const wakieLastSeen = parsed.user_wakie_last_seen || rawUser?.last_seen || null;
+      const previousNames = nameMap[parsed.user_id]?.previous_names || [];
+      return {
+        ...parsed,
+        wakie_last_seen: wakieLastSeen,
+        app_last_seen: parsed.app_last_seen || null,
+        is_watching: Boolean(parsed.is_watching),
+        is_favorite: Boolean(parsed.is_favorite),
+        profile_stats: profileStats,
+        previous_names: previousNames,
+      };
+    });
   }
 
   getFavesCount(accountToken, direction = null) {
@@ -2801,6 +3475,25 @@ class WakieDB {
       }
     }
 
+    const bios = this._queryAll(`
+      SELECT bio, first_seen, last_seen, is_current
+      FROM bio_history
+      WHERE account_token = ? AND user_id = ?
+      ORDER BY first_seen ASC, id ASC
+    `, [accountToken, userId]);
+    if (bios.length > 1) {
+      for (const b of bios) {
+        events.push({
+          activity_type: 'bio',
+          object_id: `bio:${b.bio.slice(0, 60)}`,
+          title: b.is_current ? 'Current bio' : 'Previous bio',
+          text: b.bio,
+          activity_at: b.first_seen || b.last_seen || null,
+          metadata: { bio: b.bio, is_current: Boolean(b.is_current) },
+        });
+      }
+    }
+
     return this.upsertWatchActivities(accountToken, userId, events);
   }
 
@@ -3102,6 +3795,7 @@ class WakieDB {
     this._run('DELETE FROM user_profiles WHERE account_token = ?', [accountToken]);
     this._run('DELETE FROM avatar_history WHERE account_token = ?', [accountToken]);
     this._run('DELETE FROM username_history WHERE account_token = ?', [accountToken]);
+    this._run('DELETE FROM bio_history WHERE account_token = ?', [accountToken]);
     this._run('DELETE FROM avatar_keep_users WHERE account_token = ?', [accountToken]);
     this._run('DELETE FROM avatar_clear_state WHERE account_token = ?', [accountToken]);
     this._run('DELETE FROM notifications WHERE account_token = ?', [accountToken]);

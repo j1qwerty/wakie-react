@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { profileApi, usersApi } from '../../services/api';
-import { Avatar, Badge, Button, Card, EmptyState, Input, Modal, PageLoader } from '../../components/ui';
+import { Avatar, Badge, Button, Card, EmptyState, Input, Modal, PageLoader, FavoriteStarButton, WatchEyeButton } from '../../components/ui';
 
 const VISITORS_PAGE_SIZE = 100;
 
@@ -306,12 +306,38 @@ export function VisitorsPage() {
             return (
               <Card key={v.user_id} className="hover:shadow-md transition-shadow">
                 <div className="flex items-start gap-3">
-                  <Avatar
-                    src={v.avatar_url}
-                    name={v.name}
-                    size="lg"
-                    subtitle={`${visitText} • Last visit: ${formatDate(v.last_seen)}`}
-                  />
+                  <div className="flex flex-col items-center gap-1 shrink-0">
+                    <Avatar
+                      src={v.avatar_url}
+                      name={v.name}
+                      size="lg"
+                      subtitle={`${visitText} • Last visit: ${formatDate(v.last_seen)}`}
+                    />
+                    {v.matched_user_id && (
+                      <div className="flex items-center gap-1">
+                        <FavoriteStarButton
+                          userId={v.matched_user_id}
+                          isFavorite={Boolean(v.is_favorite)}
+                          userName={v.name}
+                          avatarUrl={v.avatar_url}
+                          onChange={(uid, nextFav) => {
+                            setVisitors((prev) => prev.map((x) => (x.matched_user_id === uid ? { ...x, is_favorite: nextFav } : x)));
+                            fetchStatus();
+                          }}
+                        />
+                        <WatchEyeButton
+                          userId={v.matched_user_id}
+                          isWatching={Boolean(v.is_watching)}
+                          userName={v.name}
+                          avatarUrl={v.avatar_url}
+                          onChange={(uid, nextWatch) => {
+                            setVisitors((prev) => prev.map((x) => (x.matched_user_id === uid ? { ...x, is_watching: nextWatch } : x)));
+                            fetchStatus();
+                          }}
+                        />
+                      </div>
+                    )}
+                  </div>
 
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
@@ -324,20 +350,43 @@ export function VisitorsPage() {
                         <Badge variant="default">Avatar Preview</Badge>
                       )}
                       {Boolean(v.is_new) && <Badge variant="warning">New</Badge>}
+                      {v.gender && <Badge variant="default" size="sm">{v.gender}</Badge>}
+                      {v.status && (
+                        <Badge variant={v.status === 'online' ? 'success' : 'default'} size="sm">
+                          {v.status}
+                        </Badge>
+                      )}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-3 text-xs text-gray-500 mt-1">
+                    {v.bio && (
+                      <p className="text-xs text-gray-700 mt-1 line-clamp-2 whitespace-pre-wrap">{v.bio}</p>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-3 text-xs text-gray-600 mt-1">
                       <span className="font-medium text-purple-700 bg-purple-50 px-2 py-0.5 rounded-full">
                         {visitText}
                       </span>
                       {v.country && v.country !== 'Unknown' && <span>{v.country}</span>}
                       {v.age && v.age !== 'N/A' && <span>Age: {v.age}</span>}
+                      {Number(v.rating_count) > 0 && (
+                        <span>★ {Number(v.rating_value || 0).toFixed(1)} ({v.rating_count})</span>
+                      )}
                       {v.topics_found > 0 && <span>{v.topics_found} topics</span>}
                     </div>
 
-                    <p className="text-xs text-gray-400 mt-1.5">
-                      Last visit: {formatDate(v.last_seen)}
-                    </p>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs mt-1.5">
+                      <span className="text-gray-500">Last visit: {formatDate(v.last_seen)}</span>
+                      {v.wakie_last_seen && (
+                        <span className="text-emerald-700 font-medium">
+                          Last seen (Wakie): {formatDate(v.wakie_last_seen)}
+                        </span>
+                      )}
+                      {v.app_last_seen && (
+                        <span className="text-amber-700">
+                          App last seen: {formatDate(v.app_last_seen)}
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   <div className="shrink-0">

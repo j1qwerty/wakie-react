@@ -533,7 +533,8 @@ class WakieTracker {
             userObj.name || name,
             userObj.age || 'N/A',
             country,
-            avatarUrl
+            avatarUrl,
+            { userObj }
           );
         }
 
@@ -2017,6 +2018,29 @@ class WakieTracker {
 
   getUsernameChangesMap() {
     return this.db.getUsernameChangesMap(this.activeAccountToken);
+  }
+
+  getBioHistory(userId) {
+    return this.db.getBioHistory(this.activeAccountToken, userId);
+  }
+
+  getBioChangesMap() {
+    return this.db.getBioChangesMap(this.activeAccountToken);
+  }
+
+  getUsersHistory(userId = null) {
+    return this.db.getUsersHistory(this.activeAccountToken, { userId });
+  }
+
+  async refreshUserHistoryCard(userId) {
+    if (!userId) return { ok: false, error: 'user_id_required' };
+    if (!this.isConnected || !this.ws) {
+      return { ok: false, error: 'offline', message: 'Connect to Wakie first to visit and refresh this user.' };
+    }
+    const res = await this.fetchPublicProfile(userId);
+    if (!res.ok) return res;
+    const cards = this.getUsersHistory(userId);
+    return { ok: true, user: cards[0] || null };
   }
 
   getAvatarKeepList() {

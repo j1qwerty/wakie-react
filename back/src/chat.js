@@ -174,7 +174,7 @@ function handleMessage(tracker, msg) {
     if (authorAvatar) {
       const age = msg.author.age || 'N/A';
       const country = (msg.author.country && msg.author.country.title) || 'Unknown';
-      tracker.db.upsertUser(accountToken, authorId, msg.author.name || 'Unknown', age, country, authorAvatar);
+      tracker.db.upsertUser(accountToken, authorId, msg.author.name || 'Unknown', age, country, authorAvatar, { userObj: msg.author });
     }
   }
 
@@ -247,7 +247,7 @@ function handleChat(tracker, chatData) {
     const age = otherUser.age || "N/A";
     const country = (otherUser.country && otherUser.country.title) || "Unknown";
 
-    tracker.db.upsertUser(accountToken, otherUserId, otherName, age, country, avatar);
+    tracker.db.upsertUser(accountToken, otherUserId, otherName, age, country, avatar, { userObj: otherUser });
   }
 
   tracker.db.upsertChat(

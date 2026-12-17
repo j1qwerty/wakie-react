@@ -112,6 +112,8 @@ export const topicsApi = {
 
 export const usersApi = {
   get: (search = null) => api.get('/users', search ? { search } : {}),
+  getHistory: (userId = null) => api.get('/users/history', userId ? { user_id: userId } : {}),
+  refreshHistoryCard: (userId) => api.post('/users/history/refresh', { user_id: userId }),
   getById: (userId) => api.get('/user_detail', { user_id: userId }),
   getProfile: (userId, live = true) => api.get('/user_profile', { user_id: userId, live: live ? '1' : '0' }),
   getProfileClubs: (userId) => api.get('/user_profile/clubs', { user_id: userId }),
@@ -206,6 +208,10 @@ export const avatarApi = {
 export const usernameApi = {
   getHistory: (userId) => api.get('/username_history', { user_id: userId }),
   getUsers: (search = null) => api.get('/username_history', search ? { search } : {}),
+};
+
+export const bioApi = {
+  getHistory: (userId) => api.get('/bio_history', { user_id: userId }),
 };
 
 export const watchApi = {

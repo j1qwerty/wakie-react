@@ -2,12 +2,12 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { favesApi } from '../../services/api';
-import { Avatar, Badge, Button, Card, EmptyState, Input, PageLoader, Tabs } from '../../components/ui';
+import { Avatar, Badge, Button, Card, EmptyState, Input, PageLoader, Tabs, FavoriteStarButton, WatchEyeButton } from '../../components/ui';
 
-const formatDate = (dateStr) => {
+const formatDateTime = (dateStr) => {
   if (!dateStr) return '—';
   const d = new Date(dateStr);
-  return Number.isNaN(d.getTime()) ? dateStr : d.toLocaleDateString();
+  return Number.isNaN(d.getTime()) ? String(dateStr) : d.toLocaleString();
 };
 
 const languageLabel = (langs) => {
@@ -160,41 +160,100 @@ export function FavesPage() {
         </Card>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {filtered.map((f) => (
-            <Card
-              key={`${f.direction}:${f.user_id}`}
-              className="hover:shadow-md transition-shadow cursor-pointer"
-              onClick={() => navigate(`/users/${f.user_id}`)}
-            >
-              <div className="flex items-start gap-3">
-                <Avatar src={f.avatar_url} name={f.name} size="lg" subtitle={f.name} />
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-semibold text-gray-900 truncate">{f.name || 'Unknown'}</span>
-                    {f.in_faves === 'yes' && direction === 'received' && (
-                      <Badge variant="success">Mutual</Badge>
+          {filtered.map((f) => {
+            const pStats = f.profile_stats && typeof f.profile_stats === 'object' ? f.profile_stats : null;
+            return (
+              <Card
+                key={`${f.direction}:${f.user_id}`}
+                className="hover:shadow-md transition-shadow cursor-pointer"
+                onClick={() => navigate(`/users/${f.user_id}`)}
+              >
+                <div className="flex items-start gap-3">
+                  <div className="flex flex-col items-center gap-1 shrink-0">
+                    <Avatar src={f.avatar_url} name={f.name} size="lg" subtitle={f.name} />
+                    <div className="flex items-center gap-1">
+                      <FavoriteStarButton
+                        userId={f.user_id}
+                        isFavorite={Boolean(f.is_favorite)}
+                        userName={f.name}
+                        avatarUrl={f.avatar_url}
+                        onChange={(uid, nextFav) => {
+                          setFaves((prev) => prev.map((x) => (x.user_id === uid ? { ...x, is_favorite: nextFav } : x)));
+                          fetchStatus();
+                        }}
+                      />
+                      <WatchEyeButton
+                        userId={f.user_id}
+                        isWatching={Boolean(f.is_watching)}
+                        userName={f.name}
+                        avatarUrl={f.avatar_url}
+                        onChange={(uid, nextWatch) => {
+                          setFaves((prev) => prev.map((x) => (x.user_id === uid ? { ...x, is_watching: nextWatch } : x)));
+                          fetchStatus();
+                        }}
+                      />
+                    </div>
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-semibold text-gray-900 truncate">{f.name || 'Unknown'}</span>
+                      {f.in_faves === 'yes' && direction === 'received' && (
+                        <Badge variant="success" size="sm">Mutual</Badge>
+                      )}
+                      {f.gender && <Badge variant="default" size="sm">{f.gender}</Badge>}
+                      {f.age && <Badge variant="info" size="sm">{f.age} yrs</Badge>}
+                      {f.status && (
+                        <Badge variant={f.status === 'online' ? 'success' : 'default'} size="sm">
+                          {f.status}
+                        </Badge>
+                      )}
+                    </div>
+
+                    {Array.isArray(f.previous_names) && f.previous_names.length > 0 && (
+                      <div className="text-[11px] text-indigo-600 truncate mt-0.5">
+                        Previously: {f.previous_names.join(', ')}
+                      </div>
                     )}
-                    {f.gender && <Badge variant="default">{f.gender}</Badge>}
-                    {f.age && <Badge variant="info">{f.age} yrs</Badge>}
-                  </div>
 
-                  <div className="flex flex-wrap items-center gap-3 text-xs text-gray-500 mt-1">
-                    {f.country && <span>{f.country}</span>}
-                    {f.rating_value > 0 && <span>★ {Number(f.rating_value).toFixed(1)} ({f.rating_count || 0})</span>}
-                    <span>Faved: {formatDate(f.fave_created_at)}</span>
-                  </div>
+                    {f.bio && (
+                      <p className="text-xs text-gray-700 mt-1 line-clamp-2 whitespace-pre-wrap">{f.bio}</p>
+                    )}
 
-                  <div className="flex flex-wrap items-center gap-3 text-xs text-gray-400 mt-1">
-                    {languageLabel(f.languages) && <span>{languageLabel(f.languages)}</span>}
-                    {f.status && <span>{f.status}</span>}
-                  </div>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-600 mt-1">
+                      {f.country && <span>{f.country}</span>}
+                      {f.rating_value > 0 && <span>★ {Number(f.rating_value).toFixed(1)} ({f.rating_count || 0})</span>}
+                      {languageLabel(f.languages) && <span>Languages: {languageLabel(f.languages)}</span>}
+                      {f.timezone && <span>TZ: {f.timezone}</span>}
+                      {Number(f.topics_found) > 0 && <span>{f.topics_found} stored topics</span>}
+                    </div>
 
-                  <p className="text-[11px] text-gray-400 font-mono mt-1 truncate">ID: {f.user_id}</p>
+                    {pStats && (
+                      <div className="text-[11px] text-gray-500 mt-1">
+                        Profile stats: {pStats.topics ?? 0} topics · {pStats.faves ?? 0} faves · {pStats.faved ?? 0} faved · {pStats.talks ?? 0} talks
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs mt-1.5">
+                      <span className="text-gray-500">Faved: {formatDateTime(f.fave_created_at)}</span>
+                      {f.wakie_last_seen && (
+                        <span className="text-emerald-700 font-medium">
+                          Last seen (Wakie): {formatDateTime(f.wakie_last_seen)}
+                        </span>
+                      )}
+                      {f.app_last_seen && (
+                        <span className="text-amber-700">
+                          App last seen: {formatDateTime(f.app_last_seen)}
+                        </span>
+                      )}
+                    </div>
+
+                    <p className="text-[11px] text-gray-400 font-mono mt-1 truncate">ID: {f.user_id}</p>
+                  </div>
+                  <span className="text-gray-300 text-lg shrink-0">›</span>
                 </div>
-                <span className="text-gray-300 text-lg shrink-0">›</span>
-              </div>
-            </Card>
-          ))}
+              </Card>
+            );
+          })}
         </div>
       )}
     </div>
