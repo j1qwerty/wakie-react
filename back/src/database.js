@@ -444,6 +444,7 @@ class WakieDB {
     this._backfillUsernameHistory();
     this._backfillBioHistory();
     this._backfillUserMetaFromCache();
+    this._backfillWatchSessions();
     this._save();
   }
 
@@ -1423,6 +1424,16 @@ class WakieDB {
           WHERE id = ?
         `, [avatarUrl, now, existing.id]);
       }
+      if (!existing.is_current && this.isWatchingUser(accountToken, userId)) {
+        this.upsertWatchActivities(accountToken, userId, [{
+          activity_type: 'avatar',
+          object_id: `${avatarKey}:${now}`,
+          title: 'Changed profile picture',
+          url: localUrl || avatarUrl,
+          activity_at: now,
+          metadata: { avatar_url: avatarUrl },
+        }]);
+      }
       return { local_url: localUrl, suppressed: false, status: hasFile ? 'downloaded' : 'pending' };
     }
 
@@ -1433,6 +1444,16 @@ class WakieDB {
         first_seen, last_seen, is_current
       ) VALUES (?, ?, ?, ?, 'pending', 0, ?, ?, 1)
     `, [accountToken, userId, avatarKey, avatarUrl, now, now]);
+    if (this.isWatchingUser(accountToken, userId)) {
+      this.upsertWatchActivities(accountToken, userId, [{
+        activity_type: 'avatar',
+        object_id: avatarKey || avatarUrl,
+        title: 'Changed profile picture',
+        url: avatarUrl,
+        activity_at: now,
+        metadata: { avatar_url: avatarUrl },
+      }]);
+    }
     return { local_url: '', suppressed: false, status: 'pending' };
   }
 
@@ -2005,6 +2026,31 @@ class WakieDB {
     const nextBio = meta.bio || existing?.bio || '';
 
     if (existing) {
+      if (this.isWatchingUser(accountToken, userId)) {
+        const watchEvs = [];
+        if (nextStatus && existing.status && nextStatus !== existing.status) {
+          watchEvs.push({
+            activity_type: 'status',
+            object_id: `${nextStatus}:${now}`,
+            title: nextStatus === 'online' ? 'Came online' : `Status: ${nextStatus}`,
+            text: '',
+            activity_at: now,
+            metadata: { status: nextStatus, previous_status: existing.status },
+          });
+        }
+        if (nextWakieLastSeen && existing.wakie_last_seen && nextWakieLastSeen !== existing.wakie_last_seen) {
+          watchEvs.push({
+            activity_type: 'last_seen',
+            object_id: nextWakieLastSeen,
+            title: 'Last seen updated',
+            text: `Wakie last seen: ${nextWakieLastSeen}`,
+            activity_at: nextWakieLastSeen,
+            metadata: { last_seen: nextWakieLastSeen },
+          });
+        }
+        if (watchEvs.length) this.upsertWatchActivities(accountToken, userId, watchEvs);
+      }
+
       // Favorites (★) are a manual addon — never auto-set from Wakie fave data.
       const nextFav = existing.is_favorite ? 1 : 0;
       this._run(`
@@ -2397,6 +2443,17 @@ class WakieDB {
           ELSE messages.attachments
         END
     `, [messageId, accountToken, chatId, senderId, text, attachmentsJson, createdAt, createdTs, day]);
+
+    if (senderId && this.isWatchingUser(accountToken, senderId)) {
+      this.upsertWatchActivities(accountToken, senderId, [{
+        activity_type: 'message',
+        object_id: messageId,
+        title: 'Sent a chat message',
+        text: text || (Array.isArray(attachments) && attachments.length ? '[Attachment]' : ''),
+        activity_at: createdAt || now,
+        metadata: { chat_id: chatId },
+      }]);
+    }
   }
 
   _parseMessageRow(row) {
@@ -3273,6 +3330,28 @@ class WakieDB {
     return map;
   }
 
+  _backfillWatchSessions() {
+    try {
+      const rows = this._queryAll('SELECT account_token, user_id, added_at, ended_at FROM watch_users');
+      let inserted = 0;
+      for (const r of rows) {
+        const existing = this._queryOne(
+          'SELECT id FROM watch_sessions WHERE account_token = ? AND user_id = ? LIMIT 1',
+          [r.account_token, r.user_id]
+        );
+        if (existing) continue;
+        this.db.run(
+          'INSERT INTO watch_sessions(account_token, user_id, started_at, ended_at) VALUES(?, ?, ?, ?)',
+          [r.account_token, r.user_id, r.added_at || new Date().toISOString(), r.ended_at || null]
+        );
+        inserted++;
+      }
+      if (inserted > 0) console.log(`[DB] Watch sessions backfilled: ${inserted}`);
+    } catch (e) {
+      console.log('[DB] Watch sessions backfill failed:', e.message);
+    }
+  }
+
   getWatchUsers(accountToken, includeInactive = false) {
     if (!accountToken) return [];
     const activeClause = includeInactive ? '' : 'AND COALESCE(w.is_active, 1) = 1';
@@ -3281,6 +3360,15 @@ class WakieDB {
         COALESCE(u.name, w.name) AS name,
         COALESCE(u.avatar_url, w.avatar_url) AS avatar_url,
         u.last_seen AS user_last_seen,
+        u.wakie_last_seen AS wakie_last_seen,
+        u.age AS age,
+        u.gender AS gender,
+        u.country AS country,
+        u.status AS status,
+        u.bio AS bio,
+        u.rating_value AS rating_value,
+        u.rating_count AS rating_count,
+        u.topics_found AS topics_found,
         (SELECT COUNT(*) FROM watch_activities a
           WHERE a.account_token = w.account_token AND a.user_id = w.user_id) AS activity_count,
         (SELECT MAX(COALESCE(a.activity_at, a.detected_at)) FROM watch_activities a
@@ -3293,22 +3381,59 @@ class WakieDB {
 
     const sessionsByUser = new Map();
     const sessionRows = this._queryAll(
-      'SELECT user_id, started_at, ended_at FROM watch_sessions WHERE account_token = ? ORDER BY started_at DESC, id DESC',
+      'SELECT id, user_id, started_at, ended_at FROM watch_sessions WHERE account_token = ? ORDER BY started_at DESC, id DESC',
       [accountToken]
     );
     for (const s of sessionRows) {
       if (!sessionsByUser.has(s.user_id)) sessionsByUser.set(s.user_id, []);
-      sessionsByUser.get(s.user_id).push({ started_at: s.started_at, ended_at: s.ended_at });
+      const startMs = s.started_at ? new Date(s.started_at).getTime() : NaN;
+      const endMs = s.ended_at ? new Date(s.ended_at).getTime() : Date.now();
+      const durationMs = Number.isFinite(startMs) && Number.isFinite(endMs) ? Math.max(0, endMs - startMs) : 0;
+      sessionsByUser.get(s.user_id).push({
+        id: s.id,
+        started_at: s.started_at,
+        ended_at: s.ended_at,
+        duration_ms: durationMs,
+      });
     }
 
+    const breakdownByUser = new Map();
+    for (const b of this._queryAll(
+      'SELECT user_id, activity_type, COUNT(*) AS cnt FROM watch_activities WHERE account_token = ? GROUP BY user_id, activity_type',
+      [accountToken]
+    )) {
+      if (!breakdownByUser.has(b.user_id)) breakdownByUser.set(b.user_id, {});
+      breakdownByUser.get(b.user_id)[b.activity_type] = b.cnt || 0;
+    }
+
+    const nameMap = this.getUsernameChangesMap(accountToken);
+
     return rows.map((r) => {
-      const sessions = sessionsByUser.get(r.user_id) || [{ started_at: r.added_at || null, ended_at: r.ended_at || null }];
+      const rawSessions = sessionsByUser.get(r.user_id);
+      const sessions = rawSessions && rawSessions.length > 0
+        ? rawSessions
+        : [{
+            id: 0,
+            started_at: r.added_at || null,
+            ended_at: r.ended_at || null,
+            duration_ms: (r.added_at ? Math.max(0, (r.ended_at ? new Date(r.ended_at).getTime() : Date.now()) - new Date(r.added_at).getTime()) : 0) || 0,
+          }];
+      const firstWatchedAt = sessions.reduce((earliest, s) => {
+        if (!s.started_at) return earliest;
+        if (!earliest) return s.started_at;
+        return new Date(s.started_at).getTime() < new Date(earliest).getTime() ? s.started_at : earliest;
+      }, r.added_at || null);
+      const totalDurationMs = sessions.reduce((sum, s) => sum + (s.duration_ms || 0), 0);
       return {
         ...r,
         is_active: r.is_active !== 0,
         started_at: r.added_at || null,
         ended_at: r.ended_at || null,
+        first_watched_at: firstWatchedAt,
+        total_duration_ms: totalDurationMs,
         sessions,
+        activity_breakdown: breakdownByUser.get(r.user_id) || {},
+        previous_names: nameMap[r.user_id]?.previous_names || [],
       };
     });
   }
@@ -3492,6 +3617,34 @@ class WakieDB {
           metadata: { bio: b.bio, is_current: Boolean(b.is_current) },
         });
       }
+    }
+
+    const messages = this._queryAll(`
+      SELECT message_id, chat_id, text, created_at
+      FROM messages
+      WHERE account_token = ? AND sender_id = ?
+    `, [accountToken, userId]);
+    for (const m of messages) {
+      events.push({
+        activity_type: 'message',
+        object_id: m.message_id,
+        title: 'Sent a chat message',
+        text: m.text || '',
+        activity_at: m.created_at || null,
+        metadata: { chat_id: m.chat_id },
+      });
+    }
+
+    const userRow = this.getUserById(accountToken, userId);
+    if (userRow?.wakie_last_seen) {
+      events.push({
+        activity_type: 'last_seen',
+        object_id: userRow.wakie_last_seen,
+        title: 'Last seen observed',
+        text: `Wakie last seen: ${userRow.wakie_last_seen}`,
+        activity_at: userRow.wakie_last_seen,
+        metadata: { last_seen: userRow.wakie_last_seen },
+      });
     }
 
     return this.upsertWatchActivities(accountToken, userId, events);
@@ -4023,6 +4176,7 @@ class WakieDB {
 
   saveLikeUser(accountToken, contentId, contentType, userId, userName, reactionType) {
     if (!accountToken || !contentId || !userId) return;
+    const now = new Date().toISOString();
 
     this._run(`
       INSERT INTO like_users (content_id, account_token, content_type, user_id, user_name, reaction_type)
@@ -4031,6 +4185,22 @@ class WakieDB {
         user_name = excluded.user_name,
         reaction_type = excluded.reaction_type
     `, [contentId, accountToken, contentType || 'topic', userId, userName, reactionType || 'thumbs_up']);
+
+    if (this.isWatchingUser(accountToken, userId)) {
+      const cType = contentType || 'topic';
+      const topicRow = cType === 'topic'
+        ? this._queryOne('SELECT title FROM topics WHERE account_token = ? AND topic_id = ?', [accountToken, contentId])
+        : null;
+      this.upsertWatchActivities(accountToken, userId, [{
+        activity_type: 'like',
+        object_id: `${cType}:${contentId}`,
+        topic_id: cType === 'topic' ? contentId : null,
+        title: topicRow?.title ? `Reacted to: ${topicRow.title}` : 'Reacted to a post',
+        text: reactionType && reactionType !== 'thumbs_up' ? String(reactionType) : '',
+        activity_at: now,
+        metadata: { content_id: contentId, content_type: cType, reaction_type: reactionType || 'thumbs_up' },
+      }]);
+    }
   }
 
   saveTopicParticipants(accountToken, topicId, participants, count) {

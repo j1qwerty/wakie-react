@@ -1792,12 +1792,9 @@ class WakieTracker {
     }]);
   }
 
-  async syncWatchUsers({ userId = null, force = false } = {}) {
+  async syncWatchUsers({ userId = null } = {}) {
     const accountToken = this.getActiveAccount();
     if (!accountToken) return { ok: false, error: 'no_account', message: 'No active account selected.' };
-    if (!this.isConnected || !this.ws) {
-      return { ok: false, error: 'offline', message: 'Connect to Wakie first.' };
-    }
     if (this._watchSyncPromise) return this._watchSyncPromise;
 
     const allWatched = this.db.getWatchUsers(accountToken, false);
@@ -1823,6 +1820,9 @@ class WakieTracker {
       updatedAt: new Date().toISOString(),
     };
 
+    // Passive sync only: gathers all tracked topics, comments, reactions, messages,
+    // avatar/username/bio changes, and last-seen updates from local DB & passive feeds
+    // WITHOUT ever calling user.get_profile (so we never visit the watched user's profile).
     const run = async () => {
       let insertedTotal = 0;
       let updatedTotal = 0;
@@ -1830,126 +1830,23 @@ class WakieTracker {
       let lastError = null;
       try {
         for (const target of targets) {
-          if (!this.isConnected || !this.ws || this.getActiveAccount() !== accountToken) break;
+          if (this.getActiveAccount() !== accountToken) break;
           this.watchSyncStatus.currentUser = target.name || target.user_id;
           let targetError = null;
 
-          // 1) Live public profile: capture status, Wakie last_seen, and avatar changes.
           try {
-            const before = this.db.getUserProfile(accountToken, target.user_id);
-              const prevStatus = before?.status || '';
-              const prevLastSeen = before?.profile?.last_seen || '';
-              const prevAvatar = before?.avatar_url || '';
-              const prevName = this.db._normalizeUsername(before?.name);
-              const live = await this.fetchPublicProfile(target.user_id);
-              if (live.ok) {
-                const after = this.db.getUserProfile(accountToken, target.user_id);
-                const nextStatus = after?.status || '';
-                const nextLastSeen = after?.profile?.last_seen || '';
-                const nextAvatar = after?.avatar_url || '';
-                const nextName = this.db._normalizeUsername(after?.name);
-                const now = new Date().toISOString();
-                const profileEvents = [];
-                if (nextName && prevName && nextName !== prevName) {
-                  profileEvents.push({
-                    activity_type: 'username',
-                    object_id: `${prevName}->${nextName}:${now}`,
-                    title: `Changed username: ${prevName} → ${nextName}`,
-                    text: `Previous: ${prevName}`,
-                    activity_at: now,
-                    metadata: { previous_name: prevName, name: nextName },
-                  });
-                }
-              if (nextStatus && nextStatus !== prevStatus) {
-                profileEvents.push({
-                  activity_type: 'status',
-                  object_id: `${nextStatus}:${now}`,
-                  title: nextStatus === 'online' ? 'Came online' : `Status: ${nextStatus}`,
-                  text: '',
-                  activity_at: now,
-                  metadata: { status: nextStatus },
-                });
-              }
-              if (nextLastSeen && nextLastSeen !== prevLastSeen) {
-                profileEvents.push({
-                  activity_type: 'last_seen',
-                  object_id: nextLastSeen,
-                  title: 'Last seen updated',
-                  text: `Wakie last seen: ${nextLastSeen}`,
-                  activity_at: nextLastSeen,
-                  metadata: { last_seen: nextLastSeen },
-                });
-              }
-              if (nextAvatar && nextAvatar !== prevAvatar) {
-                profileEvents.push({
-                  activity_type: 'avatar',
-                  object_id: nextAvatar,
-                  title: 'Changed profile picture',
-                  url: nextAvatar,
-                  activity_at: now,
-                });
-              }
-              if (profileEvents.length) {
-                const r = this.db.upsertWatchActivities(accountToken, target.user_id, profileEvents);
-                insertedTotal += r.inserted;
-                updatedTotal += r.updated;
-              }
+            const u = this.db.getUserById(accountToken, target.user_id);
+            if (u) {
               this.db.upsertWatchUserMeta(accountToken, target.user_id, {
-                name: after?.name || target.name,
-                avatar_url: nextAvatar || target.avatar_url,
+                name: u.name || target.name,
+                avatar_url: u.avatar_url || target.avatar_url,
               });
-            } else if (live.error && live.error !== 'offline') {
-              targetError = live.error;
             }
-          } catch (e) {
-            targetError = e.code || e.message || 'profile_failed';
-          }
-
-          // 2) Public topics history via feed.get_user_cards (paginated with last_id).
-          try {
-            let lastId = null;
-            let pages = 0;
-            const maxPages = force ? 5 : 2;
-            while (pages < maxPages) {
-              if (!this.isConnected || !this.ws) break;
-              const res = await this.fetchPublicTopics(target.user_id, lastId, 20);
-              if (!res.ok) {
-                if (res.error && res.error !== 'offline') targetError = res.error;
-                break;
-              }
-              pages++;
-              const events = (res.topics || []).map((t) => ({
-                activity_type: 'topic',
-                object_id: t.topic_id,
-                topic_id: t.topic_id,
-                title: 'Posted a topic',
-                text: t.title || '',
-                activity_at: t.created_at || new Date().toISOString(),
-                metadata: { likes: t.likes || 0, comments: t.comments || 0 },
-              }));
-              if (events.length) {
-                const r = this.db.upsertWatchActivities(accountToken, target.user_id, events);
-                insertedTotal += r.inserted;
-                updatedTotal += r.updated;
-                this.watchSyncStatus.inserted = insertedTotal;
-                this.watchSyncStatus.updated = updatedTotal;
-                this.watchSyncStatus.updatedAt = new Date().toISOString();
-                if (!force && r.inserted === 0) break;
-              }
-              if (!res.hasMore || !res.nextCursor) break;
-              lastId = res.nextCursor;
-            }
-          } catch (e) {
-            targetError = e.code || e.message || 'topics_failed';
-          }
-
-          // 3) Merge existing local topics/comments/likes/avatar history (offline-friendly).
-          try {
             const local = this.db.backfillWatchActivitiesFromLocal(accountToken, target.user_id);
             insertedTotal += local.inserted;
             updatedTotal += local.updated;
           } catch (e) {
-            // Local backfill is best-effort.
+            targetError = e.code || e.message || 'sync_failed';
           }
 
           this.db.setWatchUserSyncResult(accountToken, target.user_id, targetError);
