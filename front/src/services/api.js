@@ -162,6 +162,7 @@ export const profileApi = {
 export const favesApi = {
   // direction: 'received' (people who faved me) | 'sent' (people I faved)
   get: (params = {}) => api.get('/faves', params),
+  getEvents: (params = {}) => api.get('/fave_events', params),
   load: () => api.post('/load_faves', {}),
 };
 

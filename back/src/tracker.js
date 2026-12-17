@@ -1114,6 +1114,13 @@ class WakieTracker {
     const st = this.favesSync && this.favesSync[direction];
     if (!st) return;
 
+    if (data.ok === false) {
+      st.done = true;
+      st.error = data.error || data.content?.error || 'faves_fetch_failed';
+      console.warn(`[Faves] Sync aborted (${direction}) due to WS error:`, st.error);
+      return;
+    }
+
     const items = Array.isArray(data.content)
       ? data.content
       : (Array.isArray(data.content?.items) ? data.content.items : []);
@@ -1142,6 +1149,14 @@ class WakieTracker {
 
   getFavesForApi(direction = null, search = null) {
     return this.db.getFaves(this.activeAccountToken, direction, search);
+  }
+
+  getFaveEvents(options = {}) {
+    return this.db.getFaveEvents(this.activeAccountToken, options);
+  }
+
+  getFaveEventStats() {
+    return this.db.getFaveEventStats(this.activeAccountToken);
   }
 
   setUserFavorite(userId, isFavorite, fallbackUser = null) {

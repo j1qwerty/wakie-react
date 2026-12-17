@@ -85,6 +85,7 @@ app.get('/status', (req, res) => {
     watch_users_count: watchStats.watched_users,
     watch_activities_count: watchStats.activities,
     watch_sync: tracker.getWatchSyncStatus(),
+    fave_events_stats: tracker.getFaveEventStats(),
     notification_unread: notificationStats.unread,
     notification_count: notificationStats.total,
     timestamp: new Date().toISOString(),
@@ -580,8 +581,22 @@ app.get('/faves', (req, res) => {
     faves,
     total: faves.length,
     counts,
+    event_stats: tracker.getFaveEventStats(),
     direction: dir,
   });
+});
+
+app.get('/fave_events', (req, res) => {
+  const { direction, event_type, search, limit, offset } = req.query;
+  const result = tracker.getFaveEvents({
+    direction: direction === 'received' || direction === 'sent' ? direction : null,
+    eventType: event_type === 'faved' || event_type === 'unfaved' ? event_type : null,
+    search: search || null,
+    limit: parseInt(limit, 10) || 150,
+    offset: parseInt(offset, 10) || 0,
+  });
+  applyAvatarUrls(result.events, ['user_id'], tracker.getCurrentAvatarMap());
+  sendJson(res, result);
 });
 
 app.post('/load_faves', (req, res) => {

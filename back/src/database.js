@@ -275,6 +275,24 @@ class WakieDB {
       )
     `);
 
+    // Relationship / unfave event log (ADDON #19)
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS fave_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        account_token TEXT NOT NULL,
+        direction TEXT NOT NULL,
+        event_type TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        name TEXT,
+        avatar_url TEXT,
+        fave_id TEXT,
+        event_at TEXT NOT NULL,
+        fave_created_at TEXT,
+        detected_at TEXT NOT NULL,
+        details_json TEXT
+      )
+    `);
+
     // ==================== Avatar / user picture history ====================
     // One row per distinct picture version a user has been seen with.
     // Files are downloaded asynchronously to back/avatars and served via /avatar_files.
@@ -525,6 +543,8 @@ class WakieDB {
     this.db.run('CREATE INDEX IF NOT EXISTS idx_messages_chat ON messages(account_token, chat_id, created_ts DESC)');
     this.db.run('CREATE INDEX IF NOT EXISTS idx_faves_direction ON faves(account_token, direction, fave_created_at DESC)');
     this.db.run('CREATE INDEX IF NOT EXISTS idx_faves_name ON faves(account_token, name)');
+    this.db.run('CREATE INDEX IF NOT EXISTS idx_fave_events_time ON fave_events(account_token, detected_at DESC, id DESC)');
+    this.db.run('CREATE INDEX IF NOT EXISTS idx_fave_events_type ON fave_events(account_token, direction, event_type)');
     this.db.run('CREATE INDEX IF NOT EXISTS idx_avatar_history_user ON avatar_history(account_token, user_id, is_current DESC, first_seen DESC)');
     this.db.run('CREATE INDEX IF NOT EXISTS idx_username_history_user ON username_history(account_token, user_id, is_current DESC, last_seen DESC)');
     this.db.run('CREATE INDEX IF NOT EXISTS idx_username_history_name ON username_history(account_token, name)');
@@ -2977,13 +2997,83 @@ class WakieDB {
     const now = new Date().toISOString();
     const day = now.slice(0, 10);
 
+    const prevRows = this._queryAll(
+      'SELECT user_id, fave_id, name, avatar_url, gender, age, country, in_faves, fave_created_at FROM faves WHERE account_token = ? AND direction = ?',
+      [accountToken, direction]
+    );
+    const baselineKey = `faves_baseline_${direction}_${accountToken}`;
+    const baselineRow = this._queryOne('SELECT value FROM settings WHERE key = ?', [baselineKey]);
+    const hadPrior = prevRows.length > 0 || (baselineRow && baselineRow.value === '1');
+
+    const prevMap = new Map();
+    for (const row of prevRows) {
+      if (row.user_id) prevMap.set(row.user_id, row);
+    }
+
+    const normalizedList = [];
+    const incomingMap = new Map();
+    for (const item of (items || [])) {
+      const f = this._normalizeFaveItem(item);
+      if (!f.user_id || incomingMap.has(f.user_id)) continue;
+      normalizedList.push({ item, f });
+      incomingMap.set(f.user_id, f);
+    }
+
+    if (hadPrior) {
+      for (const [uid, f] of incomingMap.entries()) {
+        if (!prevMap.has(uid)) {
+          this.db.run(`
+            INSERT INTO fave_events(
+              account_token, direction, event_type, user_id, name, avatar_url,
+              fave_id, event_at, fave_created_at, detected_at, details_json
+            ) VALUES(?, ?, 'faved', ?, ?, ?, ?, ?, ?, ?, ?)
+          `, [
+            accountToken, direction, uid, f.name, f.avatar_url, f.fave_id,
+            f.fave_created_at || now, f.fave_created_at || null, now,
+            JSON.stringify({ country: f.country, age: f.age, gender: f.gender, in_faves: f.in_faves })
+          ]);
+          if (direction === 'received' && this.isWatchingUser(accountToken, uid)) {
+            this.upsertWatchActivities(accountToken, uid, [{
+              activity_type: 'status',
+              object_id: `faved:${uid}:${now}`,
+              title: 'Faved you',
+              text: `${f.name || uid} added you to their faves`,
+              activity_at: f.fave_created_at || now,
+            }]);
+          }
+        }
+      }
+      for (const [uid, prev] of prevMap.entries()) {
+        if (!incomingMap.has(uid)) {
+          this.db.run(`
+            INSERT INTO fave_events(
+              account_token, direction, event_type, user_id, name, avatar_url,
+              fave_id, event_at, fave_created_at, detected_at, details_json
+            ) VALUES(?, ?, 'unfaved', ?, ?, ?, ?, ?, ?, ?, ?)
+          `, [
+            accountToken, direction, uid, prev.name, prev.avatar_url, prev.fave_id,
+            now, prev.fave_created_at || null, now,
+            JSON.stringify({ country: prev.country, age: prev.age, gender: prev.gender, in_faves: prev.in_faves })
+          ]);
+          if (direction === 'received' && this.isWatchingUser(accountToken, uid)) {
+            this.upsertWatchActivities(accountToken, uid, [{
+              activity_type: 'status',
+              object_id: `unfaved:${uid}:${now}`,
+              title: 'Unfaved you',
+              text: `${prev.name || uid} removed you from their faves`,
+              activity_at: now,
+            }]);
+          }
+        }
+      }
+    }
+    this.db.run('INSERT OR REPLACE INTO settings(key, value) VALUES(?, ?)', [baselineKey, '1']);
+
     // Full replace for this direction (list endpoint is authoritative).
     this.db.run('DELETE FROM faves WHERE account_token = ? AND direction = ?', [accountToken, direction]);
 
     let count = 0;
-    for (const item of (items || [])) {
-      const f = this._normalizeFaveItem(item);
-      if (!f.user_id) continue;
+    for (const { item, f } of normalizedList) {
       this.db.run(`
         INSERT INTO faves (
           account_token, direction, user_id, fave_id, name, avatar_url, gender, age,
@@ -3123,6 +3213,94 @@ class WakieDB {
       row = this._queryOne('SELECT COUNT(*) as count FROM faves WHERE account_token = ?', [accountToken]);
     }
     return row ? row.count : 0;
+  }
+
+  getFaveEventStats(accountToken) {
+    const empty = { total: 0, received_faved: 0, received_unfaved: 0, sent_faved: 0, sent_unfaved: 0 };
+    if (!accountToken) return empty;
+    const rows = this._queryAll(
+      'SELECT direction, event_type, COUNT(*) AS cnt FROM fave_events WHERE account_token = ? GROUP BY direction, event_type',
+      [accountToken]
+    );
+    const stats = { ...empty };
+    for (const r of rows) {
+      const n = Number(r.cnt || 0);
+      stats.total += n;
+      if (r.direction === 'received' && r.event_type === 'faved') stats.received_faved = n;
+      if (r.direction === 'received' && r.event_type === 'unfaved') stats.received_unfaved = n;
+      if (r.direction === 'sent' && r.event_type === 'faved') stats.sent_faved = n;
+      if (r.direction === 'sent' && r.event_type === 'unfaved') stats.sent_unfaved = n;
+    }
+    return stats;
+  }
+
+  getFaveEvents(accountToken, { direction = null, eventType = null, search = null, limit = 150, offset = 0 } = {}) {
+    if (!accountToken) return { events: [], total: 0, stats: this.getFaveEventStats(null) };
+    const conditions = ['e.account_token = ?'];
+    const params = [accountToken];
+    if (direction === 'received' || direction === 'sent') {
+      conditions.push('e.direction = ?');
+      params.push(direction);
+    }
+    if (eventType === 'faved' || eventType === 'unfaved') {
+      conditions.push('e.event_type = ?');
+      params.push(eventType);
+    }
+    const term = typeof search === 'string' ? search.trim() : '';
+    if (term) {
+      conditions.push("(COALESCE(u.name, e.name, '') LIKE ? OR e.user_id LIKE ?)");
+      params.push(`%${term}%`, `%${term}%`);
+    }
+    const joins = `
+      FROM fave_events e
+      LEFT JOIN users u ON u.account_token = e.account_token AND u.user_id = e.user_id
+      LEFT JOIN watch_users wu ON wu.account_token = e.account_token AND wu.user_id = e.user_id AND wu.is_active = 1
+      WHERE ${conditions.join(' AND ')}
+    `;
+    const countRow = this._queryOne(`SELECT COUNT(*) AS count ${joins}`, params);
+    const lim = Math.max(1, Math.min(Number(limit) || 150, 500));
+    const off = Math.max(0, Number(offset) || 0);
+    const rows = this._queryAll(`
+      SELECT e.*,
+        COALESCE(NULLIF(u.name, ''), e.name) AS current_name,
+        COALESCE(NULLIF(u.avatar_url, ''), e.avatar_url) AS current_avatar_url,
+        u.country AS user_country,
+        u.age AS user_age,
+        u.gender AS user_gender,
+        u.last_seen AS app_last_seen,
+        u.wakie_last_seen AS wakie_last_seen,
+        COALESCE(u.is_favorite, 0) AS is_favorite,
+        CASE WHEN wu.user_id IS NOT NULL THEN 1 ELSE 0 END AS is_watching
+      ${joins}
+      ORDER BY e.detected_at DESC, e.id DESC
+      LIMIT ? OFFSET ?
+    `, [...params, lim, off]);
+
+    const nameHistMap = this.getUsernameChangesMap(accountToken);
+    const events = rows.map((r) => {
+      let details = {};
+      if (r.details_json) {
+        try { details = JSON.parse(r.details_json) || {}; } catch {}
+      }
+      const previousNames = nameHistMap[r.user_id]?.previous_names || [];
+      return {
+        ...r,
+        name: r.current_name || r.name || 'Unknown',
+        avatar_url: r.current_avatar_url || r.avatar_url || '',
+        country: r.user_country || details.country || '',
+        age: r.user_age || details.age || '',
+        gender: r.user_gender || details.gender || '',
+        is_favorite: Boolean(r.is_favorite),
+        is_watching: Boolean(r.is_watching),
+        previous_names: previousNames,
+        details,
+      };
+    });
+    return {
+      events,
+      total: countRow ? countRow.count : 0,
+      stats: this.getFaveEventStats(accountToken),
+    };
   }
 
   // ==================== Notifications (activity.get) ====================
