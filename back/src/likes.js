@@ -109,11 +109,25 @@ function handleLikeUpdated(tracker, data) {
     const count = content.count || 0;
     const counters = content.counters || {};
     const avatars = content.avatars || {};
+    const isSet = content.is_set !== undefined ? Boolean(content.is_set) : undefined;
+    const myReaction = content.is_set !== undefined
+        ? (content.is_set ? (content.reaction_type || 'thumbs_up') : null)
+        : undefined;
 
     console.log('[Likes] Like updated:', contentType, contentId, 'count:', count);
 
     // Store like info in database
-    tracker.db.saveLikeInfo(accountToken, contentId, contentType, count, counters, avatars);
+    tracker.db.saveLikeInfo(accountToken, contentId, contentType, count, counters, avatars, myReaction, isSet);
+    if (contentType === 'topic_comment') {
+        tracker.db.updateCommentFromPush(accountToken, contentId, {
+            likes: {
+                count,
+                counters,
+                avatars,
+                ...(isSet !== undefined ? { is_set: isSet, reaction_type: myReaction } : {}),
+            },
+        });
+    }
 }
 
 /**
@@ -161,7 +175,11 @@ function handleLikesListResponse(tracker, data) {
     // Also update the overall like info
     const counters = content.counters || {};
     const avatars = content.avatars || {};
-    tracker.db.saveLikeInfo(accountToken, contentId, contentType, count, counters, avatars);
+    const isSet = content.is_set !== undefined ? Boolean(content.is_set) : undefined;
+    const myReaction = content.is_set !== undefined
+        ? (content.is_set ? (content.reaction_type || 'thumbs_up') : null)
+        : undefined;
+    tracker.db.saveLikeInfo(accountToken, contentId, contentType, count, counters, avatars, myReaction, isSet);
 }
 
 /**

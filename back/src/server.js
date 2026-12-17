@@ -161,19 +161,46 @@ app.post('/topics/delete', async (req, res) => {
   }
 });
 
-app.get('/topic_likes', (req, res) => {
-  const { topic_id } = req.query;
+app.get('/topic_likes', async (req, res) => {
+  const { topic_id, live } = req.query;
 
   if (!topic_id) {
     return sendJson(res, { error: 'topic_id required' }, 400);
   }
 
-  // First fetch the latest likes from server
-  tracker.fetchLikesList(topic_id, "topic", null, 50);
+  if ((live === '1' || live === 'true') && tracker.isConnected && tracker.ws) {
+    try {
+      const r = await tracker.fetchLikesListSync(topic_id, 'topic', null, 50);
+      if (r.ok) return sendJson(res, { likes: r.likes });
+    } catch (e) {
+      // Fall back to DB cache.
+    }
+  } else if (tracker.isConnected && tracker.ws) {
+    tracker.fetchLikesList(topic_id, "topic", null, 50);
+  }
 
-  // Then get from database (may be empty initially)
   const likes = tracker.getTopicLikes(topic_id);
+  sendJson(res, { likes });
+});
 
+app.get('/comment_likes', async (req, res) => {
+  const { comment_id, live } = req.query;
+  if (!comment_id) {
+    return sendJson(res, { error: 'comment_id required' }, 400);
+  }
+
+  if ((live === '1' || live === 'true') && tracker.isConnected && tracker.ws) {
+    try {
+      const r = await tracker.fetchLikesListSync(comment_id, 'topic_comment', null, 50);
+      if (r.ok) return sendJson(res, { likes: r.likes });
+    } catch (e) {
+      // Fall back to DB cache.
+    }
+  } else if (tracker.isConnected && tracker.ws) {
+    tracker.fetchLikesList(comment_id, 'topic_comment', null, 50);
+  }
+
+  const likes = tracker.getCommentLikes(comment_id);
   sendJson(res, { likes });
 });
 
@@ -854,8 +881,8 @@ app.post('/load_older', (req, res) => {
   sendJson(res, { result: 'pagination_requested', feed_type });
 });
 
-app.post('/load_comments', (req, res) => {
-  const { topic_id, last_id } = req.body;
+app.post('/load_comments', async (req, res) => {
+  const { topic_id, last_id, limit, wait } = req.body || {};
 
   if (!topic_id) return sendJson(res, { error: 'topic_id required' }, 400);
 
@@ -865,7 +892,19 @@ app.post('/load_comments', (req, res) => {
     return sendJson(res, { error: 'WebSocket not connected. Please connect first.' }, 503);
   }
 
-  tracker.fetchComments(topic_id, last_id);
+  if (wait) {
+    try {
+      const result = await tracker.fetchCommentsPage(topic_id, last_id || null, limit || 50);
+      if (!result.ok) return sendJson(res, result, apiErrorStatus(result));
+      applyAvatarUrls(result.comments || [], ['author_id'], tracker.getCurrentAvatarMap());
+      return sendJson(res, { result: 'comments_loaded', ...result });
+    } catch (e) {
+      const r = { ok: false, error: e.code || 'request_failed', message: e.message };
+      return sendJson(res, r, apiErrorStatus(r));
+    }
+  }
+
+  tracker.fetchComments(topic_id, last_id, limit || 50);
 
   sendJson(res, { result: 'comments_requested', topic_id });
 });
@@ -878,7 +917,93 @@ app.get('/comments', (req, res) => {
   const comments = tracker.getComments(topic_id);
   applyAvatarUrls(comments, ['author_id'], tracker.getCurrentAvatarMap());
 
-  sendJson(res, { comments });
+  sendJson(res, { comments, self_user_id: tracker.selfUserId || null });
+});
+
+app.post('/comments/create', async (req, res) => {
+  const { topic_id, text, quote_id } = req.body || {};
+  try {
+    const result = await tracker.createComment(topic_id, text, quote_id || null);
+    if (!result.ok) return sendJson(res, result, apiErrorStatus(result));
+    applyAvatarUrls(result.comments || [], ['author_id'], tracker.getCurrentAvatarMap());
+    sendJson(res, result);
+  } catch (e) {
+    const r = { ok: false, error: e.code || 'request_failed', message: e.message };
+    sendJson(res, r, apiErrorStatus(r));
+  }
+});
+
+app.post('/reactions/set', async (req, res) => {
+  const { content_id, content_type, reaction_type } = req.body || {};
+  try {
+    const result = await tracker.setReaction(content_id, content_type || 'topic', reaction_type ?? null);
+    if (!result.ok) return sendJson(res, result, apiErrorStatus(result));
+    sendJson(res, result);
+  } catch (e) {
+    const r = { ok: false, error: e.code || 'request_failed', message: e.message };
+    sendJson(res, r, apiErrorStatus(r));
+  }
+});
+
+app.get('/moderation/reasons', async (req, res) => {
+  try {
+    const result = await tracker.getModerationReasons();
+    sendJson(res, result);
+  } catch (e) {
+    sendJson(res, { ok: false, error: e.message }, 500);
+  }
+});
+
+app.post('/comments/report', async (req, res) => {
+  const { comment_id, reason, text, topic_id } = req.body || {};
+  try {
+    const result = await tracker.reportComment(comment_id, reason, text || '', topic_id || null);
+    if (!result.ok) return sendJson(res, result, apiErrorStatus(result));
+    if (result.comments) applyAvatarUrls(result.comments, ['author_id'], tracker.getCurrentAvatarMap());
+    sendJson(res, result);
+  } catch (e) {
+    const r = { ok: false, error: e.code || 'request_failed', message: e.message };
+    sendJson(res, r, apiErrorStatus(r));
+  }
+});
+
+app.post('/comments/hide', async (req, res) => {
+  const { comment_id, hide = true, topic_id } = req.body || {};
+  try {
+    const result = await tracker.hideComment(comment_id, hide !== false, topic_id || null);
+    if (!result.ok) return sendJson(res, result, apiErrorStatus(result));
+    if (result.comments) applyAvatarUrls(result.comments, ['author_id'], tracker.getCurrentAvatarMap());
+    sendJson(res, result);
+  } catch (e) {
+    const r = { ok: false, error: e.code || 'request_failed', message: e.message };
+    sendJson(res, r, apiErrorStatus(r));
+  }
+});
+
+app.post('/topics/kick', async (req, res) => {
+  const { topic_id, user_id, comment_id } = req.body || {};
+  try {
+    const result = await tracker.kickTopicUser(topic_id, user_id, comment_id || null);
+    if (!result.ok) return sendJson(res, result, apiErrorStatus(result));
+    sendJson(res, result);
+  } catch (e) {
+    const r = { ok: false, error: e.code || 'request_failed', message: e.message };
+    sendJson(res, r, apiErrorStatus(r));
+  }
+});
+
+app.post('/ws_probe', async (req, res) => {
+  const { action, content } = req.body || {};
+  if (!action) return sendJson(res, { error: 'action required' }, 400);
+  if (!tracker.isConnected || !tracker.ws) {
+    return sendJson(res, { error: 'offline' }, 503);
+  }
+  try {
+    const result = await tracker.apiRequest(action, content || {}, 10000);
+    sendJson(res, { ok: true, response: result });
+  } catch (e) {
+    sendJson(res, { ok: false, error: e.code || 'request_failed', message: e.message }, 500);
+  }
 });
 
 app.post('/load_likes', (req, res) => {

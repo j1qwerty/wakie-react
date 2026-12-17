@@ -456,6 +456,22 @@ class WakieDB {
       ['is_locked', 'INTEGER DEFAULT 1'],
       ['raw_user', 'TEXT']
     ]);
+
+    ensureColumns('comments', [
+      ['quote', 'TEXT'],
+      ['quote_id', 'TEXT'],
+      ['my_reaction', 'TEXT'],
+      ['complaint', 'TEXT'],
+      ['is_hidden', 'INTEGER DEFAULT 0'],
+      ['is_hidden_by_owner', 'INTEGER DEFAULT 0'],
+      ['is_deleted_by_moder', 'INTEGER DEFAULT 0'],
+      ['is_available', 'INTEGER DEFAULT 1']
+    ]);
+
+    ensureColumns('topic_likes', [
+      ['my_reaction', 'TEXT'],
+      ['is_set', 'INTEGER DEFAULT 0']
+    ]);
   }
 
   _createIndices() {
@@ -1544,33 +1560,33 @@ class WakieDB {
         attachments = [];
       }
     }
-    return { ...row, attachments };
-  }
-
-  upsertComment(accountToken, commentId, topicId, authorId, authorName, avatarUrl, text, likes, reactions, createdAt) {
-    if (!accountToken || !commentId || !topicId) return;
-    const now = new Date().toISOString();
-
-    this._run(`
-      INSERT INTO comments(comment_id, account_token, topic_id, author_id, author_name, avatar_url, text, likes, reactions, created_at, fetched_at)
-      VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(comment_id, account_token) DO UPDATE SET
-        text = excluded.text,
-        likes = excluded.likes,
-        reactions = excluded.reactions,
-        fetched_at = excluded.fetched_at
-    `, [commentId, accountToken, topicId, authorId, authorName, avatarUrl, text, likes, JSON.stringify(reactions || []), createdAt, now]);
-  }
-
-  getComments(accountToken, topicId) {
-    if (!accountToken || !topicId) return [];
-    const comments = this._queryAll('SELECT * FROM comments WHERE account_token = ? AND topic_id = ? ORDER BY created_at ASC', [accountToken, topicId]);
-    for (const c of comments) {
-      if (typeof c.reactions === 'string') {
-        try { c.reactions = JSON.parse(c.reactions); } catch (e) { c.reactions = []; }
+    let reactionCounters = {};
+    if (typeof row.reaction_counters === 'string' && row.reaction_counters.trim()) {
+      try {
+        reactionCounters = JSON.parse(row.reaction_counters) || {};
+      } catch (e) {
+        reactionCounters = {};
       }
+    } else if (row.reaction_counters && typeof row.reaction_counters === 'object') {
+      reactionCounters = row.reaction_counters;
     }
-    return comments;
+    let reactionAvatars = {};
+    if (typeof row.reaction_avatars === 'string' && row.reaction_avatars.trim()) {
+      try {
+        reactionAvatars = JSON.parse(row.reaction_avatars) || {};
+      } catch (e) {
+        reactionAvatars = {};
+      }
+    } else if (row.reaction_avatars && typeof row.reaction_avatars === 'object') {
+      reactionAvatars = row.reaction_avatars;
+    }
+    return {
+      ...row,
+      attachments,
+      reaction_counters: reactionCounters,
+      reaction_avatars: reactionAvatars,
+      my_reaction: row.my_reaction || null,
+    };
   }
 
   getTopics(accountToken, feedType = null, limit = 100, offset = 0, userId = null, search = null) {
@@ -1600,9 +1616,11 @@ class WakieDB {
     params.push(limit, offset);
 
     return this._queryAll(`
-      SELECT topics.*, users.topics_found as author_topics, COALESCE(users.is_favorite, 0) as is_favorite
+      SELECT topics.*, users.topics_found as author_topics, COALESCE(users.is_favorite, 0) as is_favorite,
+        tl.counters as reaction_counters, tl.avatars as reaction_avatars, tl.my_reaction as my_reaction
       FROM topics
       LEFT JOIN users ON topics.author_id = users.user_id AND topics.account_token = users.account_token
+      LEFT JOIN topic_likes tl ON topics.topic_id = tl.content_id AND topics.account_token = tl.account_token AND tl.content_type = 'topic'
       ${where}
       ORDER BY COALESCE(topics.created_at, topics.fetched_at) DESC, topics.topic_id DESC
       LIMIT ? OFFSET ?
@@ -1646,9 +1664,11 @@ class WakieDB {
     params.push(limit);
 
     return this._queryAll(`
-      SELECT topics.*, users.topics_found as author_topics, COALESCE(users.is_favorite, 0) as is_favorite
+      SELECT topics.*, users.topics_found as author_topics, COALESCE(users.is_favorite, 0) as is_favorite,
+        tl.counters as reaction_counters, tl.avatars as reaction_avatars, tl.my_reaction as my_reaction
       FROM topics
       LEFT JOIN users ON topics.author_id = users.user_id AND topics.account_token = users.account_token
+      LEFT JOIN topic_likes tl ON topics.topic_id = tl.content_id AND topics.account_token = tl.account_token AND tl.content_type = 'topic'
       ${where}
       ORDER BY COALESCE(topics.created_at, topics.fetched_at) DESC, topics.topic_id DESC
       LIMIT ?
@@ -3054,25 +3074,94 @@ class WakieDB {
     `, [accountToken, fromDate, toDate]);
   }
 
-  upsertComment(accountToken, commentId, topicId, authorId, authorName, avatarUrl, text, likes, reactionsData, createdAt) {
+  upsertComment(accountToken, commentId, topicId, authorId, authorName, avatarUrl, text, likes, reactionsData, createdAt, extra = {}) {
     if (!accountToken || !commentId || !topicId) return;
 
-    // SQLite doesn't natively support JSON objects, so reactions are stringified
+    // SQLite doesn't natively support JSON objects, so reactions/quote/complaint are stringified
     const reactionsStr = reactionsData ? JSON.stringify(reactionsData) : '{}';
+    const quoteObj = extra.quote && typeof extra.quote === 'object' ? extra.quote : null;
+    const quoteStr = quoteObj ? JSON.stringify(quoteObj) : null;
+    const quoteId = extra.quote_id || quoteObj?.id || null;
+    const myReaction = extra.my_reaction !== undefined ? (extra.my_reaction || null) : null;
+    const complaintObj = extra.complaint && typeof extra.complaint === 'object' ? extra.complaint : null;
+    const complaintStr = complaintObj ? JSON.stringify(complaintObj) : null;
+    const isHidden = extra.is_hidden ? 1 : (complaintObj?.is_hidden ? 1 : 0);
+    const isHiddenByOwner = extra.is_hidden_by_owner ? 1 : (complaintObj?.is_hidden_by_owner ? 1 : 0);
+    const isDeletedByModer = extra.is_deleted_by_moder ? 1 : (complaintObj?.is_deleted_by_moder ? 1 : 0);
+    const isAvailable = extra.is_available === false ? 0 : 1;
 
     this._run(`
       INSERT INTO comments (
-        comment_id, account_token, topic_id, author_id, author_name, avatar_url, text, likes, reactions, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        comment_id, account_token, topic_id, author_id, author_name, avatar_url, text, likes, reactions, created_at,
+        quote, quote_id, my_reaction, complaint, is_hidden, is_hidden_by_owner, is_deleted_by_moder, is_available
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(comment_id, account_token) DO UPDATE SET
         author_name = excluded.author_name,
         avatar_url = excluded.avatar_url,
         text = excluded.text,
         likes = excluded.likes,
-        reactions = excluded.reactions
+        reactions = excluded.reactions,
+        quote = COALESCE(excluded.quote, comments.quote),
+        quote_id = COALESCE(excluded.quote_id, comments.quote_id),
+        my_reaction = excluded.my_reaction,
+        complaint = COALESCE(excluded.complaint, comments.complaint),
+        is_hidden = excluded.is_hidden,
+        is_hidden_by_owner = excluded.is_hidden_by_owner,
+        is_deleted_by_moder = excluded.is_deleted_by_moder,
+        is_available = excluded.is_available
     `, [
-      commentId, accountToken, topicId, authorId, authorName, avatarUrl, text, likes, reactionsStr, createdAt
+      commentId, accountToken, topicId, authorId, authorName, avatarUrl, text, likes, reactionsStr, createdAt,
+      quoteStr, quoteId, myReaction, complaintStr, isHidden, isHiddenByOwner, isDeletedByModer, isAvailable
     ]);
+  }
+
+  updateCommentFromPush(accountToken, commentId, updates = {}) {
+    if (!accountToken || !commentId) return false;
+    const existing = this._queryOne(
+      'SELECT * FROM comments WHERE account_token = ? AND comment_id = ?',
+      [accountToken, commentId]
+    );
+    if (!existing) return false;
+
+    const likesObj = updates.likes && typeof updates.likes === 'object' ? updates.likes : null;
+    const nextLikes = likesObj ? (Number(likesObj.count) || 0) : existing.likes;
+    let nextReactions = existing.reactions;
+    if (likesObj) {
+      nextReactions = JSON.stringify({
+        counters: likesObj.counters || {},
+        avatars: likesObj.avatars || {},
+      });
+    }
+    const nextMyReaction = likesObj && likesObj.is_set !== undefined
+      ? (likesObj.is_set ? (likesObj.reaction_type || 'thumbs_up') : null)
+      : (updates.my_reaction !== undefined ? updates.my_reaction : existing.my_reaction);
+
+    const nextComplaint = updates.complaint && typeof updates.complaint === 'object'
+      ? JSON.stringify(updates.complaint)
+      : existing.complaint;
+    const nextHidden = updates.complaint?.is_hidden !== undefined
+      ? (updates.complaint.is_hidden ? 1 : 0)
+      : (updates.is_hidden !== undefined ? (updates.is_hidden ? 1 : 0) : existing.is_hidden);
+    const nextHiddenByOwner = updates.complaint?.is_hidden_by_owner !== undefined
+      ? (updates.complaint.is_hidden_by_owner ? 1 : 0)
+      : (updates.is_hidden_by_owner !== undefined ? (updates.is_hidden_by_owner ? 1 : 0) : existing.is_hidden_by_owner);
+    const nextDeletedByModer = updates.complaint?.is_deleted_by_moder !== undefined
+      ? (updates.complaint.is_deleted_by_moder ? 1 : 0)
+      : (updates.is_deleted_by_moder !== undefined ? (updates.is_deleted_by_moder ? 1 : 0) : existing.is_deleted_by_moder);
+    const nextText = updates.text !== undefined ? updates.text : existing.text;
+    const nextAvailable = updates.is_available !== undefined ? (updates.is_available ? 1 : 0) : existing.is_available;
+
+    this._run(`
+      UPDATE comments
+      SET text = ?, likes = ?, reactions = ?, my_reaction = ?, complaint = ?,
+          is_hidden = ?, is_hidden_by_owner = ?, is_deleted_by_moder = ?, is_available = ?
+      WHERE account_token = ? AND comment_id = ?
+    `, [
+      nextText, nextLikes, nextReactions, nextMyReaction, nextComplaint,
+      nextHidden, nextHiddenByOwner, nextDeletedByModer, nextAvailable,
+      accountToken, commentId
+    ]);
+    return true;
   }
 
   getComments(accountToken, topicId) {
@@ -3084,35 +3173,67 @@ class WakieDB {
       ORDER BY created_at ASC
     `, [accountToken, topicId]);
 
-    // Parse the JSON string back to an object before sending to frontend
+    // Parse JSON fields before sending to frontend
     return rows.map(row => {
       try {
-        row.reactions = JSON.parse(row.reactions);
+        row.reactions = row.reactions ? JSON.parse(row.reactions) : { counters: {}, avatars: {} };
       } catch (e) {
         row.reactions = { counters: {}, avatars: {} };
       }
+      if (row.quote && typeof row.quote === 'string') {
+        try { row.quote = JSON.parse(row.quote); } catch (e) { row.quote = null; }
+      } else {
+        row.quote = row.quote || null;
+      }
+      if (row.complaint && typeof row.complaint === 'string') {
+        try { row.complaint = JSON.parse(row.complaint); } catch (e) { row.complaint = null; }
+      } else {
+        row.complaint = row.complaint || null;
+      }
+      row.is_hidden = Boolean(row.is_hidden);
+      row.is_hidden_by_owner = Boolean(row.is_hidden_by_owner);
+      row.is_deleted_by_moder = Boolean(row.is_deleted_by_moder);
+      row.is_available = row.is_available === 0 ? false : true;
+      row.my_reaction = row.my_reaction || null;
       return row;
     });
   }
 
   // ==================== LIKES & REACTIONS ====================
 
-  saveLikeInfo(accountToken, contentId, contentType, count, counters, avatars) {
+  saveLikeInfo(accountToken, contentId, contentType, count, counters, avatars, myReaction = undefined, isSet = undefined) {
     if (!accountToken || !contentId) return;
 
     const countersStr = counters ? JSON.stringify(counters) : '{}';
     const avatarsStr = avatars ? JSON.stringify(avatars) : '{}';
     const now = new Date().toISOString();
+    const existing = this._queryOne(
+      'SELECT my_reaction, is_set FROM topic_likes WHERE content_id = ? AND account_token = ?',
+      [contentId, accountToken]
+    );
+    const nextIsSet = isSet !== undefined ? (isSet ? 1 : 0) : (existing?.is_set ? 1 : 0);
+    const nextMyReaction = myReaction !== undefined
+      ? (myReaction || null)
+      : (isSet === false ? null : (existing?.my_reaction || null));
 
     this._run(`
-      INSERT INTO topic_likes (content_id, account_token, content_type, count, counters, avatars, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO topic_likes (content_id, account_token, content_type, count, counters, avatars, my_reaction, is_set, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(content_id, account_token) DO UPDATE SET
         count = excluded.count,
         counters = excluded.counters,
         avatars = excluded.avatars,
+        my_reaction = excluded.my_reaction,
+        is_set = excluded.is_set,
         updated_at = excluded.updated_at
-    `, [contentId, accountToken, contentType || 'topic', count || 0, countersStr, avatarsStr, now]);
+    `, [contentId, accountToken, contentType || 'topic', count || 0, countersStr, avatarsStr, nextMyReaction, nextIsSet, now]);
+
+    if ((contentType || 'topic') === 'topic') {
+      this._run(
+        'UPDATE topics SET likes = ? WHERE topic_id = ? AND account_token = ?',
+        [Number(count) || 0, contentId, accountToken]
+      );
+    }
   }
 
   saveLikeUser(accountToken, contentId, contentType, userId, userName, reactionType) {
@@ -3144,7 +3265,7 @@ class WakieDB {
   }
 
   getTopicLikes(accountToken, topicId) {
-    if (!accountToken || !topicId) return { count: 0, users: [], counters: {} };
+    if (!accountToken || !topicId) return { count: 0, users: [], counters: {}, avatars: {}, my_reaction: null, is_set: false };
 
     // Get like info
     const likeRow = this._queryOne(`
@@ -3164,16 +3285,27 @@ class WakieDB {
         counters = {};
       }
     }
+    let avatars = {};
+    if (likeRow && likeRow.avatars) {
+      try {
+        avatars = JSON.parse(likeRow.avatars);
+      } catch (e) {
+        avatars = {};
+      }
+    }
 
     return {
       count: likeRow ? likeRow.count : 0,
       users: users || [],
-      counters: counters
+      counters: counters,
+      avatars: avatars,
+      my_reaction: likeRow?.my_reaction || null,
+      is_set: Boolean(likeRow?.is_set),
     };
   }
 
   getCommentLikes(accountToken, commentId) {
-    if (!accountToken || !commentId) return { count: 0, users: [], counters: {} };
+    if (!accountToken || !commentId) return { count: 0, users: [], counters: {}, avatars: {}, my_reaction: null, is_set: false };
 
     // Get like info
     const likeRow = this._queryOne(`
@@ -3193,11 +3325,22 @@ class WakieDB {
         counters = {};
       }
     }
+    let avatars = {};
+    if (likeRow && likeRow.avatars) {
+      try {
+        avatars = JSON.parse(likeRow.avatars);
+      } catch (e) {
+        avatars = {};
+      }
+    }
 
     return {
       count: likeRow ? likeRow.count : 0,
       users: users || [],
-      counters: counters
+      counters: counters,
+      avatars: avatars,
+      my_reaction: likeRow?.my_reaction || null,
+      is_set: Boolean(likeRow?.is_set),
     };
   }
 

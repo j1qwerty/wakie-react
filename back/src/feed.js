@@ -1,5 +1,7 @@
 const { v4: uuidv4 } = require('uuid');
 
+const commentsModule = require('./comments');
+
 function fetchLiveFeed(tracker, ws) {
   if (!tracker.isConnected || !ws) return;
 
@@ -201,54 +203,7 @@ function handleMyTopicsResponse(tracker, data) {
 }
 
 function handleCommentsResponse(tracker, data) {
-  const accountToken = tracker.getActiveAccount();
-  if (!accountToken) return;
-
-  const rawItems = extractItems(data.content);
-  for (const item of rawItems) {
-    if (!item || typeof item !== 'object') continue;
-    const comment = item.content && typeof item.content === 'object' ? item.content : item;
-
-    if (comment.id && comment.topic_id && comment.author) {
-      const authorId = comment.author.id;
-      const authorName = comment.author.name || "Unknown";
-
-      let avatarUrl = '';
-      if (typeof comment.author.avatar === 'string') {
-        avatarUrl = comment.author.avatar.replace('{size}', '304');
-      } else if (comment.author.avatar && typeof comment.author.avatar === 'object') {
-        avatarUrl = (comment.author.avatar.url || '').replace('{size}', '304');
-      }
-
-      let likesCount = 0;
-      let reactionsData = { counters: {}, avatars: {} };
-      if (typeof comment.likes === 'object' && comment.likes) {
-        likesCount = comment.likes.count || 0;
-        if (comment.likes.counters) reactionsData.counters = comment.likes.counters;
-        if (comment.likes.avatars) reactionsData.avatars = comment.likes.avatars;
-      } else if (typeof comment.likes === 'number') {
-        likesCount = comment.likes;
-      }
-
-      const text = comment.text || "";
-      const createdAt = comment.created || new Date().toISOString();
-
-      if (authorId && avatarUrl) {
-        tracker.db.upsertUser(accountToken, authorId, authorName, "N/A", "Unknown", avatarUrl);
-      }
-
-      tracker.db.upsertComment(accountToken, comment.id, comment.topic_id, authorId, authorName, avatarUrl, text, likesCount, reactionsData, createdAt);
-      if (tracker.recordWatchCommentActivity) {
-        tracker.recordWatchCommentActivity(accountToken, {
-          comment_id: comment.id,
-          topic_id: comment.topic_id,
-          author_id: authorId,
-          text,
-          created_at: createdAt,
-        });
-      }
-    }
-  }
+  return commentsModule.handleCommentsResponse(tracker, data);
 }
 
 function extractItems(content) {
@@ -340,10 +295,22 @@ function parseSingleTopic(tracker, topic, feedType = "live") {
   const title = topicContent.text || topicContent.title || topic.text || topic.title || '';
 
   let likes = 0;
+  let likeCounters = {};
+  let likeAvatars = {};
+  let myReaction = null;
+  let isLiked = false;
   if (typeof topicContent.likes === 'number') {
     likes = topicContent.likes;
   } else if (topicContent.likes && typeof topicContent.likes === 'object') {
     likes = topicContent.likes.count || 0;
+    likeCounters = topicContent.likes.counters && typeof topicContent.likes.counters === 'object'
+      ? topicContent.likes.counters
+      : {};
+    likeAvatars = topicContent.likes.avatars && typeof topicContent.likes.avatars === 'object'
+      ? topicContent.likes.avatars
+      : {};
+    isLiked = Boolean(topicContent.likes.is_set);
+    myReaction = isLiked ? (topicContent.likes.reaction_type || 'thumbs_up') : null;
   }
 
   const comments = topicContent.comments_count || topicContent.comments || topic.comments || 0;
@@ -379,6 +346,19 @@ function parseSingleTopic(tracker, topic, feedType = "live") {
     attachments
   );
 
+  if (accountToken && topicContent.likes && typeof topicContent.likes === 'object') {
+    tracker.db.saveLikeInfo(
+      accountToken,
+      tid,
+      'topic',
+      likes,
+      likeCounters,
+      likeAvatars,
+      myReaction,
+      isLiked
+    );
+  }
+
   const parsed = {
     topic_id: tid,
     author_id: aid,
@@ -387,6 +367,9 @@ function parseSingleTopic(tracker, topic, feedType = "live") {
     avatar_url: aurl,
     title: title,
     likes: likes,
+    reaction_counters: likeCounters,
+    reaction_avatars: likeAvatars,
+    my_reaction: myReaction,
     comments: comments,
     feed_type: feedType,
     attachments: attachments,

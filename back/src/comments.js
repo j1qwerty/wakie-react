@@ -77,61 +77,134 @@ function extractCommentItems(content) {
     return [];
 }
 
-function handleCommentsResponse(tracker, data) {
+function normalizeAvatarUrl(avatar) {
+    if (typeof avatar === 'string') return avatar.replace('{size}', '304');
+    if (avatar && typeof avatar === 'object') return String(avatar.url || '').replace('{size}', '304');
+    return '';
+}
+
+function normalizeQuote(quote) {
+    if (!quote || typeof quote !== 'object' || !quote.id) return null;
+    const qAuthor = quote.author && typeof quote.author === 'object' ? quote.author : {};
+    return {
+        id: quote.id,
+        text: quote.text || '',
+        is_available: quote.is_available !== false,
+        author: {
+            id: qAuthor.id || null,
+            name: qAuthor.name || 'Unknown',
+            avatar: normalizeAvatarUrl(qAuthor.avatar),
+        },
+    };
+}
+
+function upsertCommentItem(tracker, accountToken, item, fallbackTopicId = null) {
+    if (!item || typeof item !== 'object') return null;
+    const comment = item.content && typeof item.content === 'object' ? item.content : item;
+    const topicId = comment.topic_id || fallbackTopicId;
+    if (!comment.id || !topicId) return null;
+
+    if (!comment.author && (comment.likes || comment.complaint || comment.text !== undefined || comment.is_available !== undefined)) {
+        // Partial push update (e.g. topic.comment.updated)
+        tracker.db.updateCommentFromPush(accountToken, comment.id, comment);
+        return null;
+    }
+
+    if (!comment.author) return null;
+
+    const authorId = comment.author.id;
+    const authorName = comment.author.name || "Unknown";
+    const avatarUrl = normalizeAvatarUrl(comment.author.avatar);
+
+    let likesCount = 0;
+    let reactionsData = { counters: {}, avatars: {} };
+    let myReaction = null;
+    if (typeof comment.likes === 'object' && comment.likes) {
+        likesCount = comment.likes.count || 0;
+        if (comment.likes.counters) reactionsData.counters = comment.likes.counters;
+        if (comment.likes.avatars) reactionsData.avatars = comment.likes.avatars;
+        if (comment.likes.is_set) {
+            myReaction = comment.likes.reaction_type || 'thumbs_up';
+        }
+    } else if (typeof comment.likes === 'number') {
+        likesCount = comment.likes;
+    }
+
+    const quote = normalizeQuote(comment.quote);
+    const complaint = comment.complaint && typeof comment.complaint === 'object' ? comment.complaint : null;
+    const text = comment.text || "";
+    const createdAt = comment.created || new Date().toISOString();
+
+    if (authorId) {
+        tracker.db.upsertUser(accountToken, authorId, authorName, "N/A", "Unknown", avatarUrl);
+    }
+    if (quote?.author?.id) {
+        tracker.db.upsertUser(accountToken, quote.author.id, quote.author.name, "N/A", "Unknown", quote.author.avatar || '');
+    }
+
+    tracker.db.upsertComment(
+        accountToken,
+        comment.id,
+        topicId,
+        authorId,
+        authorName,
+        avatarUrl,
+        text,
+        likesCount,
+        reactionsData,
+        createdAt,
+        {
+            quote,
+            quote_id: quote?.id || null,
+            my_reaction: myReaction,
+            complaint,
+            is_hidden: Boolean(complaint?.is_hidden || comment.is_hidden),
+            is_hidden_by_owner: Boolean(complaint?.is_hidden_by_owner || comment.is_hidden_by_owner),
+            is_deleted_by_moder: Boolean(complaint?.is_deleted_by_moder || comment.is_deleted_by_moder),
+            is_available: comment.is_available !== false,
+        }
+    );
+
+    if (comment.likes && typeof comment.likes === 'object') {
+        tracker.db.saveLikeInfo(
+            accountToken,
+            comment.id,
+            'topic_comment',
+            likesCount,
+            reactionsData.counters || {},
+            reactionsData.avatars || {},
+            myReaction,
+            Boolean(comment.likes.is_set)
+        );
+    }
+
+    if (tracker.recordWatchCommentActivity) {
+        tracker.recordWatchCommentActivity(accountToken, {
+            comment_id: comment.id,
+            topic_id: topicId,
+            author_id: authorId,
+            text,
+            created_at: createdAt,
+        });
+    }
+
+    return comment.id;
+}
+
+function handleCommentsResponse(tracker, data, fallbackTopicId = null) {
     const accountToken = tracker.getActiveAccount();
-    if (!accountToken) return;
+    if (!accountToken) return { count: 0 };
 
     const rawItems = extractCommentItems(data.content);
     console.log('[Comments] Handling', rawItems.length, 'comments');
 
     for (const item of rawItems) {
-        if (!item || typeof item !== 'object') continue;
-
-        // The actual comment data might be in item.content or directly in item
-        const comment = item.content && typeof item.content === 'object' ? item.content : item;
-
-        if (!comment.id || !comment.topic_id || !comment.author) continue;
-
-        const authorId = comment.author.id;
-        const authorName = comment.author.name || "Unknown";
-
-        let avatarUrl = '';
-        if (typeof comment.author.avatar === 'string') {
-            avatarUrl = comment.author.avatar.replace('{size}', '304');
-        } else if (comment.author.avatar && typeof comment.author.avatar === 'object') {
-            avatarUrl = (comment.author.avatar.url || '').replace('{size}', '304');
-        }
-
-        let likesCount = 0;
-        let reactionsData = { counters: {}, avatars: {} };
-        if (typeof comment.likes === 'object' && comment.likes) {
-            likesCount = comment.likes.count || 0;
-            if (comment.likes.counters) reactionsData.counters = comment.likes.counters;
-            if (comment.likes.avatars) reactionsData.avatars = comment.likes.avatars;
-        } else if (typeof comment.likes === 'number') {
-            likesCount = comment.likes;
-        }
-
-        const text = comment.text || "";
-        const createdAt = comment.created || new Date().toISOString();
-
-        if (authorId && avatarUrl) {
-            tracker.db.upsertUser(accountToken, authorId, authorName, "N/A", "Unknown", avatarUrl);
-        }
-
-        tracker.db.upsertComment(
-            accountToken,
-            comment.id,
-            comment.topic_id,
-            authorId,
-            authorName,
-            avatarUrl,
-            text,
-            likesCount,
-            reactionsData,
-            createdAt
-        );
+        upsertCommentItem(tracker, accountToken, item, fallbackTopicId);
     }
+
+    const total = typeof data.content?.total === 'number' ? data.content.total : null;
+    const next = data.content?.next ?? null;
+    return { count: rawItems.length, total, next };
 }
 
 function handleRepliesResponse(tracker, data) {
@@ -188,5 +261,6 @@ module.exports = {
     fetchReplies,
     handleCommentsResponse,
     handleRepliesResponse,
-    extractCommentItems
+    extractCommentItems,
+    upsertCommentItem
 };

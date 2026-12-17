@@ -279,6 +279,10 @@ class WakieTracker {
       } else if (action === 'topic.participants.updated') {
         console.log('[Tracker] Handling topic.participants.updated event');
         likesModule.handleTopicParticipantsUpdated(this, data);
+      } else if (action === 'topic.comment.updated' || action === 'comment.updated' || action === 'comment.created' || action === 'topic.comment.created') {
+        commentsModule.handleCommentsResponse(this, data);
+      } else if (action === 'topic.updated') {
+        this._handleTopicUpdated(data.content || data);
       }
 
       if (action === 'visitor.counter.updated' || msgType === 'visitor.counter.updated') {
@@ -309,6 +313,14 @@ class WakieTracker {
         }
       } else if (itAction === 'topic.removed' || itAction === 'feed.card.removed') {
         this._handleTopicRemoved(item.content || item);
+      } else if (itAction === 'like.updated') {
+        likesModule.handleLikeUpdated(this, item);
+      } else if (itAction === 'topic.participants.updated') {
+        likesModule.handleTopicParticipantsUpdated(this, item);
+      } else if (itAction === 'topic.comment.updated' || itAction === 'comment.updated' || itAction === 'comment.created' || itAction === 'topic.comment.created') {
+        commentsModule.handleCommentsResponse(this, item);
+      } else if (itAction === 'topic.updated') {
+        this._handleTopicUpdated(item.content || item);
       } else if (itAction === 'visitor.counter.updated') {
         this._handleVisitorCounterUpdate(item);
       } else if (itAction === 'activity.counter.updated' || itAction === 'activity.updated') {
@@ -1363,8 +1375,298 @@ class WakieTracker {
     }
   }
 
-  fetchLikesList(contentId, contentType = "topic", reactionType = null, limit = 20) {
-    likesModule.fetchLikesList(this, this.ws, contentId, contentType, reactionType, limit);
+  fetchLikesList(contentId, contentType = "topic", reactionType = null, limit = 50) {
+    likesModule.fetchLikesList(this, this.ws, contentId, contentType, reactionType, "desc", limit);
+  }
+
+  _handleTopicUpdated(content) {
+    const accountToken = this.getActiveAccount();
+    if (!accountToken || !content || !content.id) return;
+    if (content.likes && typeof content.likes === 'object') {
+      const likesObj = content.likes;
+      const isSet = likesObj.is_set !== undefined ? Boolean(likesObj.is_set) : undefined;
+      const myReaction = likesObj.is_set !== undefined
+        ? (likesObj.is_set ? (likesObj.reaction_type || 'thumbs_up') : null)
+        : undefined;
+      this.db.saveLikeInfo(
+        accountToken,
+        content.id,
+        'topic',
+        likesObj.count || 0,
+        likesObj.counters || {},
+        likesObj.avatars || {},
+        myReaction,
+        isSet
+      );
+    }
+    if (typeof content.comments === 'number') {
+      this.db._run(
+        'UPDATE topics SET comments = ? WHERE topic_id = ? AND account_token = ?',
+        [content.comments, content.id, accountToken]
+      );
+    }
+  }
+
+  async _tryApiActions(attempts, timeoutMs = 15000) {
+    let lastError = null;
+    for (const { action, content } of attempts) {
+      try {
+        const res = await this.apiRequest(action, content, timeoutMs);
+        if (res && res.ok !== false) {
+          return { ok: true, action, response: res };
+        }
+        const errInfo = this._apiError(res);
+        lastError = { ...errInfo, action };
+        const code = String(errInfo.error || '').toLowerCase();
+        // Only fall through to alternate action names when server rejects the action itself.
+        if (!['action_not_found', 'unknown_action', 'method_not_found', 'not_found'].includes(code)) {
+          return lastError;
+        }
+      } catch (e) {
+        lastError = { ok: false, error: e.code || 'request_failed', message: e.message, action };
+        if (e.code === 'offline' || e.code === 'timeout') return lastError;
+      }
+    }
+    return lastError || { ok: false, error: 'request_failed', message: 'Action failed' };
+  }
+
+  async fetchCommentsPage(topicId, lastId = null, limit = 50) {
+    if (!topicId) return { ok: false, error: 'topic_id_required' };
+    const safeLimit = Math.min(Math.max(parseInt(limit, 10) || 50, 1), 100);
+    const content = { topic_id: topicId, direction: 'desc', limit: safeLimit };
+    if (lastId) content.last_id = lastId;
+    const res = await this.apiRequest('topic.comment.get_list_v2', content);
+    if (res && res.ok === false) return this._apiError(res);
+    const parsed = commentsModule.handleCommentsResponse(this, res, topicId);
+    const comments = this.getComments(topicId);
+    return { ok: true, ...parsed, comments };
+  }
+
+  async fetchLikesListSync(contentId, contentType = 'topic', reactionType = null, limit = 50) {
+    if (!contentId) return { ok: false, error: 'content_id_required' };
+    const content = {
+      content_id: contentId,
+      content_type: contentType || 'topic',
+      direction: 'desc',
+      limit: Math.min(Math.max(parseInt(limit, 10) || 50, 1), 100),
+    };
+    if (reactionType) content.reaction_type = reactionType;
+    const res = await this.apiRequest('like.get_reactions', content);
+    if (res && res.ok === false) return this._apiError(res);
+    likesModule.handleLikesListResponse(this, res);
+    const likes = (contentType === 'topic_comment')
+      ? this.getCommentLikes(contentId)
+      : this.getTopicLikes(contentId);
+    return { ok: true, likes };
+  }
+
+  async setReaction(contentId, contentType = 'topic', reactionType = 'thumbs_up') {
+    const accountToken = this.getActiveAccount();
+    if (!accountToken) return { ok: false, error: 'no_account' };
+    if (!contentId) return { ok: false, error: 'content_id_required' };
+    if (!this.isConnected || !this.ws) {
+      return { ok: false, error: 'offline', message: 'Connect to Wakie first.' };
+    }
+    const cType = contentType === 'topic_comment' ? 'topic_comment' : 'topic';
+    const nextReaction = reactionType ? String(reactionType).trim() : null;
+    const action = nextReaction ? 'like.set' : 'like.remove';
+    const payload = nextReaction
+      ? { content_id: contentId, content_type: cType, reaction_type: nextReaction }
+      : { content_id: contentId, content_type: cType };
+
+    const res = await this.apiRequest(action, payload);
+    if (res && res.ok === false) return this._apiError(res);
+
+    // Update local state immediately so UI reflects reaction even before push arrives.
+    const current = cType === 'topic_comment'
+      ? this.db.getCommentLikes(accountToken, contentId)
+      : this.db.getTopicLikes(accountToken, contentId);
+    const counters = { ...(current.counters || {}) };
+    const prevReaction = current.my_reaction || null;
+    if (prevReaction && counters[prevReaction] > 0) {
+      counters[prevReaction] = Math.max(0, counters[prevReaction] - 1);
+      if (counters[prevReaction] === 0) delete counters[prevReaction];
+    }
+    if (nextReaction) {
+      counters[nextReaction] = (counters[nextReaction] || 0) + 1;
+    }
+    const totalCount = Object.values(counters).reduce((sum, n) => sum + (Number(n) || 0), 0);
+    this.db.saveLikeInfo(
+      accountToken,
+      contentId,
+      cType,
+      totalCount,
+      counters,
+      current.avatars || {},
+      nextReaction,
+      Boolean(nextReaction)
+    );
+    if (cType === 'topic_comment') {
+      this.db.updateCommentFromPush(accountToken, contentId, {
+        likes: {
+          count: totalCount,
+          counters,
+          avatars: current.avatars || {},
+          is_set: Boolean(nextReaction),
+          reaction_type: nextReaction,
+        },
+      });
+    }
+
+    // Best-effort refresh of reactor avatars/users from server.
+    this.fetchLikesListSync(contentId, cType, null, 50).catch(() => {});
+
+    return {
+      ok: true,
+      content_id: contentId,
+      content_type: cType,
+      my_reaction: nextReaction,
+      likes: cType === 'topic_comment'
+        ? this.db.getCommentLikes(accountToken, contentId)
+        : this.db.getTopicLikes(accountToken, contentId),
+    };
+  }
+
+  async createComment(topicId, text, quoteId = null) {
+    const accountToken = this.getActiveAccount();
+    if (!accountToken) return { ok: false, error: 'no_account' };
+    const cleanText = typeof text === 'string' ? text.trim() : '';
+    if (!topicId) return { ok: false, error: 'topic_id_required' };
+    if (!cleanText) return { ok: false, error: 'empty_comment', message: 'Comment text is required.' };
+    if (!this.isConnected || !this.ws) {
+      return { ok: false, error: 'offline', message: 'Connect to Wakie first.' };
+    }
+
+    const attempts = quoteId
+      ? [
+          { action: 'topic.comment.create', content: { topic_id: topicId, text: cleanText, quote_id: quoteId } },
+          { action: 'topic.comment.create', content: { topic_id: topicId, text: cleanText, reply_to_id: quoteId } },
+          { action: 'comment.create', content: { topic_id: topicId, text: cleanText, quote_id: quoteId } },
+          { action: 'comment.reply.create', content: { topic_id: topicId, comment_id: quoteId, text: cleanText } },
+        ]
+      : [
+          { action: 'topic.comment.create', content: { topic_id: topicId, text: cleanText } },
+          { action: 'comment.create', content: { topic_id: topicId, text: cleanText } },
+        ];
+
+    const attemptRes = await this._tryApiActions(attempts);
+    if (!attemptRes.ok) return attemptRes;
+
+    const res = attemptRes.response;
+    const rawComment = res?.content && typeof res.content === 'object' ? res.content : null;
+    if (rawComment && rawComment.id) {
+      commentsModule.upsertCommentItem(this, accountToken, rawComment, topicId);
+    }
+
+    // Refresh comments from server so parent quote + canonical IDs are synced.
+    await this.fetchCommentsPage(topicId, null, 50).catch(() => {});
+    return { ok: true, action: attemptRes.action, comments: this.getComments(topicId) };
+  }
+
+  async getModerationReasons() {
+    const fallbackCommentReasons = [
+      { text: 'Pornography or highly sexual', reason: 'porno', is_need_clarify: false },
+      { text: 'Sexually Suggestive', reason: 'sexually_suggestive', is_need_clarify: false },
+      { text: 'Bullying or direct hate', reason: 'harassment', is_need_clarify: false },
+      { text: 'Language Mismatch', reason: 'wrong_language', is_need_clarify: false },
+      { text: 'Spam or advertising', reason: 'spam', is_need_clarify: false },
+      { text: 'Invasion of Privacy', reason: 'privacy', is_need_clarify: false },
+      { text: 'Promoting illegal acts', reason: 'illegal', is_need_clarify: false },
+      { text: 'Provocative content', reason: 'provocative_content', is_need_clarify: false },
+    ];
+    if (this._cachedModerationReasons) {
+      return { ok: true, reasons: this._cachedModerationReasons, source: 'cache' };
+    }
+    if (!this.isConnected || !this.ws) {
+      return { ok: true, reasons: { comment: { violate: fallbackCommentReasons } }, source: 'fallback' };
+    }
+    try {
+      const res = await this.apiRequest('moderation.get_reasons_list', {});
+      if (res && res.ok !== false && res.content) {
+        this._cachedModerationReasons = res.content;
+        return { ok: true, reasons: res.content, source: 'live' };
+      }
+    } catch (e) {
+      // Fall back to known Wakie reasons.
+    }
+    return { ok: true, reasons: { comment: { violate: fallbackCommentReasons } }, source: 'fallback' };
+  }
+
+  async reportComment(commentId, reason = 'spam', text = '', topicId = null) {
+    if (!commentId) return { ok: false, error: 'comment_id_required' };
+    if (!this.isConnected || !this.ws) {
+      return { ok: false, error: 'offline', message: 'Connect to Wakie first.' };
+    }
+    const cleanReason = reason || 'spam';
+    const cleanText = typeof text === 'string' ? text.trim() : '';
+    const base = {
+      content_id: commentId,
+      content_type: 'topic_comment',
+      reason: cleanReason,
+      ...(cleanText ? { text: cleanText } : {}),
+    };
+    const attempts = [
+      { action: 'moderation.complaint.create', content: base },
+      { action: 'moderation.complain', content: base },
+      { action: 'complaint.create', content: base },
+      { action: 'topic.comment.complain', content: { id: commentId, reason: cleanReason, ...(cleanText ? { text: cleanText } : {}) } },
+    ];
+    const res = await this._tryApiActions(attempts);
+    if (!res.ok) return res;
+
+    const accountToken = this.getActiveAccount();
+    if (accountToken) {
+      this.db.updateCommentFromPush(accountToken, commentId, {
+        complaint: { is_set: true, text: cleanText || cleanReason },
+      });
+    }
+    return { ok: true, action: res.action, comments: topicId ? this.getComments(topicId) : undefined };
+  }
+
+  async hideComment(commentId, hide = true, topicId = null) {
+    if (!commentId) return { ok: false, error: 'comment_id_required' };
+    if (!this.isConnected || !this.ws) {
+      return { ok: false, error: 'offline', message: 'Connect to Wakie first.' };
+    }
+    const hideBool = Boolean(hide);
+    const attempts = hideBool
+      ? [
+          { action: 'topic.comment.hide', content: { id: commentId, ...(topicId ? { topic_id: topicId } : {}) } },
+          { action: 'topic.comment.hide', content: { comment_id: commentId, ...(topicId ? { topic_id: topicId } : {}) } },
+          { action: 'comment.hide', content: { id: commentId } },
+        ]
+      : [
+          { action: 'topic.comment.unhide', content: { id: commentId, ...(topicId ? { topic_id: topicId } : {}) } },
+          { action: 'topic.comment.unhide', content: { comment_id: commentId, ...(topicId ? { topic_id: topicId } : {}) } },
+          { action: 'comment.unhide', content: { id: commentId } },
+        ];
+
+    const res = await this._tryApiActions(attempts);
+    if (!res.ok) return res;
+
+    const accountToken = this.getActiveAccount();
+    if (accountToken) {
+      this.db.updateCommentFromPush(accountToken, commentId, {
+        is_hidden_by_owner: hideBool,
+        is_hidden: hideBool,
+      });
+    }
+    return { ok: true, hidden: hideBool, action: res.action, comments: topicId ? this.getComments(topicId) : undefined };
+  }
+
+  async kickTopicUser(topicId, userId, commentId = null) {
+    if (!topicId || !userId) return { ok: false, error: 'topic_id_and_user_id_required' };
+    if (!this.isConnected || !this.ws) {
+      return { ok: false, error: 'offline', message: 'Connect to Wakie first.' };
+    }
+    const attempts = [
+      { action: 'topic.kick', content: { topic_id: topicId, user_id: userId } },
+      { action: 'topic.user.kick', content: { topic_id: topicId, user_id: userId } },
+      { action: 'topic.participant.kick', content: { topic_id: topicId, user_id: userId } },
+      { action: 'topic.participants.kick', content: { topic_id: topicId, user_id: userId } },
+      ...(commentId ? [{ action: 'topic.comment.kick', content: { topic_id: topicId, user_id: userId, comment_id: commentId } }] : []),
+    ];
+    return this._tryApiActions(attempts);
   }
 
   getTopicLikes(topicId) {

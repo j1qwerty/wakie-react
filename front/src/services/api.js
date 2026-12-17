@@ -85,10 +85,25 @@ export const topicsApi = {
   create: (title, languageCode = 'en') => api.post('/topics/create', { title, language_code: languageCode }),
   remove: (topicId) => api.post('/topics/delete', { topic_id: topicId }),
   getComments: (topicId) => api.get('/comments', { topic_id: topicId }),
-  loadComments: (topicId) => api.post('/load_comments', { topic_id: topicId }),
+  loadComments: (topicId, lastId = null, limit = 50, wait = false) =>
+    api.post('/load_comments', { topic_id: topicId, last_id: lastId, limit, ...(wait ? { wait: true } : {}) }),
+  createComment: (topicId, text, quoteId = null) =>
+    api.post('/comments/create', { topic_id: topicId, text, ...(quoteId ? { quote_id: quoteId } : {}) }),
+  setReaction: (contentId, contentType = 'topic', reactionType = 'thumbs_up') =>
+    api.post('/reactions/set', { content_id: contentId, content_type: contentType, reaction_type: reactionType }),
   loadLikes: (contentId, contentType = 'topic', reactionType = null) =>
     api.post('/load_likes', { content_id: contentId, content_type: contentType, reaction_type: reactionType }),
-  getLikes: (topicId) => api.get('/topic_likes', { topic_id: topicId }),
+  getLikes: (topicId, live = false) =>
+    api.get('/topic_likes', { topic_id: topicId, ...(live ? { live: '1' } : {}) }),
+  getCommentLikes: (commentId, live = false) =>
+    api.get('/comment_likes', { comment_id: commentId, ...(live ? { live: '1' } : {}) }),
+  getModerationReasons: () => api.get('/moderation/reasons'),
+  reportComment: (commentId, reason, text = '', topicId = null) =>
+    api.post('/comments/report', { comment_id: commentId, reason, text, topic_id: topicId }),
+  hideComment: (commentId, hide = true, topicId = null) =>
+    api.post('/comments/hide', { comment_id: commentId, hide, topic_id: topicId }),
+  kickUser: (topicId, userId, commentId = null) =>
+    api.post('/topics/kick', { topic_id: topicId, user_id: userId, comment_id: commentId }),
   getParticipants: (topicId) => api.get('/topic_participants', { topic_id: topicId }),
   getByDate: (fromDate, toDate, feedType = null, userId = null) =>
     api.post('/export', { type: 'topics', from_date: fromDate, to_date: toDate, feed_type: feedType, user_ids: userId ? [userId] : null }),
