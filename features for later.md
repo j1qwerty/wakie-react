@@ -228,3 +228,39 @@ Report completed tasks, verification results, affected files, blockers, unresolv
 Link USEFUL_FINDINGS.md and highlight critical and high-priority findings. If there are no findings, state so without creating an empty file.
 
 Retain the tracker until verification and handoff are complete. Do not commit it unless requested. Remove it only when no further work needs to resume and deletion is appropriate; otherwise retain it and report its location. Preserve the findings report.
+
+
+
+## temp remove 
+fetcth the repo again for new commits and changes and then 
+1. my topics delete icon only and on top right and also on topics cards anywhere show the likes and reactions from users with avatar and username in the bottom row 
+2. in notifications page remove all texts like 
+Notifications
+Wakie activity: mentions, comments, quotes and likes.
+
+keep search and refresh button  rename Refresh from Wakie to refresh icon and cloud icon for server
+keep these tabs only 
+unread
+All
+Mention , Goto Topic Comment into single tab with disction which is topic or comment 
+Comment , Comment like , Quote in one tab with distinction either different color icons etc
+Topic like
+Gifts Popup
+ 
+ and for read and unread show different color bg or border so its clear 
+ 
+ also app wise where ever we mention fetch from wakie or refresh from wakie then for wakie use cloud icon and for refresh or fetch use icons and combine two like fetch icon and cloud icon mean fetch from wakie 
+ tabs , search bar and refresh button on same row 
+ 
+ 3. my topics has Syncing changed details (11845 left · 💬 251 · 👍 403) the featuer to load all my topics and comments and like and reactions , make it more comprehensive where we can pause and resume it and also it does not trigger automatically and not everytime things change we do not need to run it all the time , instead keep track of new topics and if those topics are loaded on feed or appear there then check if any of the numbers for comment or like or react changed then only get the details 
+ 
+4. on feed some topics are boosted and they appear with custom bg color or bg pattern , indetify those topics features and for default boosted topic use a different bg color and for custom bg topics boosted just show the bg in that color from the name figire out which custome bg it is.
+ 
+ 
+5. Next Pending / Partial Features in features for later.md
+
+If you want to keep going, the remaining Core/Partial items there are #13 (Fave Requests & Privacy Controls), #14 (Chat sending / requests / delete thread), #15 (Clubs member lists / join & leave / live airs / club chat messages), #16 (Discovery & search), #17 (Blocked lists & complaint/report actions), #18 (Gifts store & sending), plus #25, #26, #28–#32 status checks/polish in features for later.md. Let me know which one to start next!
+
+6. from this implement all the remaining features and also WS_FINDINGS.md and FEATURES.md and figure out all missing features of app and implement those also 
+and verify all on browser yourself and update files if needed 
+for task 6 focus and be more comprehensive and precise and make all work also try to optimise app more if possible.
