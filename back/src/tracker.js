@@ -1992,6 +1992,18 @@ class WakieTracker {
     return this.db.getUsersHistory(this.activeAccountToken, { userId });
   }
 
+  getUserNote(userId) {
+    return this.db.getUserNote(this.getActiveAccount(), userId);
+  }
+
+  setUserNote(userId, fields = {}) {
+    const accountToken = this.getActiveAccount();
+    if (!accountToken) return { ok: false, error: 'no_account', message: 'No active account selected.' };
+    if (!userId) return { ok: false, error: 'user_id_required', message: 'user_id required' };
+    const saved = this.db.setUserNote(accountToken, userId, fields);
+    return { ok: true, ...saved };
+  }
+
   async refreshUserHistoryCard(userId) {
     if (!userId) return { ok: false, error: 'user_id_required' };
     if (!this.isConnected || !this.ws) {

@@ -117,6 +117,8 @@ export const usersApi = {
   get: (search = null) => api.get('/users', search ? { search } : {}),
   getHistory: (userId = null) => api.get('/users/history', userId ? { user_id: userId } : {}),
   refreshHistoryCard: (userId) => api.post('/users/history/refresh', { user_id: userId }),
+  getNote: (userId) => api.get('/users/note', { user_id: userId }),
+  saveNote: (userId, note, tags) => api.post('/users/note', { user_id: userId, note, tags }),
   getById: (userId) => api.get('/user_detail', { user_id: userId }),
   getProfile: (userId, live = true, force = false) =>
     api.get('/user_profile', { user_id: userId, live: live ? '1' : '0', ...(force ? { force: '1' } : {}) }),

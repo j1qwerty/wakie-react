@@ -293,6 +293,18 @@ class WakieDB {
       )
     `);
 
+    // Private local-only user notes & tags (ADDON #21)
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS user_notes (
+        account_token TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        note TEXT DEFAULT '',
+        tags TEXT DEFAULT '[]',
+        updated_at TEXT,
+        PRIMARY KEY (account_token, user_id)
+      )
+    `);
+
     // ==================== Avatar / user picture history ====================
     // One row per distinct picture version a user has been seen with.
     // Files are downloaded asynchronously to back/avatars and served via /avatar_files.
@@ -1348,6 +1360,8 @@ class WakieDB {
       watchMap.set(r.user_id, r);
     }
 
+    const notesMap = this.getUserNotesMap(accountToken, userId);
+
     return users.map((u) => {
       const prof = profilesByUser.get(u.user_id) || null;
       const rawProf = prof?.profile || null;
@@ -1361,6 +1375,7 @@ class WakieDB {
       const vInfo = visitorsMap.get(u.user_id) || { visits: 0, last_visit: null };
       const fInfo = favesMap.get(u.user_id) || { directions: [], fave_at: null };
       const wInfo = watchMap.get(u.user_id) || null;
+      const nInfo = notesMap.get(u.user_id) || { note: '', tags: [], updated_at: null };
 
       const wakieLastSeen = rawProf?.last_seen || u.wakie_last_seen || null;
       const bio = u.bio || prof?.about || rawProf?.about || rawProf?.expertise || '';
@@ -1425,6 +1440,9 @@ class WakieDB {
         is_private: Boolean(prof?.is_private),
         show_list: prof?.show_list || [],
         last_change_at: lastChangeAt,
+        private_note: nInfo.note || '',
+        private_tags: nInfo.tags || [],
+        note_updated_at: nInfo.updated_at || null,
       };
     });
   }
@@ -2147,10 +2165,96 @@ class WakieDB {
     return true;
   }
 
+  _normalizeUserTags(tags) {
+    const rawList = Array.isArray(tags)
+      ? tags
+      : (typeof tags === 'string' ? tags.split(',') : []);
+    const seen = new Set();
+    const out = [];
+    for (const t of rawList) {
+      const clean = String(t || '').trim().slice(0, 48);
+      if (!clean) continue;
+      const key = clean.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(clean);
+      if (out.length >= 25) break;
+    }
+    return out;
+  }
+
+  _parseUserNoteRow(row) {
+    if (!row) return { note: '', tags: [], updated_at: null };
+    let tags = [];
+    if (typeof row.tags === 'string' && row.tags.trim()) {
+      try {
+        const parsed = JSON.parse(row.tags);
+        if (Array.isArray(parsed)) tags = this._normalizeUserTags(parsed);
+      } catch {}
+    } else if (Array.isArray(row.tags)) {
+      tags = this._normalizeUserTags(row.tags);
+    }
+    return {
+      user_id: row.user_id,
+      note: row.note || '',
+      tags,
+      updated_at: row.updated_at || null,
+    };
+  }
+
+  getUserNotesMap(accountToken, userId = null) {
+    const map = new Map();
+    if (!accountToken) return map;
+    const rows = userId
+      ? this._queryAll('SELECT * FROM user_notes WHERE account_token = ? AND user_id = ?', [accountToken, userId])
+      : this._queryAll('SELECT * FROM user_notes WHERE account_token = ?', [accountToken]);
+    for (const r of rows) {
+      map.set(r.user_id, this._parseUserNoteRow(r));
+    }
+    return map;
+  }
+
+  getUserNote(accountToken, userId) {
+    if (!accountToken || !userId) return { user_id: userId || '', note: '', tags: [], updated_at: null };
+    const row = this._queryOne(
+      'SELECT * FROM user_notes WHERE account_token = ? AND user_id = ?',
+      [accountToken, userId]
+    );
+    return row ? this._parseUserNoteRow(row) : { user_id: userId, note: '', tags: [], updated_at: null };
+  }
+
+  setUserNote(accountToken, userId, { note = '', tags = [] } = {}) {
+    if (!accountToken || !userId) return null;
+    const cleanNote = typeof note === 'string' ? note.trim() : String(note || '').trim();
+    const cleanTags = this._normalizeUserTags(tags);
+    if (!cleanNote && cleanTags.length === 0) {
+      this._run('DELETE FROM user_notes WHERE account_token = ? AND user_id = ?', [accountToken, userId]);
+      return { user_id: userId, note: '', tags: [], updated_at: null };
+    }
+    const now = new Date().toISOString();
+    this._run(`
+      INSERT INTO user_notes(account_token, user_id, note, tags, updated_at)
+      VALUES(?, ?, ?, ?, ?)
+      ON CONFLICT(account_token, user_id) DO UPDATE SET
+        note = excluded.note,
+        tags = excluded.tags,
+        updated_at = excluded.updated_at
+    `, [accountToken, userId, cleanNote, JSON.stringify(cleanTags), now]);
+    return { user_id: userId, note: cleanNote, tags: cleanTags, updated_at: now };
+  }
+
   getUserById(accountToken, userId) {
     if (!accountToken || !userId) return null;
     const row = this._queryOne('SELECT * FROM users WHERE account_token = ? AND user_id = ?', [accountToken, userId]);
-    return row ? this._parseUserRow(row) : null;
+    if (!row) return null;
+    const parsed = this._parseUserRow(row);
+    const nInfo = this.getUserNote(accountToken, userId);
+    return {
+      ...parsed,
+      private_note: nInfo.note || '',
+      private_tags: nInfo.tags || [],
+      note_updated_at: nInfo.updated_at || null,
+    };
   }
 
   getAllUsers(accountToken) {
@@ -4316,6 +4420,8 @@ class WakieDB {
     this._run('DELETE FROM watch_activities WHERE account_token = ?', [accountToken]);
     this._run('DELETE FROM watch_sessions WHERE account_token = ?', [accountToken]);
     this._run('DELETE FROM watch_users WHERE account_token = ?', [accountToken]);
+    this._run('DELETE FROM user_notes WHERE account_token = ?', [accountToken]);
+    this._run('DELETE FROM fave_events WHERE account_token = ?', [accountToken]);
     this._run('DELETE FROM app_accounts WHERE token = ?', [accountToken]);
   }
 

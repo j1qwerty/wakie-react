@@ -239,6 +239,7 @@ app.get('/users', (req, res) => {
     (tracker.getAvatarUsersSummary() || []).map((a) => [a.user_id, a])
   );
   const watchMap = tracker.getWatchUsersMap();
+  const notesMap = tracker.db.getUserNotesMap(tracker.getActiveAccount());
   const profilesMap = new Map(
     tracker.db._queryAll(
       'SELECT user_id, about, stats, fetched_at FROM user_profiles WHERE account_token = ?',
@@ -256,6 +257,7 @@ app.get('/users', (req, res) => {
     const bHist = bioMap[u.user_id];
     const aInfo = avatarSummary.get(u.user_id);
     const pInfo = profilesMap.get(u.user_id);
+    const nInfo = notesMap.get(u.user_id);
     return {
       ...u,
       bio: u.bio || pInfo?.about || '',
@@ -267,6 +269,9 @@ app.get('/users', (req, res) => {
       profile_fetched_at: pInfo?.fetched_at || null,
       profile_stats: pInfo?.stats || null,
       is_watching: Boolean(watchMap[u.user_id]),
+      private_note: nInfo?.note || '',
+      private_tags: nInfo?.tags || [],
+      note_updated_at: nInfo?.updated_at || null,
     };
   });
 
@@ -277,6 +282,8 @@ app.get('/users', (req, res) => {
       (u.user_id || '').toLowerCase().includes(s) ||
       (u.country || '').toLowerCase().includes(s) ||
       (u.bio || '').toLowerCase().includes(s) ||
+      (u.private_note || '').toLowerCase().includes(s) ||
+      (u.private_tags || []).some((t) => t.toLowerCase().includes(s)) ||
       u.previous_names.some((pn) => pn.toLowerCase().includes(s))
     );
   }
@@ -314,6 +321,20 @@ app.post('/users/history/refresh', async (req, res) => {
     const r = { ok: false, error: e.code || 'request_failed', message: e.message };
     sendJson(res, r, apiErrorStatus(r));
   }
+});
+
+app.get('/users/note', (req, res) => {
+  const { user_id } = req.query;
+  if (!user_id) return sendJson(res, { error: 'user_id required' }, 400);
+  sendJson(res, { ok: true, ...tracker.getUserNote(user_id) });
+});
+
+app.post('/users/note', (req, res) => {
+  const { user_id, note, tags } = req.body || {};
+  if (!user_id) return sendJson(res, { error: 'user_id required' }, 400);
+  const result = tracker.setUserNote(user_id, { note, tags });
+  if (!result.ok) return sendJson(res, result, apiErrorStatus(result));
+  sendJson(res, result);
 });
 
 app.get('/bio_history', (req, res) => {

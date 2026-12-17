@@ -127,6 +127,15 @@ export function UsersPage() {
     fetchStatus();
   };
 
+  const handleNoteUpdated = (userId, noteFields) => {
+    setUsers((prev) =>
+      prev.map((u) => (u.user_id === userId ? { ...u, ...noteFields } : u))
+    );
+    setHistoryUsers((prev) =>
+      prev.map((u) => (u.user_id === userId ? { ...u, ...noteFields } : u))
+    );
+  };
+
   const handleRefreshHistoryCard = async (userId) => {
     if (!userId || refreshingIds[userId]) return;
     setRefreshingIds((prev) => ({ ...prev, [userId]: true }));
@@ -161,6 +170,7 @@ export function UsersPage() {
       if (historyFilter === 'pics' && Number(u.avatar_versions || 0) <= 1) return false;
       if (historyFilter === 'bios' && Number(u.bio_changes || 0) === 0) return false;
       if (historyFilter === 'has_bio' && !u.bio && (u.bio_history || []).length === 0) return false;
+      if (historyFilter === 'has_notes' && !u.private_note && (u.private_tags || []).length === 0) return false;
       if (historyFilter === 'cached' && !u.profile_cached) return false;
       if (!q) return true;
       const langs = (u.languages || []).map((l) => l.title_en || l.title || l.code).join(' ').toLowerCase();
@@ -169,6 +179,8 @@ export function UsersPage() {
         (u.user_id || '').toLowerCase().includes(q) ||
         (u.country || '').toLowerCase().includes(q) ||
         (u.bio || '').toLowerCase().includes(q) ||
+        (u.private_note || '').toLowerCase().includes(q) ||
+        (u.private_tags || []).some((t) => t.toLowerCase().includes(q)) ||
         langs.includes(q) ||
         (u.previous_names || []).some((n) => n.toLowerCase().includes(q)) ||
         (u.bio_history || []).some((b) => (b.bio || '').toLowerCase().includes(q))
@@ -342,6 +354,7 @@ export function UsersPage() {
                 { id: 'pics', label: `Pic changed (${historyUsers.filter((u) => u.avatar_versions > 1).length})` },
                 { id: 'bios', label: `Bio changed (${historyUsers.filter((u) => u.bio_changes > 0).length})` },
                 { id: 'has_bio', label: `Has bio (${historyUsers.filter((u) => u.bio || (u.bio_history || []).length > 0).length})` },
+                { id: 'has_notes', label: `🏷 Notes/Tags (${historyUsers.filter((u) => u.private_note || (u.private_tags || []).length > 0).length})` },
                 { id: 'cached', label: `Profile cached (${historyUsers.filter((u) => u.profile_cached).length})` },
               ].map((pill) => (
                 <button
@@ -392,6 +405,7 @@ export function UsersPage() {
                   onFavoriteChange={handleFavoriteChange}
                   onWatchChange={handleWatchChange}
                   onPreviewImage={setPreviewImage}
+                  onNoteUpdated={handleNoteUpdated}
                 />
               ))}
               {visibleHistory.length < filteredAndSortedHistory.length && (

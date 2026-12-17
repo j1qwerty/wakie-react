@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { Avatar, Badge, Button, FavoriteStarButton, WatchEyeButton } from '../ui';
+import { usersApi } from '../../services/api';
 
 const fmtDateTime = (s) => {
   if (!s) return '—';
@@ -22,8 +23,39 @@ export function UserHistoryCard({
   onFavoriteChange,
   onWatchChange,
   onPreviewImage,
+  onNoteUpdated,
 }) {
   const [expanded, setExpanded] = useState(false);
+  const [editingNote, setEditingNote] = useState(false);
+  const [noteDraft, setNoteDraft] = useState(user.private_note || '');
+  const [tagsDraft, setTagsDraft] = useState(Array.isArray(user.private_tags) ? user.private_tags.join(', ') : '');
+  const [savingNote, setSavingNote] = useState(false);
+  const [noteError, setNoteError] = useState('');
+
+  useEffect(() => {
+    setNoteDraft(user.private_note || '');
+    setTagsDraft(Array.isArray(user.private_tags) ? user.private_tags.join(', ') : '');
+  }, [user.private_note, user.private_tags]);
+
+  const handleSaveNote = async (e) => {
+    e?.preventDefault();
+    if (savingNote) return;
+    setSavingNote(true);
+    setNoteError('');
+    try {
+      const res = await usersApi.saveNote(user.user_id, noteDraft, tagsDraft);
+      onNoteUpdated?.(user.user_id, {
+        private_note: res.note || '',
+        private_tags: res.tags || [],
+        note_updated_at: res.updated_at || null,
+      });
+      setEditingNote(false);
+    } catch (err) {
+      setNoteError(err.message || 'Failed to save note');
+    } finally {
+      setSavingNote(false);
+    }
+  };
 
   const wakieLastSeen = user.wakie_last_seen || null;
   const appLastSeen = user.last_seen || null;
@@ -151,6 +183,67 @@ export function UserHistoryCard({
             >
               Open Full Profile Page →
             </Link>
+          </div>
+
+          {/* Private Local Notes & Tags (#21) */}
+          <div className="bg-violet-50/60 border border-violet-200 rounded-lg p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-semibold text-violet-900">
+                Private Notes &amp; Tags (Local only)
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingNote((v) => !v)}
+                className="text-xs font-medium text-violet-700 hover:text-violet-900 underline cursor-pointer"
+              >
+                {editingNote ? 'Cancel' : (user.private_note || (user.private_tags || []).length > 0 ? 'Edit note / tags' : '+ Add note or tag')}
+              </button>
+            </div>
+
+            {editingNote ? (
+              <form onSubmit={handleSaveNote} className="space-y-2">
+                <input
+                  type="text"
+                  value={tagsDraft}
+                  onChange={(e) => setTagsDraft(e.target.value)}
+                  placeholder="Comma-separated tags (e.g., alt account, met in X club)"
+                  className="w-full px-2.5 py-1.5 text-xs border border-violet-300 rounded-lg bg-white text-gray-800 focus:outline-none focus:ring-2 focus:ring-violet-400"
+                />
+                <textarea
+                  rows={2}
+                  value={noteDraft}
+                  onChange={(e) => setNoteDraft(e.target.value)}
+                  placeholder="Private local note about this user (never sent to Wakie)..."
+                  className="w-full px-2.5 py-1.5 text-xs border border-violet-300 rounded-lg bg-white text-gray-800 focus:outline-none focus:ring-2 focus:ring-violet-400"
+                />
+                {noteError && <p className="text-xs text-red-600">{noteError}</p>}
+                <div className="flex items-center justify-end gap-2">
+                  <Button type="submit" size="sm" variant="primary" loading={savingNote}>
+                    Save Local Note
+                  </Button>
+                </div>
+              </form>
+            ) : (
+              <div className="space-y-1.5">
+                {Array.isArray(user.private_tags) && user.private_tags.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {user.private_tags.map((tag) => (
+                      <span
+                        key={tag}
+                        className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-violet-100 text-violet-800 border border-violet-200"
+                      >
+                        #{tag}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {user.private_note ? (
+                  <p className="text-xs text-gray-800 whitespace-pre-wrap">{user.private_note}</p>
+                ) : (!Array.isArray(user.private_tags) || user.private_tags.length === 0) ? (
+                  <p className="text-xs text-gray-400 italic">No private notes or tags added yet.</p>
+                ) : null}
+              </div>
+            )}
           </div>
 
           {/* Stored Profile Info & Local DB Stats */}

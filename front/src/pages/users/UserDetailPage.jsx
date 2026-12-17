@@ -92,6 +92,11 @@ export function UserDetailPage() {
   const [profileError, setProfileError] = useState(null);
   const [stealthBlocked, setStealthBlocked] = useState(false);
   const [refreshingProfile, setRefreshingProfile] = useState(false);
+  const [editingNote, setEditingNote] = useState(false);
+  const [noteDraft, setNoteDraft] = useState('');
+  const [tagsDraft, setTagsDraft] = useState('');
+  const [savingNote, setSavingNote] = useState(false);
+  const [noteError, setNoteError] = useState('');
 
   const [avatarHistory, setAvatarHistory] = useState(null);
   const [avatarHistoryLoading, setAvatarHistoryLoading] = useState(false);
@@ -170,6 +175,8 @@ export function UserDetailPage() {
       }
 
       setUser(baseUser);
+      setNoteDraft(baseUser?.private_note || '');
+      setTagsDraft(Array.isArray(baseUser?.private_tags) ? baseUser.private_tags.join(', ') : '');
     } catch (err) {
       console.error('Failed to fetch user:', err);
     } finally {
@@ -511,6 +518,27 @@ export function UserDetailPage() {
     }
   };
 
+  const handleSaveDetailNote = async (e) => {
+    e?.preventDefault();
+    if (!userId || savingNote) return;
+    setSavingNote(true);
+    setNoteError('');
+    try {
+      const res = await usersApi.saveNote(userId, noteDraft, tagsDraft);
+      setUser((prev) => (prev ? {
+        ...prev,
+        private_note: res.note || '',
+        private_tags: res.tags || [],
+        note_updated_at: res.updated_at || null,
+      } : prev));
+      setEditingNote(false);
+    } catch (err) {
+      setNoteError(err.message || 'Failed to save note');
+    } finally {
+      setSavingNote(false);
+    }
+  };
+
   const openPicturePreview = (item) => {
     const currentLabel = item.is_current ? 'Current picture' : 'Old picture';
     setPreviewImage({
@@ -725,6 +753,66 @@ export function UserDetailPage() {
             </div>
           )}
         </div>
+      </Card>
+
+      <Card
+        title="Private Notes & Tags (Local only)"
+        actions={(
+          <Button size="sm" variant="ghost" onClick={() => setEditingNote((v) => !v)}>
+            {editingNote ? 'Cancel' : (user.private_note || (user.private_tags || []).length > 0 ? 'Edit' : '+ Add note / tags')}
+          </Button>
+        )}
+      >
+        {editingNote ? (
+          <form onSubmit={handleSaveDetailNote} className="space-y-2.5">
+            <div>
+              <label className="block text-xs font-medium text-gray-600 mb-1">Tags (comma-separated)</label>
+              <input
+                type="text"
+                value={tagsDraft}
+                onChange={(e) => setTagsDraft(e.target.value)}
+                placeholder="e.g., alt account, met in X club"
+                className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-violet-400"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-gray-600 mb-1">Private Note</label>
+              <textarea
+                rows={3}
+                value={noteDraft}
+                onChange={(e) => setNoteDraft(e.target.value)}
+                placeholder="Stored locally in your SQLite database only..."
+                className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-violet-400"
+              />
+            </div>
+            {noteError && <p className="text-xs text-red-600">{noteError}</p>}
+            <div className="flex justify-end">
+              <Button type="submit" size="sm" variant="primary" loading={savingNote}>
+                Save Note &amp; Tags
+              </Button>
+            </div>
+          </form>
+        ) : (
+          <div className="space-y-2">
+            {Array.isArray(user.private_tags) && user.private_tags.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {user.private_tags.map((tag) => (
+                  <span
+                    key={tag}
+                    className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-violet-100 text-violet-800 border border-violet-200"
+                  >
+                    #{tag}
+                  </span>
+                ))}
+              </div>
+            )}
+            {user.private_note ? (
+              <p className="text-sm text-gray-800 whitespace-pre-wrap">{user.private_note}</p>
+            ) : (!Array.isArray(user.private_tags) || user.private_tags.length === 0) ? (
+              <p className="text-xs text-gray-400 italic">No private notes or tags yet — click &ldquo;+ Add note / tags&rdquo; to attach local-only context.</p>
+            ) : null}
+          </div>
+        )}
       </Card>
 
       <Card
