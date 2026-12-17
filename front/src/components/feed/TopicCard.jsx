@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Avatar, Badge, ImageModal, FavoriteStarButton, WatchEyeButton } from '../ui';
+import { Avatar, Badge, ImageModal, FavoriteStarButton, WatchEyeButton, RichText, MentionedUsersStrip } from '../ui';
 import { useApp } from '../../context/AppContext';
 import { topicsApi, resolveWakieImageUrl } from '../../services/api';
 import { ReactionSummaryBar } from './ReactionSummaryBar';
@@ -227,7 +227,10 @@ export function TopicCard({ topic, onClick, onFavoriteChange, onWatchChange, onD
               ))}
             </div>
 
-            <p className="text-gray-700 text-sm line-clamp-3 mb-3">{topic.title}</p>
+            <div className="text-gray-700 text-sm mb-2">
+              <RichText text={topic.title} mentionedUsers={topic.mentioned_users || {}} />
+            </div>
+            <MentionedUsersStrip text={topic.title} mentionedUsers={topic.mentioned_users || {}} />
 
             {attachments.length > 0 && (
               <div className={`grid gap-2 mb-3 ${attachments.length === 1 ? 'grid-cols-1' : 'grid-cols-2 sm:grid-cols-3'}`}>
@@ -301,6 +304,15 @@ export function TopicCard({ topic, onClick, onFavoriteChange, onWatchChange, onD
                   <span aria-hidden="true">{isBookmarked ? '🔖' : '📑'}</span>
                   <span>{isBookmarked ? 'Saved' : 'Save'}</span>
                 </button>
+
+                <Link
+                  to={`/topic/${topic.topic_id}`}
+                  onClick={(e) => e.stopPropagation()}
+                  title={topic.topic_url || `https://wakie.com/topic/${topic.topic_id}`}
+                  className="px-2 py-1 rounded-full border border-gray-200 bg-gray-50 hover:bg-blue-50 hover:border-blue-200 text-gray-600 hover:text-blue-700 text-xs font-medium"
+                >
+                  Topic ↗
+                </Link>
 
                 <button
                   type="button"

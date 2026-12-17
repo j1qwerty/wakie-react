@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Avatar, ImageModal } from '../ui';
+import { Avatar, ImageModal, RichText } from '../ui';
 import { resolveWakieImageUrl } from '../../services/api';
 
 export function MessageBubble({ message, isOwn, showAvatar = true, avatarUrl = '', otherName = 'User' }) {
@@ -83,7 +83,9 @@ export function MessageBubble({ message, isOwn, showAvatar = true, avatarUrl = '
             )}
 
             {displayText && (
-              <p className="text-sm whitespace-pre-wrap break-words">{displayText}</p>
+              <div className="text-sm">
+                <RichText text={displayText} onOwnBubble={isOwn} stopPropagation={false} />
+              </div>
             )}
 
             {showEditHistory && (originalText || (message.edit_history || []).length > 0) && (

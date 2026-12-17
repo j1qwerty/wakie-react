@@ -594,6 +594,14 @@ class WakieDB {
       ['edit_history', 'TEXT']
     ]);
 
+    ensureColumns('keyword_alert_hits', [
+      ['topic_url', 'TEXT']
+    ]);
+
+    ensureColumns('topic_bookmarks', [
+      ['topic_url', 'TEXT']
+    ]);
+
     ensureColumns('topic_likes', [
       ['my_reaction', 'TEXT'],
       ['is_set', 'INTEGER DEFAULT 0']
@@ -2378,13 +2386,14 @@ class WakieDB {
       if (!kw || !lowerTitle.includes(kw)) continue;
       this.db.run(`
         INSERT OR IGNORE INTO keyword_alert_hits(
-          account_token, alert_id, keyword, topic_id, author_id, author_name, topic_title, created_at, detected_at, is_read
-        ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          account_token, alert_id, keyword, topic_id, topic_url, author_id, author_name, topic_title, created_at, detected_at, is_read
+        ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `, [
         accountToken,
         al.id,
         al.keyword,
         topic.topic_id,
+        `https://wakie.com/topic/${topic.topic_id}`,
         topic.author_id || null,
         topic.author_name || null,
         topic.title || '',
@@ -2442,13 +2451,14 @@ class WakieDB {
       if (String(t.title || '').toLowerCase().includes(lowerKw)) {
         this.db.run(`
           INSERT OR IGNORE INTO keyword_alert_hits(
-            account_token, alert_id, keyword, topic_id, author_id, author_name, topic_title, created_at, detected_at, is_read
-          ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+            account_token, alert_id, keyword, topic_id, topic_url, author_id, author_name, topic_title, created_at, detected_at, is_read
+          ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
         `, [
           accountToken,
           alert?.id || null,
           cleanKw,
           t.topic_id,
+          `https://wakie.com/topic/${t.topic_id}`,
           t.author_id || null,
           t.author_name || null,
           t.title || '',
@@ -2503,7 +2513,11 @@ class WakieDB {
       WHERE ${conditions.join(' AND ')}
       ORDER BY h.is_read ASC, h.detected_at DESC, h.id DESC
       LIMIT ?
-    `, params).map((r) => ({ ...r, is_read: Boolean(r.is_read) }));
+    `, params).map((r) => ({
+      ...r,
+      topic_url: r.topic_url || (r.topic_id ? `https://wakie.com/topic/${r.topic_id}` : ''),
+      is_read: Boolean(r.is_read),
+    }));
   }
 
   markKeywordAlertsRead(accountToken, hitIds = null) {
@@ -2598,6 +2612,85 @@ class WakieDB {
       reaction_counters: reactionCounters,
       reaction_avatars: reactionAvatars,
       my_reaction: row.my_reaction || null,
+      topic_url: row.topic_url || (row.topic_id ? `https://wakie.com/topic/${row.topic_id}` : ''),
+    };
+  }
+
+  _extractMentionUserIdsFromTexts(texts = []) {
+    const ids = new Set();
+    const rxAt = /\[([a-f0-9]{24})@[^\]]+\]/gi;
+    const rxUrl = /https?:\/\/(?:www\.)?(?:wakie\.com|wak\.ie)\/(?:user|profile|u)\/([a-f0-9]{16,32})/gi;
+    for (const txt of (texts || [])) {
+      if (!txt || typeof txt !== 'string') continue;
+      let m;
+      rxAt.lastIndex = 0;
+      while ((m = rxAt.exec(txt)) !== null) ids.add(m[1]);
+      rxUrl.lastIndex = 0;
+      while ((m = rxUrl.exec(txt)) !== null) ids.add(m[1]);
+    }
+    return [...ids];
+  }
+
+  getMentionedUsersMap(accountToken, texts = []) {
+    const map = {};
+    if (!accountToken) return map;
+    const ids = this._extractMentionUserIdsFromTexts(texts);
+    if (!ids.length) return map;
+    const placeholders = ids.map(() => '?').join(',');
+    const rows = this._queryAll(
+      `SELECT user_id, name, avatar_url, country, age, last_seen, wakie_last_seen FROM users WHERE account_token = ? AND user_id IN (${placeholders})`,
+      [accountToken, ...ids]
+    );
+    for (const r of rows) {
+      map[r.user_id] = {
+        user_id: r.user_id,
+        name: r.name || 'Unknown',
+        avatar_url: r.avatar_url || '',
+        country: r.country || '',
+        age: r.age || '',
+        last_seen: r.last_seen || null,
+        wakie_last_seen: r.wakie_last_seen || null,
+      };
+    }
+    return map;
+  }
+
+  getTopicByIdFull(accountToken, topicId) {
+    if (!accountToken || !topicId) return null;
+    const liveRow = this._queryOne(`
+      SELECT topics.*, users.topics_found as author_topics, COALESCE(users.is_favorite, 0) as is_favorite,
+        tl.counters as reaction_counters, tl.avatars as reaction_avatars, tl.my_reaction as my_reaction
+      FROM topics
+      LEFT JOIN users ON topics.author_id = users.user_id AND topics.account_token = users.account_token
+      LEFT JOIN topic_likes tl ON topics.topic_id = tl.content_id AND topics.account_token = tl.account_token AND tl.content_type = 'topic'
+      WHERE topics.account_token = ? AND topics.topic_id = ?
+    `, [accountToken, topicId]);
+
+    const snap = this.getTopicBookmarkSnapshot(accountToken, topicId);
+    let topic = liveRow ? this._parseTopicRow(liveRow) : (snap?.topic_snapshot || null);
+    let comments = this.getComments(accountToken, topicId);
+    let fromSnapshot = false;
+    if (comments.length === 0 && snap && Array.isArray(snap.comments_snapshot) && snap.comments_snapshot.length > 0) {
+      comments = snap.comments_snapshot;
+      fromSnapshot = true;
+    }
+
+    if (topic) {
+      topic.topic_url = topic.topic_url || `https://wakie.com/topic/${topicId}`;
+    }
+
+    return {
+      found: Boolean(topic),
+      topic,
+      comments,
+      from_snapshot: fromSnapshot,
+      bookmark: snap ? {
+        bookmarked_at: snap.bookmarked_at,
+        comments_count: snap.comments_count,
+        note: snap.note || '',
+        topic_url: snap.topic_url || `https://wakie.com/topic/${topicId}`,
+      } : null,
+      topic_url: `https://wakie.com/topic/${topicId}`,
     };
   }
 
@@ -4770,9 +4863,10 @@ class WakieDB {
 
     this._run(`
       INSERT INTO topic_bookmarks(
-        account_token, topic_id, note, topic_snapshot, comments_snapshot, comments_count, bookmarked_at, updated_at
-      ) VALUES(?, ?, ?, ?, ?, ?, ?, ?)
+        account_token, topic_id, topic_url, note, topic_snapshot, comments_snapshot, comments_count, bookmarked_at, updated_at
+      ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(account_token, topic_id) DO UPDATE SET
+        topic_url = COALESCE(excluded.topic_url, topic_bookmarks.topic_url),
         note = excluded.note,
         topic_snapshot = COALESCE(excluded.topic_snapshot, topic_bookmarks.topic_snapshot),
         comments_snapshot = excluded.comments_snapshot,
@@ -4781,6 +4875,7 @@ class WakieDB {
     `, [
       accountToken,
       topicId,
+      `https://wakie.com/topic/${topicId}`,
       cleanNote,
       topicObj ? JSON.stringify(topicObj) : null,
       JSON.stringify(snapComments),
@@ -4790,6 +4885,7 @@ class WakieDB {
     ]);
     return {
       topic_id: topicId,
+      topic_url: `https://wakie.com/topic/${topicId}`,
       bookmarked: true,
       bookmarked_at: bookmarkedAt,
       updated_at: now,
@@ -4848,6 +4944,7 @@ class WakieDB {
       }
       return {
         ...base,
+        topic_url: r.topic_url || base.topic_url || `https://wakie.com/topic/${r.tb_topic_id}`,
         is_bookmarked: true,
         bookmarked_at: r.tb_bookmarked_at || null,
         bookmark_note: r.tb_note || '',

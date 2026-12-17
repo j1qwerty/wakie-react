@@ -115,8 +115,24 @@ app.get('/topics', (req, res) => {
     const map = tracker.getCurrentAvatarMap();
     applyAvatarUrls(saved.topics, ['author_id'], map);
     const watchMap = tracker.getWatchUsersMap();
+    const activeKeywords = tracker.getActiveAlertKeywords();
+    const mentionedUsers = tracker.getMentionedUsersMap(saved.topics.map((t) => t.title || ''));
+    Object.values(mentionedUsers).forEach((mu) => {
+      const av = mu.user_id ? map[mu.user_id] : null;
+      if (av) mu.avatar_url = typeof av === 'string' ? av : (av.url || av.avatar_url || mu.avatar_url);
+    });
     for (const t of saved.topics) {
+      t.topic_url = t.topic_url || `https://wakie.com/topic/${t.topic_id}`;
       t.is_watching = Boolean(t.author_id && watchMap[t.author_id]);
+      if (activeKeywords.length > 0 && t.title) {
+        const lower = String(t.title).toLowerCase();
+        t.matched_keywords = activeKeywords
+          .filter((k) => lower.includes(String(k.keyword || '').toLowerCase()))
+          .map((k) => ({ keyword: k.keyword, highlight_color: k.highlight_color || 'amber' }));
+      } else {
+        t.matched_keywords = [];
+      }
+      t.mentioned_users = mentionedUsers;
     }
     return sendJson(res, {
       topics: saved.topics,
@@ -158,7 +174,13 @@ app.get('/topics', (req, res) => {
   const watchMap = tracker.getWatchUsersMap();
   const bookmarkMap = tracker.getTopicBookmarkMap();
   const activeKeywords = tracker.getActiveAlertKeywords();
+  const mentionedUsers = tracker.getMentionedUsersMap(topics.map((t) => t.title || ''));
+  Object.values(mentionedUsers).forEach((mu) => {
+    const av = mu.user_id ? map[mu.user_id] : null;
+    if (av) mu.avatar_url = typeof av === 'string' ? av : (av.url || av.avatar_url || mu.avatar_url);
+  });
   for (const t of topics) {
+    t.topic_url = t.topic_url || `https://wakie.com/topic/${t.topic_id}`;
     t.is_watching = Boolean(t.author_id && watchMap[t.author_id]);
     const bm = bookmarkMap[t.topic_id];
     t.is_bookmarked = Boolean(bm);
@@ -174,6 +196,7 @@ app.get('/topics', (req, res) => {
     } else {
       t.matched_keywords = [];
     }
+    t.mentioned_users = mentionedUsers;
   }
 
   sendJson(res, {
@@ -183,6 +206,44 @@ app.get('/topics', (req, res) => {
     limit: limitVal,
     has_more: hasMore
   });
+});
+
+app.get('/topic', async (req, res) => {
+  const { topic_id, fetch } = req.query;
+  if (!topic_id) return sendJson(res, { error: 'topic_id required' }, 400);
+  try {
+    const detail = await tracker.getTopicDetail(topic_id, {
+      fetchIfMissing: fetch === '1' || fetch === 'true',
+    });
+    const map = tracker.getCurrentAvatarMap();
+    if (detail.topic) {
+      applyAvatarUrl(detail.topic, ['author_id'], map);
+      const bmMap = tracker.getTopicBookmarkMap();
+      const watchMap = tracker.getWatchUsersMap();
+      const activeKeywords = tracker.getActiveAlertKeywords();
+      detail.topic.is_watching = Boolean(detail.topic.author_id && watchMap[detail.topic.author_id]);
+      detail.topic.is_bookmarked = Boolean(bmMap[topic_id]);
+      if (activeKeywords.length > 0 && detail.topic.title) {
+        const lower = String(detail.topic.title).toLowerCase();
+        detail.topic.matched_keywords = activeKeywords
+          .filter((k) => lower.includes(String(k.keyword || '').toLowerCase()))
+          .map((k) => ({ keyword: k.keyword, highlight_color: k.highlight_color || 'amber' }));
+      } else {
+        detail.topic.matched_keywords = [];
+      }
+      detail.topic.mentioned_users = detail.mentioned_users || {};
+    }
+    if (Array.isArray(detail.comments)) {
+      applyAvatarUrls(detail.comments, ['author_id'], map);
+    }
+    Object.values(detail.mentioned_users || {}).forEach((mu) => {
+      const av = mu.user_id ? map[mu.user_id] : null;
+      if (av) mu.avatar_url = typeof av === 'string' ? av : (av.url || av.avatar_url || mu.avatar_url);
+    });
+    sendJson(res, detail);
+  } catch (e) {
+    sendJson(res, { ok: false, error: e.message || 'topic_load_failed' }, 500);
+  }
 });
 
 app.post('/topics/bookmark', (req, res) => {
@@ -1168,9 +1229,17 @@ app.get('/comments', (req, res) => {
       fromSnapshot = true;
     }
   }
-  applyAvatarUrls(comments, ['author_id'], tracker.getCurrentAvatarMap());
+  const map = tracker.getCurrentAvatarMap();
+  applyAvatarUrls(comments, ['author_id'], map);
+  const mentionedUsers = tracker.getMentionedUsersMap(
+    comments.map((c) => `${c.text || ''} ${c.original_text || ''}`)
+  );
+  Object.values(mentionedUsers).forEach((mu) => {
+    const av = mu.user_id ? map[mu.user_id] : null;
+    if (av) mu.avatar_url = typeof av === 'string' ? av : (av.url || av.avatar_url || mu.avatar_url);
+  });
 
-  sendJson(res, { comments, from_snapshot: fromSnapshot, self_user_id: tracker.selfUserId || null });
+  sendJson(res, { comments, from_snapshot: fromSnapshot, mentioned_users: mentionedUsers, self_user_id: tracker.selfUserId || null });
 });
 
 app.post('/comments/create', async (req, res) => {

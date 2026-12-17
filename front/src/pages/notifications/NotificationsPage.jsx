@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { notificationsApi } from '../../services/api';
-import { Avatar, Badge, Button, Card, EmptyState, Input, PageLoader, Tabs } from '../../components/ui';
+import { Avatar, Badge, Button, Card, EmptyState, Input, PageLoader, Tabs, RichText } from '../../components/ui';
 
 const TYPE_LABELS = {
   goto_topic: 'Mention',
@@ -215,9 +215,24 @@ export function NotificationsPage() {
                     )}
                     <span className="text-xs text-gray-400">{formatDate(n.created_at)}</span>
                   </div>
-                  <p className="text-sm text-gray-700 mt-1 whitespace-pre-wrap break-words">
-                    {n.text || '—'}
-                  </p>
+                  <div className="text-sm text-gray-700 mt-1">
+                    <RichText text={n.text || '—'} stopPropagation={false} />
+                  </div>
+                  {n.topic_id && (
+                    <div className="mt-1.5 flex items-center gap-3 text-xs">
+                      <Link to={`/topic/${n.topic_id}${n.comment_id ? `?comment=${n.comment_id}` : ''}`} className="text-blue-600 hover:underline font-medium">
+                        Open Topic →
+                      </Link>
+                      <a
+                        href={`https://wakie.com/topic/${n.topic_id}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-gray-500 hover:text-gray-800 underline"
+                      >
+                        wakie.com ↗
+                      </a>
+                    </div>
+                  )}
                 </div>
               </div>
             </Card>

@@ -1838,6 +1838,42 @@ class WakieTracker {
     return this.db.getActiveAlertKeywords(this.getActiveAccount());
   }
 
+  getMentionedUsersMap(texts = []) {
+    return this.db.getMentionedUsersMap(this.getActiveAccount(), texts);
+  }
+
+  async getTopicDetail(topicId, { fetchIfMissing = false } = {}) {
+    const accountToken = this.getActiveAccount();
+    if (!accountToken || !topicId) return { ok: false, error: 'topic_id_required' };
+    let detail = this.db.getTopicByIdFull(accountToken, topicId);
+
+    if ((!detail?.found) && fetchIfMissing && this.isConnected && this.ws) {
+      const attempts = [
+        { action: 'feed.get_card', content: { id: topicId } },
+        { action: 'topic.get', content: { id: topicId } },
+        { action: 'topic.get', content: { topic_id: topicId } },
+      ];
+      try {
+        const res = await this._tryApiActions(attempts);
+        if (res.ok && res.response?.content) {
+          const raw = res.response.content;
+          const cardObj = raw.content && typeof raw.content === 'object' ? raw.content : raw;
+          if (cardObj && (cardObj.id || cardObj.topic_id)) {
+            feedModule.parseSingleTopic(this, cardObj, 'live');
+          }
+        }
+      } catch {}
+      detail = this.db.getTopicByIdFull(accountToken, topicId);
+    }
+
+    const texts = [
+      detail?.topic?.title || '',
+      ...(detail?.comments || []).map((c) => `${c.text || ''} ${c.original_text || ''}`),
+    ];
+    const mentionedUsers = this.db.getMentionedUsersMap(accountToken, texts);
+    return { ok: true, ...detail, mentioned_users: mentionedUsers };
+  }
+
   getUsersForApi() {
     return this.db.getAllUsers(this.activeAccountToken);
   }

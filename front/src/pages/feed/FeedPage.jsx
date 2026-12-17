@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useApp } from '../../context/AppContext';
 import { topicsApi, connectionApi, alertsApi } from '../../services/api';
 import { TopicCard } from '../../components/feed';
+import { Link } from 'react-router-dom';
 import { Button, Input, Tabs, PageLoader, EmptyState } from '../../components/ui';
 
 const todayLocalYmd = () => {
@@ -607,14 +608,32 @@ export function FeedPage() {
             <div className="bg-white border border-amber-200 rounded-lg divide-y divide-gray-100 max-h-48 overflow-y-auto">
               {alertHits.slice(0, 20).map((hit) => (
                 <div key={hit.id} className={`px-3 py-2 text-xs flex items-center justify-between gap-2 ${!hit.is_read ? 'bg-amber-50/50' : ''}`}>
-                  <div className="min-w-0 flex-1">
-                    <span className="inline-block px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-semibold mr-1.5">
+                  <div className="min-w-0 flex-1 flex items-center gap-1.5 flex-wrap">
+                    <span className="inline-block px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-semibold">
                       {hit.keyword}
                     </span>
-                    <span className="font-medium text-gray-800">{hit.author_name || 'Unknown'}:</span>{' '}
-                    <span className="text-gray-700">{hit.topic_title}</span>
+                    <Link
+                      to={`/topic/${hit.topic_id}`}
+                      className="text-blue-700 hover:underline font-medium truncate"
+                    >
+                      <span className="text-gray-800">{hit.author_name || 'Unknown'}:</span>{' '}
+                      {hit.topic_title}
+                    </Link>
                   </div>
-                  {!hit.is_read && <span className="px-1.5 py-0.5 rounded bg-red-100 text-red-700 text-[10px] font-semibold shrink-0">NEW</span>}
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {hit.topic_url && (
+                      <a
+                        href={hit.topic_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[11px] text-gray-500 hover:text-blue-700 underline"
+                        title={hit.topic_url}
+                      >
+                        Wakie ↗
+                      </a>
+                    )}
+                    {!hit.is_read && <span className="px-1.5 py-0.5 rounded bg-red-100 text-red-700 text-[10px] font-semibold">NEW</span>}
+                  </div>
                 </div>
               ))}
             </div>

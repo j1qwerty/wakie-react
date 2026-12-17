@@ -240,7 +240,7 @@ export function SearchPage() {
                 {section.id === 'topics' && section.items.map((t) => (
                   <div
                     key={`tp-${t.topic_id}`}
-                    onClick={() => navigate(t.author_id ? `/users/${t.author_id}` : '/')}
+                    onClick={() => navigate(`/topic/${t.topic_id}`)}
                     className="py-2.5 flex items-start gap-3 hover:bg-gray-50 px-2 rounded cursor-pointer"
                   >
                     <Avatar src={t.avatar_url} name={t.author_name} size="sm" />
@@ -250,6 +250,17 @@ export function SearchPage() {
                         <Badge variant="default" size="sm">{t.feed_type}</Badge>
                         {t.deleted && <Badge variant="danger" size="sm">Deleted</Badge>}
                         <span className="text-[11px] text-gray-400">{fmtDateTime(t.created_at || t.fetched_at)}</span>
+                        {t.topic_url && (
+                          <a
+                            href={t.topic_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            className="text-[11px] text-blue-600 hover:underline ml-auto"
+                          >
+                            wakie.com ↗
+                          </a>
+                        )}
                       </div>
                       <p className="text-sm text-gray-900 mt-0.5 whitespace-pre-wrap">{t.title}</p>
                     </div>
@@ -259,7 +270,7 @@ export function SearchPage() {
                 {section.id === 'comments' && section.items.map((c) => (
                   <div
                     key={`cm-${c.comment_id}`}
-                    onClick={() => navigate(c.author_id ? `/users/${c.author_id}` : '/')}
+                    onClick={() => navigate(c.topic_id ? `/topic/${c.topic_id}?comment=${c.comment_id}` : (c.author_id ? `/users/${c.author_id}` : '/'))}
                     className="py-2.5 flex items-start gap-3 hover:bg-gray-50 px-2 rounded cursor-pointer"
                   >
                     <Avatar src={c.avatar_url} name={c.author_name} size="sm" />

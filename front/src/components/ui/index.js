@@ -10,3 +10,4 @@ export { Tabs } from './Tabs';
 export { EmptyState } from './EmptyState';
 export { FavoriteStarButton } from './FavoriteStarButton';
 export { WatchEyeButton } from './WatchEyeButton';
+export { RichText, MentionedUsersStrip, extractMentionedUsersList } from './RichText';

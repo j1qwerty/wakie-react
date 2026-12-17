@@ -89,6 +89,8 @@ export const searchApi = {
 
 export const topicsApi = {
   get: (params = {}) => api.get('/topics', params),
+  getDetail: (topicId, fetchIfMissing = false) =>
+    api.get('/topic', { topic_id: topicId, ...(fetchIfMissing ? { fetch: '1' } : {}) }),
   create: (title, languageCode = 'en') => api.post('/topics/create', { title, language_code: languageCode }),
   remove: (topicId) => api.post('/topics/delete', { topic_id: topicId }),
   setBookmark: (topicId, bookmarked = true, note = '') =>

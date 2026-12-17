@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { Avatar, Badge, Button, Modal, PageLoader } from '../ui';
+import { Avatar, Badge, Button, Modal, PageLoader, RichText, MentionedUsersStrip } from '../ui';
 import { topicsApi } from '../../services/api';
 import { getReactionMeta } from '../../utils/reactions';
 import { ReactionSummaryBar } from './ReactionSummaryBar';
@@ -43,6 +43,7 @@ export function TopicCommentsModal({
   const [replyingTo, setReplyingTo] = useState(null);
   const [actionMsg, setActionMsg] = useState(null); // { type: 'ok'|'err', text }
   const [fromSnapshot, setFromSnapshot] = useState(false);
+  const [mentionedUsers, setMentionedUsers] = useState(topic?.mentioned_users || {});
   const [reactingCommentId, setReactingCommentId] = useState(null);
   const [reactorsModal, setReactorsModal] = useState(null); // { title, users }
   const [moderationReasons, setModerationReasons] = useState([]);
@@ -63,6 +64,9 @@ export function TopicCommentsModal({
       const dbResp = await topicsApi.getComments(topic.topic_id);
       setCommentsList(dbResp.comments || []);
       setFromSnapshot(Boolean(dbResp.from_snapshot));
+      if (dbResp.mentioned_users) {
+        setMentionedUsers((prev) => ({ ...(topic?.mentioned_users || {}), ...prev, ...dbResp.mentioned_users }));
+      }
 
       if (connected) {
         const liveResp = await topicsApi.loadComments(topic.topic_id, null, 50, true);
@@ -246,11 +250,32 @@ export function TopicCommentsModal({
                 <span className="font-semibold text-gray-900 truncate">{topic.author_name}</span>
                 {isOwnTopic && <Badge variant="success" size="sm">My Topic</Badge>}
               </div>
-              <Button size="sm" variant="ghost" onClick={loadComments} loading={loadingComments}>
-                Refresh
-              </Button>
+              <div className="flex items-center gap-1.5">
+                <Link
+                  to={`/topic/${topic.topic_id}`}
+                  onClick={onClose}
+                  className="text-xs font-medium text-blue-600 hover:underline px-2 py-1"
+                >
+                  Open Topic Page →
+                </Link>
+                <a
+                  href={topic.topic_url || `https://wakie.com/topic/${topic.topic_id}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-xs text-gray-500 hover:text-gray-800 px-1.5 py-1"
+                  title="Open on wakie.com"
+                >
+                  ↗
+                </a>
+                <Button size="sm" variant="ghost" onClick={loadComments} loading={loadingComments}>
+                  Refresh
+                </Button>
+              </div>
             </div>
-            <p className="text-gray-700 text-sm mt-1 mb-2 whitespace-pre-wrap">{topic.title}</p>
+            <div className="text-gray-700 text-sm mt-1 mb-2">
+              <RichText text={topic.title} mentionedUsers={mentionedUsers} stopPropagation={false} />
+              <MentionedUsersStrip text={topic.title} mentionedUsers={mentionedUsers} />
+            </div>
 
             {attachments.length > 0 && (
               <div className="flex flex-wrap gap-2 mb-3">
@@ -434,7 +459,9 @@ export function TopicCommentsModal({
                       </button>
                     )}
 
-                    <p className="text-sm text-gray-800 whitespace-pre-wrap break-words">{comment.text || comment.original_text}</p>
+                    <div className="text-sm text-gray-800">
+                      <RichText text={comment.text || comment.original_text} mentionedUsers={mentionedUsers} stopPropagation={false} />
+                    </div>
 
                     {expandedEditIds[comment.comment_id] && (comment.original_text || (comment.edit_history || []).length > 0) && (
                       <div className="mt-2 p-2 rounded bg-white border border-red-200 text-xs text-gray-600 space-y-1">
