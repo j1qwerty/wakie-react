@@ -513,7 +513,7 @@ export function FeedPage() {
       </div>
 
       {/* Sticky Tabs & Feed Actions */}
-      <div className="sticky top-[98px] lg:top-[53px] z-20 bg-gray-100 border-b border-gray-200 py-2.5 -mx-4 px-4 space-y-2">
+      <div className="sticky top-[53px] z-20 bg-gray-100 border-b border-gray-200 py-2.5 -mx-4 px-4 space-y-2">
         <Tabs
           tabs={feedTabs}
           activeTab={feedType}

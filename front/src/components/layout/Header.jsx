@@ -3,21 +3,6 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { Avatar } from '../ui';
 
-const navItems = [
-  {
-    path: '/',
-    label: 'Feed',
-  },
-  {
-    path: '/visitors',
-    label: 'Visitors',
-  },
-  {
-    path: '/notifications',
-    label: 'Notifications',
-  },
-];
-
 const SYNC_LABELS = {
   visitors_history: 'visitors history',
   faves: 'faves',
@@ -351,53 +336,6 @@ export function Header() {
           </div>
         </div>
       </div>
-
-      {/* Navigation row */}
-      <nav className="lg:hidden px-4 py-2 flex items-center gap-1 overflow-x-auto">
-        {navItems.map((item) => {
-          const isActive = location.pathname === item.path;
-          return (
-            <Link
-              key={item.path}
-              to={item.path}
-              className={`
-                px-3 py-1.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap
-                ${isActive
-                  ? 'bg-blue-100 text-blue-700'
-                  : 'text-gray-600 hover:bg-gray-100'
-                }
-              `}
-            >
-              {item.label}
-              {item.path === '/' && stats.new_topics_count > 0 && (
-                <span className="ml-1.5 text-xs bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded-full">
-                  {stats.new_topics_count}
-                </span>
-              )}
-              {item.path === '/chats' && chatUnreadCount > 0 && (
-                <span className="ml-1.5 text-xs bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded-full">
-                  {chatUnreadCount}
-                </span>
-              )}
-              {item.path === '/visitors' && stats.new_visitors_count > 0 && (
-                <span className="ml-1.5 text-xs bg-purple-100 text-purple-700 px-1.5 py-0.5 rounded-full">
-                  {stats.new_visitors_count}
-                </span>
-              )}
-              {item.path === '/notifications' && notificationsUnreadCount > 0 && (
-                <span className="ml-1.5 text-xs bg-red-100 text-red-700 px-1.5 py-0.5 rounded-full">
-                  {notificationsUnreadCount}
-                </span>
-              )}
-              {item.path === '/watch' && stats.watch_users_count > 0 && (
-                <span className="ml-1.5 text-xs bg-cyan-100 text-cyan-700 px-1.5 py-0.5 rounded-full">
-                  {stats.watch_users_count}
-                </span>
-              )}
-            </Link>
-          );
-        })}
-      </nav>
     </header>
   );
 }
