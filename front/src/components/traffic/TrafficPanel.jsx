@@ -4,6 +4,7 @@ import { trafficApi } from '../../services/api';
 export default function TrafficPanel({ autoRefresh = true, maxItems = 100 }) {
     const [logs, setLogs] = useState([]);
     const [filter, setFilter] = useState('All');
+    const [viewTab, setViewTab] = useState('all');
     const [isPaused, setIsPaused] = useState(false);
     const [selectedLogs, setSelectedLogs] = useState(new Set());
     const [copySuccess, setCopySuccess] = useState('');
@@ -30,7 +31,7 @@ export default function TrafficPanel({ autoRefresh = true, maxItems = 100 }) {
                         log.type?.toLowerCase() === 'received' ? 'received' :
                             log.type?.toLowerCase() || log.type
                 }));
-                setLogs(normalized.slice(-maxItems));
+                setLogs(normalized.slice(0, maxItems));
             }
         } catch (error) {
             console.error('Failed to fetch traffic:', error);
@@ -47,6 +48,13 @@ export default function TrafficPanel({ autoRefresh = true, maxItems = 100 }) {
         if (a.includes('feed.my') || a.includes('user_topic') || a.includes('my_topic')) return 'my_topics';
         return 'other';
     };
+
+    const featureLabel = (action) => ({
+        chat: 'Chat', feed_live: 'Live feed', feed_personal: 'Personal feed', my_topics: 'My Topics', other: 'Other / system', unknown: 'Other / system',
+    }[getFeatureType(action)]);
+    const visibleLogs = viewTab === 'all'
+        ? logs
+        : [...logs].sort((a, b) => featureLabel(a.action).localeCompare(featureLabel(b.action)));
 
     // Feature-based border colors
     const getFeatureBorderColor = (action) => {
@@ -176,6 +184,10 @@ export default function TrafficPanel({ autoRefresh = true, maxItems = 100 }) {
             <div className="flex items-center justify-between px-3 py-2 border-b border-gray-200 bg-gray-50 flex-wrap gap-2">
                 <h3 className="font-semibold text-gray-800 text-sm">WebSocket Traffic</h3>
                 <div className="flex items-center gap-2 flex-wrap">
+                    <div className="inline-flex rounded border border-gray-300 overflow-hidden">
+                        <button onClick={() => setViewTab('all')} className={`text-xs px-2 py-1 ${viewTab === 'all' ? 'bg-blue-600 text-white' : 'bg-white text-gray-600'}`}>All data</button>
+                        <button onClick={() => setViewTab('categories')} className={`text-xs px-2 py-1 ${viewTab === 'categories' ? 'bg-blue-600 text-white' : 'bg-white text-gray-600'}`}>Color categories</button>
+                    </div>
                     {selectedLogs.size > 0 && (
                         <>
                             <button
@@ -200,6 +212,9 @@ export default function TrafficPanel({ autoRefresh = true, maxItems = 100 }) {
                         <option value="All">All</option>
                         <option value="sent">Sent</option>
                         <option value="received">Received</option>
+                        <option value="system">System</option>
+                        <option value="error">Errors</option>
+                        <option value="push">Push events</option>
                     </select>
                     <button
                         onClick={() => setIsPaused(!isPaused)}
@@ -250,7 +265,7 @@ export default function TrafficPanel({ autoRefresh = true, maxItems = 100 }) {
                             </span>
                         </div>
 
-                        {logs.map((log, index) => (
+                        {visibleLogs.map((log, index) => (
                             <div
                                 key={log.id || index}
                                 className={`rounded border p-2 text-xs ${getTypeColor(log.type)} ${getFeatureBorderColor(log.action)} ${selectedLogs.has(index) ? 'ring-2 ring-blue-400' : ''}`}
@@ -267,10 +282,12 @@ export default function TrafficPanel({ autoRefresh = true, maxItems = 100 }) {
                                             {log.type === 'sent' ? '➤ SENT' : '◄ RECEIVED'}
                                         </span>
                                         {getFeatureBadge(log.action)}
+                                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/70 text-gray-600">{log.type?.toUpperCase()}</span>
                                     </div>
                                     <div className="flex items-center gap-1">
                                         <span className="text-gray-400 text-[10px]">
-                                            {log.timestamp ? new Date(log.timestamp).toLocaleTimeString() : ''}
+                                            {log.timestamp ? new Date(log.timestamp).toLocaleTimeString([], { hour12: false }) : log.time || ''}
+                                            {Number.isFinite(log.latency_ms) && <span className="ml-1">· {log.latency_ms} ms</span>}
                                         </span>
                                         <button
                                             onClick={() => copyOne(log)}

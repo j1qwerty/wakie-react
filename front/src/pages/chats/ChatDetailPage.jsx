@@ -278,6 +278,10 @@ export function ChatDetailPage() {
     setLoadAllProgress('Starting...');
 
     try {
+      // Reveal the full local history first. The server cursor then continues
+      // from the oldest item already stored, fetching only history older than it.
+      displayLimitRef.current = Math.max(displayLimitRef.current, totalMessages, pageSize);
+      await fetchChatData(true, 0);
       let cursor = oldestStoredMessageIdRef.current;
       let iteration = 0;
       let totalInDb = totalMessages;

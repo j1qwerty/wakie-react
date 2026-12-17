@@ -37,6 +37,8 @@ export function SettingsPage() {
     stealthUpdating,
     setStealthMode,
     connected,
+    wsTrafficEnabled,
+    setWsTrafficEnabled,
     refresh,
     fetchStatus,
     fetchAccounts,
@@ -704,6 +706,16 @@ export function SettingsPage() {
             )}
           </div>
         </div>
+      </Card>
+
+      <Card title="WebSocket traffic panel">
+        <label className="flex items-start gap-3 text-sm text-gray-700 cursor-pointer">
+          <input type="checkbox" checked={wsTrafficEnabled} onChange={(e) => setWsTrafficEnabled(e.target.checked)} className="mt-1" />
+          <span>
+            <span className="block font-medium">Show live WebSocket traffic on the right (desktop)</span>
+            <span className="block text-xs text-gray-500 mt-1">Shows timestamps, request/response timing, sent and received tags, and color-coded traffic categories. The panel is hidden on smaller screens.</span>
+          </span>
+        </label>
       </Card>
         </>
       )}

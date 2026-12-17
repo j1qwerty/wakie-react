@@ -42,6 +42,7 @@ class WakieTracker {
     this.failedApiLog = [];
     this._sendChain = null;
     this._nextSendAt = 0;
+    this.backgroundPollTimer = null;
 
     this.db = new WakieDB(dbManager.getStartupDbPath());
     this.activeAccountToken = null;
@@ -283,6 +284,8 @@ class WakieTracker {
   // Serialize WS request sends with a minimum interval so "Load All" loops and
   // background jobs cannot hammer Wakie and trip rate limits.
   _throttledSend(payload) {
+    const socket = this.ws;
+    if (!socket || socket.readyState !== WebSocket.OPEN) return Promise.reject(new Error('WebSocket not connected'));
     if (!this._sendChain) this._sendChain = Promise.resolve();
     const minInterval = this.getRateLimitMs();
     const run = async () => {
@@ -293,8 +296,13 @@ class WakieTracker {
       }
       const startedAt = Date.now();
       this._nextSendAt = Math.max(startedAt, waitUntil) + minInterval;
-      this.ws.send(JSON.stringify(payload));
-      this.logTraffic('Sent', payload);
+      if (this.ws !== socket || socket.readyState !== WebSocket.OPEN) {
+        throw new Error('WebSocket changed before request could be sent');
+      }
+      const pending = payload.request_id && this.pendingApiRequests?.get(payload.request_id);
+      if (pending) pending.sent_at = Date.now();
+      socket.send(JSON.stringify(payload));
+      this.logTraffic('Sent', { ...payload, queue_ms: pending ? Date.now() - pending.queued_at : undefined });
     };
     this._sendChain = this._sendChain.then(run, run);
     return this._sendChain;
@@ -318,15 +326,22 @@ class WakieTracker {
   }
 
   logTraffic(direction, data) {
-    const timestamp = new Date().toTimeString().split(' ')[0];
-    const parsed = typeof data === 'string' ? JSON.parse(data) : data;
+    const now = new Date();
+    const timestamp = now.toLocaleTimeString('en-GB', { hour12: false });
+    const raw = typeof data === 'string' ? JSON.parse(data) : data;
+    const parsed = raw && typeof raw === 'object' ? JSON.parse(JSON.stringify(raw)) : {};
+    if (parsed.content?.auth_token) parsed.content.auth_token = '[redacted]';
+    if (parsed.auth_token) parsed.auth_token = '[redacted]';
 
     this.trafficLog.unshift({
       sequence: this.logCounter,
       time: timestamp,
+      timestamp: now.toISOString(),
       type: direction,
       action: parsed.action || null,
       request_id: parsed.request_id || null,
+      latency_ms: Number.isFinite(parsed.latency_ms) ? parsed.latency_ms : undefined,
+      queue_ms: Number.isFinite(parsed.queue_ms) ? parsed.queue_ms : undefined,
       content: parsed.content || parsed
     });
     this.logCounter++;
@@ -339,11 +354,13 @@ class WakieTracker {
   processMessage(message) {
     try {
       const data = JSON.parse(message);
+      const reqId = data.request_id || '';
+      const pending = reqId && this.pendingApiRequests?.get(reqId);
+      if (pending?.sent_at) data.latency_ms = Date.now() - pending.sent_at;
       this.logTraffic("Received", data);
 
       const msgType = data.type || '';
       const action = data.action || '';
-      const reqId = data.request_id || '';
 
       // Resolve on-demand API requests initiated via apiRequest()
       if (reqId.startsWith('api.') && this.pendingApiRequests && this.pendingApiRequests.has(reqId)) {
@@ -888,6 +905,7 @@ class WakieTracker {
       this.isConnected = true;
       // Login succeeded: session is healthy again, reset reconnect bookkeeping.
       this.authState = 'authenticated';
+      this.logTraffic('System', { status: 'Authenticated', user_id: userId });
       this.reconnectAttempts = 0;
       this.nextReconnectAt = null;
       this.lastConnectedAt = new Date().toISOString();
@@ -947,6 +965,21 @@ class WakieTracker {
     return new Promise(async (resolve) => {
       await this.ensureReady();
 
+      if (this.isConnected && this.currentToken === token && this.ws?.readyState === WebSocket.OPEN) {
+        this.logTraffic('System', { status: 'Connect ignored: already connected' });
+        resolve('connected');
+        return;
+      }
+      if (this.authState === 'connecting' && this.loginEvent && this.currentToken === token) {
+        this.logTraffic('System', { status: 'Connect request joined existing attempt' });
+        const existingLoginEvent = this.loginEvent;
+        this.loginEvent = (success) => {
+          existingLoginEvent(success);
+          resolve(success ? 'connected' : `error:${this.lastLoginError}`);
+        };
+        return;
+      }
+
       if (this.ws) {
         const previousSocket = this.ws;
         this.ws = null;
@@ -955,9 +988,8 @@ class WakieTracker {
       }
 
       try {
-        console.log('[CONNECT] Received token:', token);
         let payload = getDefaultPayload(token);
-        console.log('[CONNECT] Generated payload auth_token:', payload?.content?.auth_token);
+        console.log('[CONNECT] Opening Wakie WebSocket');
 
         if (payload && payload.content) {
           payload.content.now = new Date().toISOString().slice(0, 19).replace('T', 'T');
@@ -979,6 +1011,7 @@ class WakieTracker {
         this.userDisconnected = false;
         this.authState = 'connecting';
         this.trafficLog = [];
+        this.logTraffic('System', { status: 'Connection attempt started', reconnect_attempt: this.reconnectAttempts });
 
         const wsUrl = WSS_URL;
 
@@ -989,6 +1022,7 @@ class WakieTracker {
 
         socket.on('open', () => {
           if (this.ws !== socket) return;
+          this.logTraffic('System', { status: 'WebSocket transport open' });
           socket.send(JSON.stringify(payload));
           this.logTraffic("Sent", payload);
         });
@@ -1004,7 +1038,7 @@ class WakieTracker {
           this.ws = null;
           this.isConnected = false;
           this._rejectPendingApiRequests('ws_closed');
-          this.logTraffic("System", { status: "Disconnected", code: code, msg: reason.toString() });
+          this.logTraffic("System", { status: "Disconnected", code: code, msg: reason.toString(), reconnect_attempt: this.reconnectAttempts });
           this._maybeScheduleReconnect(code, reason.toString());
         });
 
@@ -1109,12 +1143,16 @@ class WakieTracker {
   }
 
   startBackgroundPolling() {
-    const poll = () => {
-      let tick = 0;
-
-      const interval = setInterval(() => {
+    if (this.backgroundPollTimer) clearInterval(this.backgroundPollTimer);
+    let tick = 0;
+    this.backgroundPollTimer = setInterval(() => {
+        const now = Date.now();
+        const drift = this._lastBackgroundPollAt ? now - this._lastBackgroundPollAt - 2000 : 0;
+        this._lastBackgroundPollAt = now;
+        if (drift > 1500) this.logTraffic('System', { status: 'Event loop delayed', delay_ms: drift });
         if (!this.isConnected || !this.ws) {
-          clearInterval(interval);
+          clearInterval(this.backgroundPollTimer);
+          this.backgroundPollTimer = null;
           return;
         }
         // Sync queue pause (#25): skip this tick entirely while paused.
@@ -1139,9 +1177,6 @@ class WakieTracker {
           // Ignore polling errors
         }
       }, 2000);
-    };
-
-    poll();
   }
 
   fetchHistory(feedType, lastId) {
@@ -1181,7 +1216,7 @@ class WakieTracker {
         this._logApiFailure({ action, request_id, error: 'timeout', message: err.message });
         reject(err);
       }, timeoutMs);
-      this.pendingApiRequests.set(request_id, { resolve, reject, timer, action });
+      this.pendingApiRequests.set(request_id, { resolve, reject, timer, action, queued_at: Date.now(), sent_at: null });
       const payload = { action, content: content || {}, request_id, type: 'request' };
       this._throttledSend(payload).catch((e) => {
         clearTimeout(timer);

@@ -49,6 +49,13 @@ function fetchMessages(tracker, ws, chatId, lastId = null, limit = 50) {
 }
 
 function handleChatResponse(tracker, data, { isRealtimePush = false } = {}) {
+  if (tracker.db && typeof tracker.db.runBatch === 'function') {
+    return tracker.db.runBatch(() => handleChatResponseBatch(tracker, data, { isRealtimePush }));
+  }
+  return handleChatResponseBatch(tracker, data, { isRealtimePush });
+}
+
+function handleChatResponseBatch(tracker, data, { isRealtimePush = false } = {}) {
   const rawItems = extractItems(data.content);
   const messageWindowsByChat = new Map();
 

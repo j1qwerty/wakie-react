@@ -6,6 +6,9 @@ const AppContext = createContext(null);
 export function AppProvider({ children }) {
   const [connected, setConnected] = useState(false);
   const [connectionBusy, setConnectionBusy] = useState(false);
+  const [wsTrafficEnabled, setWsTrafficEnabledState] = useState(() => {
+    try { return localStorage.getItem('show-ws-traffic') === '1'; } catch { return false; }
+  });
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState({
     total_topics: 0,
@@ -35,6 +38,12 @@ export function AppProvider({ children }) {
 
   const refresh = useCallback(() => {
     setRefreshKey(k => k + 1);
+  }, []);
+
+  const setWsTrafficEnabled = useCallback((enabled) => {
+    const next = Boolean(enabled);
+    setWsTrafficEnabledState(next);
+    try { localStorage.setItem('show-ws-traffic', next ? '1' : '0'); } catch {}
   }, []);
 
   const fetchStatus = useCallback(async () => {
@@ -183,6 +192,8 @@ export function AppProvider({ children }) {
   const value = {
     connected,
     connectionBusy,
+    wsTrafficEnabled,
+    setWsTrafficEnabled,
     loading,
     stats,
     activeAccount,

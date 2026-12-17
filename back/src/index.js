@@ -1,3 +1,8 @@
+for (const level of ['log', 'warn', 'error']) {
+  const original = console[level].bind(console);
+  console[level] = (...args) => original(`[${new Date().toISOString()}]`, ...args);
+}
+
 const app = require('./server');
 
 console.log('');

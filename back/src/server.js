@@ -2338,7 +2338,7 @@ app.get('/traffic', (req, res) => {
 
   let logs = tracker.trafficLog;
   if (type && type !== 'All') {
-    logs = logs.filter(l => l.type === type);
+    logs = logs.filter(l => String(l.type || '').toLowerCase() === String(type).toLowerCase());
   }
 
   sendJson(res, { logs: logs.slice(0, 100) });
