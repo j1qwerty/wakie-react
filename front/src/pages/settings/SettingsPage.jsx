@@ -1,0 +1,509 @@
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useApp } from '../../context/AppContext';
+import { avatarApi, usersApi } from '../../services/api';
+import {
+  Avatar,
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  Input,
+  Modal,
+  PageLoader,
+} from '../../components/ui';
+
+const fmtDateTime = (s) => {
+  if (!s) return '—';
+  const d = new Date(s);
+  return Number.isNaN(d.getTime()) ? s : d.toLocaleString();
+};
+
+const fmtBytes = (bytes) => {
+  const n = Number(bytes || 0);
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+};
+
+export function SettingsPage() {
+  const navigate = useNavigate();
+  const { activeAccount } = useApp();
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [actionError, setActionError] = useState(null);
+  const [stats, setStats] = useState({});
+  const [trackedUsers, setTrackedUsers] = useState([]);
+  const [keepUsers, setKeepUsers] = useState([]);
+  const [filter, setFilter] = useState('');
+
+  const [addQuery, setAddQuery] = useState('');
+  const [addResults, setAddResults] = useState([]);
+  const [addSearched, setAddSearched] = useState(false);
+  const [addSearching, setAddSearching] = useState(false);
+
+  const [rowBusy, setRowBusy] = useState({});
+  const [noteDrafts, setNoteDrafts] = useState({});
+
+  const [showClearConfirm, setShowClearConfirm] = useState(false);
+  const [clearing, setClearing] = useState(false);
+  const [clearResult, setClearResult] = useState(null);
+
+  const keepIds = useMemo(() => new Set(keepUsers.map((u) => u.user_id)), [keepUsers]);
+
+  const applyKeepResponse = useCallback((res, userId, keep) => {
+    if (res.stats) setStats(res.stats);
+    if (Array.isArray(res.keep_users)) {
+      setKeepUsers(res.keep_users);
+      setNoteDrafts((prev) => {
+        const next = { ...prev };
+        res.keep_users.forEach((k) => {
+          if (next[k.user_id] === undefined) next[k.user_id] = k.note || '';
+        });
+        if (keep === false && userId) delete next[userId];
+        return next;
+      });
+    }
+    if (userId !== undefined) {
+      setTrackedUsers((prev) => prev.map((u) => (
+        u.user_id === userId ? { ...u, kept: Boolean(keep) } : u
+      )));
+    }
+  }, []);
+
+  const loadAll = useCallback(async (opts = {}) => {
+    if (!opts.silent) setLoading(true);
+    setError(null);
+    try {
+      const [historyRes, keepRes] = await Promise.all([
+        avatarApi.getUsers(),
+        avatarApi.getKeepList(),
+      ]);
+      setStats(historyRes.stats || keepRes.stats || {});
+      setTrackedUsers(historyRes.users || []);
+      const keeps = keepRes.keep_users || [];
+      setKeepUsers(keeps);
+      setNoteDrafts(Object.fromEntries(keeps.map((k) => [k.user_id, k.note || ''])));
+    } catch (err) {
+      console.error('Failed to load image data settings:', err);
+      setError(err.message || 'Failed to load image data settings');
+    } finally {
+      if (!opts.silent) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadAll();
+  }, [loadAll, activeAccount]);
+
+  const toggleKeep = useCallback(async (user, nextKeep) => {
+    if (!user?.user_id) return;
+    const uid = user.user_id;
+    setRowBusy((prev) => ({ ...prev, [uid]: true }));
+    setActionError(null);
+    try {
+      const res = await avatarApi.setKeep(uid, nextKeep, {
+        name: user.name,
+        avatar_url: user.avatar_url || user.display_url || '',
+      });
+      applyKeepResponse(res, uid, nextKeep);
+    } catch (err) {
+      console.error('Failed to update keep list:', err);
+      setActionError(err.message || 'Failed to update keep list');
+    } finally {
+      setRowBusy((prev) => {
+        const next = { ...prev };
+        delete next[uid];
+        return next;
+      });
+    }
+  }, [applyKeepResponse]);
+
+  const saveNote = useCallback(async (userId) => {
+    setRowBusy((prev) => ({ ...prev, [userId]: true }));
+    setActionError(null);
+    try {
+      const res = await avatarApi.updateKeep(userId, { note: noteDrafts[userId] || '' });
+      if (Array.isArray(res.keep_users)) setKeepUsers(res.keep_users);
+    } catch (err) {
+      console.error('Failed to save keep-list note:', err);
+      setActionError(err.message || 'Failed to save keep-list note');
+    } finally {
+      setRowBusy((prev) => {
+        const next = { ...prev };
+        delete next[userId];
+        return next;
+      });
+    }
+  }, [noteDrafts]);
+
+  const searchUsersToAdd = useCallback(async () => {
+    setAddSearching(true);
+    setActionError(null);
+    try {
+      const data = await usersApi.get(addQuery.trim() || null);
+      const matches = (data.users || []).filter((u) => !keepIds.has(u.user_id));
+      setAddResults(matches.slice(0, 20));
+      setAddSearched(true);
+    } catch (err) {
+      console.error('Failed to search users:', err);
+      setActionError(err.message || 'Failed to search users');
+    } finally {
+      setAddSearching(false);
+    }
+  }, [addQuery, keepIds]);
+
+  const addKeepFromSearch = useCallback(async (user) => {
+    await toggleKeep(user, true);
+    setAddResults((prev) => prev.filter((u) => u.user_id !== user.user_id));
+  }, [toggleKeep]);
+
+  const handleClearImageData = useCallback(async () => {
+    setClearing(true);
+    setActionError(null);
+    try {
+      const res = await avatarApi.clearImageData();
+      setClearResult(res);
+      setShowClearConfirm(false);
+      await loadAll({ silent: true });
+    } catch (err) {
+      console.error('Failed to clear image data:', err);
+      setActionError(err.message || 'Failed to clear image data');
+    } finally {
+      setClearing(false);
+    }
+  }, [loadAll]);
+
+  const filteredTracked = useMemo(() => {
+    const term = filter.trim().toLowerCase();
+    if (!term) return trackedUsers;
+    return trackedUsers.filter((u) => (
+      String(u.name || '').toLowerCase().includes(term) ||
+      String(u.user_id || '').toLowerCase().includes(term)
+    ));
+  }, [trackedUsers, filter]);
+
+  if (loading) return <PageLoader />;
+
+  const statCards = [
+    { label: 'Users with pictures', value: Number(stats.users_with_avatars || 0).toLocaleString() },
+    { label: 'Saved picture versions', value: Number(stats.total_versions || 0).toLocaleString() },
+    { label: 'Cached local files', value: Number(stats.downloaded_files || 0).toLocaleString(), sub: fmtBytes(stats.downloaded_bytes) },
+    { label: 'Pending downloads', value: Number(stats.pending || 0).toLocaleString(), sub: stats.failed ? `${stats.failed} failed` : '' },
+    { label: 'Saved keep-list users', value: Number(keepUsers.length || stats.kept_users || 0).toLocaleString() },
+    { label: 'Kept picture versions', value: Number(stats.kept_versions || 0).toLocaleString(), sub: fmtBytes(stats.kept_bytes) },
+  ];
+
+  return (
+    <div className="space-y-5">
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <div>
+          <h2 className="text-xl font-bold text-gray-800">Settings</h2>
+          <p className="text-xs text-gray-500 mt-1">
+            Image data, picture history and saved keep-list for the active account.
+          </p>
+        </div>
+        <Button size="sm" variant="ghost" onClick={() => loadAll({ silent: true })}>
+          Refresh
+        </Button>
+      </div>
+
+      {error && (
+        <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-4 py-3">
+          {error}
+        </div>
+      )}
+      {actionError && (
+        <div className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-4 py-3 flex items-center justify-between gap-3">
+          <span>{actionError}</span>
+          <button type="button" className="text-xs underline" onClick={() => setActionError(null)}>Dismiss</button>
+        </div>
+      )}
+
+      <div className="grid grid-cols-2 lg:grid-cols-6 gap-3">
+        {statCards.map((card) => (
+          <Card key={card.label} className="!p-3">
+            <div className="text-lg font-semibold text-gray-800">{card.value}</div>
+            <div className="text-[11px] text-gray-500 leading-tight mt-0.5">{card.label}</div>
+            {card.sub && <div className="text-[10px] text-gray-400 mt-1">{card.sub}</div>}
+          </Card>
+        ))}
+      </div>
+
+      <Card title="Clear image data">
+        <div className="space-y-3">
+          <p className="text-sm text-gray-600">
+            Deletes saved picture-version history and cached image files for every tracked user who is
+            <span className="font-semibold text-gray-800"> not </span>
+            on your saved keep list. Keep-list users and their picture files are preserved.
+          </p>
+          <p className="text-xs text-gray-500">
+            The current picture of a cleared user is remembered as cleared, so the same picture will not be
+            downloaded again immediately. If that user later changes picture, the new picture is tracked and
+            cached again as normal.
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="danger"
+              onClick={() => {
+                setClearResult(null);
+                setShowClearConfirm(true);
+              }}
+            >
+              Clear unkept image data
+            </Button>
+            <span className="text-xs text-gray-500">
+              Preserving {keepUsers.length} saved keep-list user{keepUsers.length === 1 ? '' : 's'}
+            </span>
+          </div>
+          {clearResult && (
+            <div className="text-xs text-green-800 bg-green-50 border border-green-200 rounded-lg px-3 py-2.5">
+              Image data cleared: {clearResult.files_deleted || 0} file{(clearResult.files_deleted || 0) === 1 ? '' : 's'} deleted
+              ({fmtBytes(clearResult.bytes_freed || 0)} freed), {clearResult.histories_deleted || 0} history row{(clearResult.histories_deleted || 0) === 1 ? '' : 's'} removed
+              across {clearResult.users_cleared || 0} user{(clearResult.users_cleared || 0) === 1 ? '' : 's'}.
+              Preserved {clearResult.kept_users || 0} keep-list user{(clearResult.kept_users || 0) === 1 ? '' : 's'}
+              ({clearResult.kept_histories || 0} picture version{(clearResult.kept_histories || 0) === 1 ? '' : 's'}).
+              {clearResult.files_failed > 0 ? ` ${clearResult.files_failed} file(s) could not be deleted.` : ''}
+            </div>
+          )}
+        </div>
+      </Card>
+
+      <Card
+        title={`Saved keep list (${keepUsers.length})`}
+        actions={(
+          <Button size="sm" variant="ghost" onClick={() => loadAll({ silent: true })}>
+            Reload
+          </Button>
+        )}
+      >
+        <p className="text-sm text-gray-600">
+          Users in this saved list are exempt from Clear image data. Add or remove users here, or use
+          <span className="font-medium text-gray-800"> Keep image data </span>
+          on a user&apos;s profile. The list is saved per active account and can be edited anytime.
+        </p>
+
+        <div className="mt-3 flex flex-col sm:flex-row gap-2 sm:items-end">
+          <Input
+            className="flex-1"
+            placeholder="Search all users by name or ID to add to keep list…"
+            value={addQuery}
+            onChange={(e) => setAddQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                searchUsersToAdd();
+              }
+            }}
+          />
+          <Button variant="primary" onClick={searchUsersToAdd} loading={addSearching}>
+            Search users
+          </Button>
+        </div>
+
+        {addSearched && (
+          <div className="mt-3 border border-gray-200 rounded-lg divide-y divide-gray-100 max-h-72 overflow-y-auto">
+            {addResults.length === 0 ? (
+              <p className="text-xs text-gray-500 px-3 py-2.5">No matching users outside the keep list.</p>
+            ) : addResults.map((u) => (
+              <div key={u.user_id} className="flex items-center gap-3 px-3 py-2">
+                <Avatar src={u.avatar_url} name={u.name} size="sm" />
+                <div className="flex-1 min-w-0">
+                  <div className="text-sm font-medium text-gray-800 truncate">{u.name}</div>
+                  <div className="text-[11px] text-gray-400 font-mono truncate">{u.user_id}</div>
+                </div>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  loading={Boolean(rowBusy[u.user_id])}
+                  onClick={() => addKeepFromSearch(u)}
+                >
+                  Add to keep list
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="mt-4">
+          {keepUsers.length === 0 ? (
+            <div className="text-sm text-gray-500 border border-dashed border-gray-200 rounded-lg px-4 py-4">
+              No saved keep-list users yet. Add users above or from their profile; they will be skipped by Clear image data.
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {keepUsers.map((u) => (
+                <div key={u.user_id} className="border border-gray-200 rounded-lg p-3 flex items-start gap-3">
+                  <Avatar src={u.avatar_url} name={u.name} size="md" />
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <button
+                        type="button"
+                        className="font-medium text-gray-800 hover:text-blue-600 truncate"
+                        onClick={() => navigate(`/users/${u.user_id}`)}
+                      >
+                        {u.name}
+                      </button>
+                      <Badge variant="success" size="sm">Kept</Badge>
+                      <Badge variant="default" size="sm">
+                        {u.history_count || 0} picture{(u.history_count || 0) === 1 ? '' : 's'}
+                      </Badge>
+                    </div>
+                    <div className="text-[11px] text-gray-400 font-mono mt-0.5 truncate">ID: {u.user_id}</div>
+                    <div className="mt-2 flex flex-col sm:flex-row gap-2 sm:items-center">
+                      <input
+                        className="flex-1 px-2 py-1.5 text-xs border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        placeholder="Note (optional)"
+                        value={noteDrafts[u.user_id] ?? ''}
+                        onChange={(e) => setNoteDrafts((prev) => ({ ...prev, [u.user_id]: e.target.value }))}
+                      />
+                      <div className="flex items-center gap-2 shrink-0">
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          loading={Boolean(rowBusy[u.user_id])}
+                          onClick={() => saveNote(u.user_id)}
+                        >
+                          Save note
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          loading={Boolean(rowBusy[u.user_id])}
+                          onClick={() => toggleKeep({
+                            user_id: u.user_id,
+                            name: u.name,
+                            avatar_url: u.avatar_url,
+                          }, false)}
+                        >
+                          Remove
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </Card>
+
+      <Card
+        title="Tracked users & picture history"
+        actions={(
+          <span className="text-xs text-gray-500">{filteredTracked.length} of {trackedUsers.length} shown</span>
+        )}
+      >
+        <p className="text-sm text-gray-600">
+          Open any user to see every saved picture version. New pictures are recorded automatically when they are seen.
+        </p>
+        <div className="mt-3">
+          <Input
+            placeholder="Filter tracked users by name or ID…"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+          />
+        </div>
+
+        {trackedUsers.length === 0 ? (
+          <div className="mt-4">
+            <EmptyState
+              title="No tracked pictures yet"
+              description="Users with profile pictures will appear here as Wakie data is synced."
+            />
+          </div>
+        ) : filteredTracked.length === 0 ? (
+          <p className="text-sm text-gray-500 mt-4">No tracked users match that filter.</p>
+        ) : (
+          <div className="mt-4 border border-gray-200 rounded-lg divide-y divide-gray-100 max-h-[620px] overflow-y-auto">
+            {filteredTracked.map((u) => (
+              <div key={u.user_id} className="flex items-center gap-3 px-3 py-2.5 flex-wrap sm:flex-nowrap">
+                <Avatar src={u.display_url || u.avatar_url} name={u.name} size="sm" />
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <button
+                      type="button"
+                      className="font-medium text-gray-800 hover:text-blue-600 truncate"
+                      onClick={() => navigate(`/users/${u.user_id}`)}
+                    >
+                      {u.name}
+                    </button>
+                    {u.kept && <Badge variant="success" size="sm">Kept</Badge>}
+                    {u.current_status === 'pending' && <Badge variant="warning" size="sm">Pending</Badge>}
+                    {u.current_status === 'failed' && <Badge variant="danger" size="sm">Failed</Badge>}
+                  </div>
+                  <div className="text-[11px] text-gray-400 font-mono truncate">ID: {u.user_id}</div>
+                  <div className="text-[11px] text-gray-500 mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5">
+                    <span>{u.history_count || 0} picture version{(u.history_count || 0) === 1 ? '' : 's'}</span>
+                    <span>Last picture: {fmtDateTime(u.last_picture_seen || u.last_seen)}</span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => navigate(`/users/${u.user_id}`)}
+                  >
+                    View history
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant={u.kept ? 'outline' : 'secondary'}
+                    loading={Boolean(rowBusy[u.user_id])}
+                    onClick={() => toggleKeep({
+                      user_id: u.user_id,
+                      name: u.name,
+                      avatar_url: u.avatar_url,
+                    }, !u.kept)}
+                  >
+                    {u.kept ? 'Remove keep' : 'Keep'}
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
+
+      <Modal
+        isOpen={showClearConfirm}
+        onClose={() => { if (!clearing) setShowClearConfirm(false); }}
+        title="Clear image data"
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-gray-700">
+            This permanently removes saved picture history and cached image files for all tracked users who
+            are not on the saved keep list.
+          </p>
+          <div className="bg-gray-50 border border-gray-200 rounded-lg p-3 text-sm space-y-1">
+            <div>
+              <span className="font-semibold text-gray-800">{keepUsers.length}</span> saved keep-list user{keepUsers.length === 1 ? '' : 's'} will be preserved.
+            </div>
+            <div className="text-xs text-gray-500">
+              Cleared users keep their current picture baseline, so only a future picture change starts a new history entry/download.
+            </div>
+          </div>
+          <div className="flex items-center justify-end gap-2">
+            <Button
+              variant="ghost"
+              onClick={() => setShowClearConfirm(false)}
+              disabled={clearing}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              onClick={handleClearImageData}
+              loading={clearing}
+            >
+              Clear unkept image data
+            </Button>
+          </div>
+        </div>
+      </Modal>
+    </div>
+  );
+}
+
+export default SettingsPage;

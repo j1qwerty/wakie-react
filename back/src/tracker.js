@@ -5,6 +5,7 @@ const feedModule = require('./feed');
 const chatModule = require('./chat');
 const commentsModule = require('./comments');
 const likesModule = require('./likes');
+const avatarManager = require('./avatars');
 
 class WakieTracker {
   constructor() {
@@ -29,6 +30,8 @@ class WakieTracker {
 
     this.db = new WakieDB();
     this.activeAccountToken = null;
+    this.avatarWorkerTimer = null;
+    this.avatarWorkerBusy = false;
     this._initPromise = this._init();
   }
 
@@ -39,6 +42,28 @@ class WakieTracker {
     }
     this.activeAccountToken = this.db.getSetting('active_account_token') || this.db.getMostRecentAccountToken();
     this._loadDbIntoMemory();
+    this.startAvatarWorker();
+  }
+
+  startAvatarWorker() {
+    if (this.avatarWorkerTimer) return;
+    this.avatarWorkerTimer = setInterval(() => {
+      this._runAvatarWorker().catch(() => {});
+    }, 2500);
+    if (this.avatarWorkerTimer.unref) this.avatarWorkerTimer.unref();
+    this._runAvatarWorker().catch(() => {});
+  }
+
+  async _runAvatarWorker() {
+    if (this.avatarWorkerBusy) return;
+    const accountToken = this.getActiveAccount();
+    if (!accountToken) return;
+    this.avatarWorkerBusy = true;
+    try {
+      await avatarManager.processPending(this.db, accountToken, 6, 3);
+    } finally {
+      this.avatarWorkerBusy = false;
+    }
   }
 
   async ensureReady() {
@@ -887,6 +912,44 @@ class WakieTracker {
 
   getUsersForApi() {
     return this.db.getAllUsers(this.activeAccountToken);
+  }
+
+  getCurrentAvatarMap() {
+    return this.db.getCurrentAvatarMap(this.activeAccountToken);
+  }
+
+  getAvatarHistory(userId) {
+    return this.db.getAvatarHistory(this.activeAccountToken, userId);
+  }
+
+  getAvatarUsersSummary(search = null) {
+    return this.db.getAvatarUsersSummary(this.activeAccountToken, search);
+  }
+
+  getAvatarDataStats() {
+    return this.db.getAvatarDataStats(this.activeAccountToken);
+  }
+
+  getAvatarKeepList() {
+    return this.db.getAvatarKeepList(this.activeAccountToken);
+  }
+
+  setAvatarKeep(userId, keep, meta = {}) {
+    return this.db.setAvatarKeep(this.activeAccountToken, userId, keep, meta);
+  }
+
+  updateAvatarKeep(userId, fields = {}) {
+    return this.db.updateAvatarKeep(this.activeAccountToken, userId, fields);
+  }
+
+  clearAvatarImageData() {
+    return avatarManager.clearImageData(this.db, this.activeAccountToken);
+  }
+
+  deleteAccountData(accountToken) {
+    if (!accountToken) return;
+    this.db.deleteAccountData(accountToken);
+    avatarManager.deleteAccountFiles(accountToken);
   }
 
   getDbStats() {

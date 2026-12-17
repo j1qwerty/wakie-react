@@ -29,6 +29,10 @@ const navItems = [
     label: 'Accounts',
   },
   {
+    path: '/settings',
+    label: 'Settings',
+  },
+  {
     path: '/export',
     label: 'Export',
   },

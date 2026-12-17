@@ -1,8 +1,12 @@
 const initSqlJs = require('sql.js');
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
 
 const DB_PATH = path.join(__dirname, '..', 'wakie_tracker.db');
+const AVATAR_DIR = process.env.WAKIE_AVATAR_DIR
+  ? path.resolve(process.env.WAKIE_AVATAR_DIR)
+  : path.join(__dirname, '..', 'avatars');
 
 class WakieDB {
   constructor(dbPath = DB_PATH) {
@@ -268,8 +272,61 @@ class WakieDB {
       )
     `);
 
+    // ==================== Avatar / user picture history ====================
+    // One row per distinct picture version a user has been seen with.
+    // Files are downloaded asynchronously to back/avatars and served via /avatar_files.
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS avatar_history (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        account_token TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        avatar_key TEXT NOT NULL,
+        avatar_url TEXT,
+        local_url TEXT,
+        file_path TEXT,
+        content_type TEXT,
+        file_size INTEGER DEFAULT 0,
+        status TEXT DEFAULT 'pending',
+        attempts INTEGER DEFAULT 0,
+        last_error TEXT,
+        last_attempt_at TEXT,
+        first_seen TEXT,
+        last_seen TEXT,
+        downloaded_at TEXT,
+        is_current INTEGER DEFAULT 0,
+        UNIQUE(account_token, user_id, avatar_key)
+      )
+    `);
+
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS avatar_keep_users (
+        account_token TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        name TEXT,
+        avatar_url TEXT,
+        note TEXT,
+        added_at TEXT,
+        updated_at TEXT,
+        PRIMARY KEY (account_token, user_id)
+      )
+    `);
+
+    // Remembers the picture a user had when their image data was cleared so the
+    // same picture is not immediately re-recorded/re-downloaded on the next feed poll.
+    // A genuinely new avatar key removes this row and resumes tracking.
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS avatar_clear_state (
+        account_token TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        suppressed_key TEXT,
+        cleared_at TEXT,
+        PRIMARY KEY (account_token, user_id)
+      )
+    `);
+
     this._ensureMigrations();
     this._createIndices();
+    this._backfillAvatarHistory();
     this._save();
   }
 
@@ -285,6 +342,8 @@ class WakieDB {
     };
 
     ensureColumns('users', [
+      ['avatar_path', 'TEXT'],
+      ['avatar_key', 'TEXT'],
       ['is_favorite', 'INTEGER DEFAULT 0'],
       ['favorite_manual', 'INTEGER DEFAULT 0']
     ]);
@@ -316,6 +375,9 @@ class WakieDB {
     this.db.run('CREATE INDEX IF NOT EXISTS idx_messages_chat ON messages(account_token, chat_id, created_ts DESC)');
     this.db.run('CREATE INDEX IF NOT EXISTS idx_faves_direction ON faves(account_token, direction, fave_created_at DESC)');
     this.db.run('CREATE INDEX IF NOT EXISTS idx_faves_name ON faves(account_token, name)');
+    this.db.run('CREATE INDEX IF NOT EXISTS idx_avatar_history_user ON avatar_history(account_token, user_id, is_current DESC, first_seen DESC)');
+    this.db.run('CREATE INDEX IF NOT EXISTS idx_avatar_history_status ON avatar_history(account_token, status, attempts)');
+    this.db.run('CREATE INDEX IF NOT EXISTS idx_avatar_keep_users ON avatar_keep_users(account_token, updated_at DESC)');
   }
 
   _save() {
@@ -344,10 +406,15 @@ class WakieDB {
 
     // ✅ Force-set active account to the confirmed working token
     // This overrides any stale value left in the DB from previous runs
-    this.db.run(
-      `INSERT OR REPLACE INTO settings(key, value) VALUES('active_account_token', ?)`,
-      ['9becefe6108c5c28026b1d770faddd741ddef4d8d49ea0d6156778b8fedc7036']
-    );
+    // Seed a default active account only when none is stored yet. Do not overwrite
+    // the user's selected active account on every restart (e.g. Account 2).
+    const activeRow = this._queryOne("SELECT value FROM settings WHERE key = 'active_account_token'");
+    if (!activeRow || !activeRow.value) {
+      this.db.run(
+        `INSERT OR REPLACE INTO settings(key, value) VALUES('active_account_token', ?)`,
+        ['9becefe6108c5c28026b1d770faddd741ddef4d8d49ea0d6156778b8fedc7036']
+      );
+    }
 
     this._save();
   }
@@ -411,12 +478,598 @@ class WakieDB {
     return this._queryAll('SELECT * FROM app_accounts ORDER BY last_used DESC');
   }
 
+  // ==================== AVATAR / PICTURE HISTORY ====================
+  _normalizeAvatarUrl(url) {
+    if (!url || typeof url !== 'string') return '';
+    const s = url.trim();
+    if (!/^https?:\/\//i.test(s)) return '';
+    return s.replace('{size}', '304');
+  }
+
+  _avatarKeyForUrl(url) {
+    const normalized = this._normalizeAvatarUrl(url) || (typeof url === 'string' ? url.trim() : '');
+    if (!normalized) return '';
+    const hash = this._extractAvatarHash(normalized);
+    if (hash) return hash;
+    return crypto.createHash('sha256').update(normalized).digest('hex').slice(0, 40);
+  }
+
+  _avatarAbsPath(filePath) {
+    if (!filePath) return '';
+    const rel = String(filePath).replace(/\\/g, '/').replace(/^\/+/, '');
+    const abs = path.resolve(AVATAR_DIR, rel);
+    const root = path.resolve(AVATAR_DIR);
+    if (abs !== root && !abs.startsWith(root + path.sep)) return '';
+    return abs;
+  }
+
+  _avatarFileExists(filePath) {
+    const abs = this._avatarAbsPath(filePath);
+    try {
+      return Boolean(abs && fs.existsSync(abs));
+    } catch (e) {
+      return false;
+    }
+  }
+
+  _avatarLocalUrlFor(filePath) {
+    const rel = String(filePath || '').replace(/\\/g, '/').replace(/^\/+/, '');
+    if (!rel) return '';
+    return `/api/avatar_files/${rel.split('/').map(encodeURIComponent).join('/')}`;
+  }
+
+  _avatarLocalPathFromUrl(localUrl) {
+    if (!localUrl || typeof localUrl !== 'string') return '';
+    const prefix = '/api/avatar_files/';
+    if (!localUrl.startsWith(prefix)) return '';
+    try {
+      return localUrl.slice(prefix.length).split('/').map(decodeURIComponent).join('/');
+    } catch (e) {
+      return '';
+    }
+  }
+
+  _validAvatarLocalUrl(localUrl) {
+    if (!localUrl) return '';
+    const fp = this._avatarLocalPathFromUrl(localUrl);
+    return fp && this._avatarFileExists(fp) ? localUrl : '';
+  }
+
+  _formatAvatarHistoryRow(row) {
+    if (!row) return null;
+    const localUrl = this._validAvatarLocalUrl(row.local_url);
+    return {
+      id: row.id,
+      user_id: row.user_id,
+      avatar_key: row.avatar_key,
+      avatar_url: row.avatar_url || '',
+      local_url: localUrl,
+      display_url: localUrl || row.avatar_url || '',
+      file_path: row.file_path || '',
+      content_type: row.content_type || '',
+      file_size: row.file_size || 0,
+      status: row.status || 'pending',
+      attempts: row.attempts || 0,
+      last_error: row.last_error || '',
+      first_seen: row.first_seen || null,
+      last_seen: row.last_seen || null,
+      downloaded_at: row.downloaded_at || null,
+      is_current: Boolean(row.is_current),
+    };
+  }
+
+  _recordAvatarVersion(accountToken, userId, avatarUrl, avatarKey, now) {
+    // A genuinely new picture cancels any "cleared baseline" suppression for this user.
+    this.db.run('DELETE FROM avatar_clear_state WHERE account_token = ? AND user_id = ?', [accountToken, userId]);
+    const existing = this._queryOne(
+      'SELECT * FROM avatar_history WHERE account_token = ? AND user_id = ? AND avatar_key = ?',
+      [accountToken, userId, avatarKey]
+    );
+    let localUrl = '';
+    if (existing) {
+      const hasFile = existing.status === 'downloaded' && existing.file_path && this._avatarFileExists(existing.file_path);
+      if (hasFile && existing.local_url) localUrl = existing.local_url;
+      this.db.run('UPDATE avatar_history SET is_current = 0 WHERE account_token = ? AND user_id = ?', [accountToken, userId]);
+      if (hasFile) {
+        this.db.run(`
+          UPDATE avatar_history
+          SET avatar_url = ?, last_seen = ?, is_current = 1, local_url = ?, last_error = NULL
+          WHERE id = ?
+        `, [avatarUrl, now, localUrl, existing.id]);
+      } else {
+        this.db.run(`
+          UPDATE avatar_history
+          SET avatar_url = ?, last_seen = ?, is_current = 1, local_url = NULL, file_path = NULL,
+              content_type = '', file_size = 0, status = 'pending', attempts = 0, last_error = NULL,
+              last_attempt_at = NULL, downloaded_at = NULL
+          WHERE id = ?
+        `, [avatarUrl, now, existing.id]);
+      }
+      return { local_url: localUrl, suppressed: false, status: hasFile ? 'downloaded' : 'pending' };
+    }
+
+    this.db.run('UPDATE avatar_history SET is_current = 0 WHERE account_token = ? AND user_id = ?', [accountToken, userId]);
+    this.db.run(`
+      INSERT INTO avatar_history (
+        account_token, user_id, avatar_key, avatar_url, status, attempts,
+        first_seen, last_seen, is_current
+      ) VALUES (?, ?, ?, ?, 'pending', 0, ?, ?, 1)
+    `, [accountToken, userId, avatarKey, avatarUrl, now, now]);
+    return { local_url: '', suppressed: false, status: 'pending' };
+  }
+
+  _touchAvatarVersion(accountToken, userId, avatarUrl, avatarKey, now) {
+    const row = this._queryOne(
+      'SELECT * FROM avatar_history WHERE account_token = ? AND user_id = ? AND avatar_key = ?',
+      [accountToken, userId, avatarKey]
+    );
+    if (row) {
+      const hasLocal = row.status === 'downloaded' && row.local_url && row.file_path && this._avatarFileExists(row.file_path);
+      this.db.run(
+        'UPDATE avatar_history SET is_current = 0 WHERE account_token = ? AND user_id = ? AND avatar_key != ?',
+        [accountToken, userId, avatarKey]
+      );
+      this.db.run(
+        'UPDATE avatar_history SET avatar_url = ?, last_seen = ?, is_current = 1 WHERE id = ?',
+        [this._normalizeAvatarUrl(avatarUrl) || row.avatar_url || avatarUrl, now, row.id]
+      );
+      return { local_url: hasLocal ? row.local_url : '', suppressed: false, status: hasLocal ? 'downloaded' : row.status };
+    }
+    // No history row for this picture. If this is the picture explicitly cleared from
+    // image data, leave it suppressed until the user actually changes picture.
+    const cleared = this._queryOne(
+      'SELECT suppressed_key FROM avatar_clear_state WHERE account_token = ? AND user_id = ?',
+      [accountToken, userId]
+    );
+    if (cleared && cleared.suppressed_key === avatarKey) {
+      return { local_url: '', suppressed: true, status: 'suppressed' };
+    }
+    return this._recordAvatarVersion(accountToken, userId, avatarUrl, avatarKey, now);
+  }
+
+  _resolveAvatarUpdate(accountToken, userId, incomingUrl, now, existingUser = null) {
+    const existing = existingUser !== null ? existingUser : this._queryOne(
+      'SELECT avatar_url, avatar_path, avatar_key FROM users WHERE user_id = ? AND account_token = ?',
+      [userId, accountToken]
+    );
+    let nextUrl = existing?.avatar_url || '';
+    let nextPath = existing?.avatar_path || '';
+    let nextKey = existing?.avatar_key || (nextUrl ? this._avatarKeyForUrl(nextUrl) : '');
+    const normalized = this._normalizeAvatarUrl(incomingUrl);
+    if (normalized) {
+      const incomingKey = this._avatarKeyForUrl(normalized);
+      const existingKey = existing
+        ? (existing.avatar_key || (nextUrl ? this._avatarKeyForUrl(nextUrl) : ''))
+        : '';
+      if (!existing || incomingKey !== existingKey) {
+        const tracked = this._recordAvatarVersion(accountToken, userId, normalized, incomingKey, now);
+        nextUrl = normalized;
+        nextKey = incomingKey;
+        nextPath = tracked.local_url || '';
+      } else {
+        const tracked = this._touchAvatarVersion(accountToken, userId, normalized, incomingKey, now);
+        nextUrl = nextUrl || normalized;
+        nextKey = incomingKey;
+        const existingLocal = existing?.avatar_path ? this._validAvatarLocalUrl(existing.avatar_path) : '';
+        nextPath = existingLocal || tracked.local_url || '';
+      }
+    }
+    return { avatar_url: nextUrl, avatar_path: nextPath, avatar_key: nextKey };
+  }
+
+  _backfillAvatarHistory() {
+    try {
+      const users = this._queryAll("SELECT account_token, user_id, avatar_url, avatar_key FROM users WHERE avatar_url IS NOT NULL AND avatar_url != ''");
+      if (!users.length) return;
+      const now = new Date().toISOString();
+      let dirty = false;
+      for (const u of users) {
+        if (!u.account_token || !u.user_id) continue;
+        const normalized = this._normalizeAvatarUrl(u.avatar_url);
+        if (!normalized) continue;
+        const key = this._avatarKeyForUrl(normalized);
+        if (!key) continue;
+        if (u.avatar_key !== key) {
+          this.db.run('UPDATE users SET avatar_key = ? WHERE user_id = ? AND account_token = ?', [key, u.user_id, u.account_token]);
+          dirty = true;
+        }
+        const row = this._queryOne(
+          'SELECT * FROM avatar_history WHERE account_token = ? AND user_id = ? AND avatar_key = ?',
+          [u.account_token, u.user_id, key]
+        );
+        if (!row) {
+          this._touchAvatarVersion(u.account_token, u.user_id, normalized, key, now);
+          dirty = true;
+        } else {
+          // A download recorded as done whose file disappeared should be fetched again.
+          if (row.status === 'downloaded' && row.file_path && !this._avatarFileExists(row.file_path)) {
+            this.db.run(`
+              UPDATE avatar_history
+              SET status = 'pending', local_url = NULL, file_path = NULL, file_size = 0,
+                  attempts = 0, last_error = NULL, last_attempt_at = NULL, downloaded_at = NULL
+              WHERE id = ?
+            `, [row.id]);
+            dirty = true;
+          }
+          if (!row.is_current) {
+            this.db.run('UPDATE avatar_history SET is_current = 0 WHERE account_token = ? AND user_id = ? AND avatar_key != ?', [u.account_token, u.user_id, key]);
+            this.db.run('UPDATE avatar_history SET is_current = 1 WHERE id = ?', [row.id]);
+            dirty = true;
+          }
+        }
+      }
+      if (dirty) this._save();
+    } catch (e) {
+      console.log('[DB] Avatar history backfill failed:', e.message);
+    }
+  }
+
+  getPendingAvatarDownloads(accountToken, limit = 6) {
+    if (!accountToken) return [];
+    const cutoff = new Date(Date.now() - 30 * 1000).toISOString();
+    const lim = Math.max(1, Math.min(Number(limit) || 6, 20));
+    return this._queryAll(`
+      SELECT * FROM avatar_history
+      WHERE account_token = ?
+        AND (
+          status = 'pending'
+          OR (status = 'failed' AND attempts < 3 AND (last_attempt_at IS NULL OR last_attempt_at <= ?))
+        )
+      ORDER BY id ASC
+      LIMIT ?
+    `, [accountToken, cutoff, lim]);
+  }
+
+  markAvatarDownloaded(id, info) {
+    const row = this._queryOne('SELECT * FROM avatar_history WHERE id = ?', [id]);
+    if (!row) return { removed: true };
+    const now = info.downloaded_at || new Date().toISOString();
+    this.db.run(`
+      UPDATE avatar_history
+      SET status = 'downloaded', local_url = ?, file_path = ?, content_type = ?, file_size = ?,
+          downloaded_at = ?, last_error = NULL, last_attempt_at = ?
+      WHERE id = ?
+    `, [info.local_url, info.file_path, info.content_type || '', info.file_size || 0, now, now, id]);
+    this.db.run(
+      'UPDATE users SET avatar_path = ? WHERE account_token = ? AND user_id = ? AND avatar_key = ?',
+      [info.local_url, row.account_token, row.user_id, row.avatar_key]
+    );
+    this._save();
+    return { removed: false, row };
+  }
+
+  markAvatarDownloadFailed(id, errorMessage) {
+    const row = this._queryOne('SELECT id FROM avatar_history WHERE id = ?', [id]);
+    if (!row) return false;
+    const now = new Date().toISOString();
+    this.db.run(`
+      UPDATE avatar_history
+      SET status = 'failed', attempts = attempts + 1, last_error = ?, last_attempt_at = ?
+      WHERE id = ?
+    `, [String(errorMessage || 'download_failed').slice(0, 500), now, id]);
+    this._save();
+    return true;
+  }
+
+  getCurrentAvatarMap(accountToken) {
+    if (!accountToken) return {};
+    const rows = this._queryAll(
+      'SELECT user_id, avatar_url, avatar_path FROM users WHERE account_token = ?',
+      [accountToken]
+    );
+    const map = {};
+    for (const r of rows) {
+      const local = this._validAvatarLocalUrl(r.avatar_path);
+      if (local) {
+        map[r.user_id] = { url: local, avatar_url: r.avatar_url || '', avatar_path: local };
+      } else if (r.avatar_url) {
+        map[r.user_id] = { url: r.avatar_url, avatar_url: r.avatar_url, avatar_path: '' };
+      }
+    }
+    return map;
+  }
+
+  getAvatarDataStats(accountToken) {
+    const empty = {
+      users_with_avatars: 0,
+      users_with_history: 0,
+      total_versions: 0,
+      downloaded_files: 0,
+      downloaded_bytes: 0,
+      pending: 0,
+      failed: 0,
+      kept_users: 0,
+      kept_versions: 0,
+      kept_bytes: 0,
+    };
+    if (!accountToken) return empty;
+    const usersWithAvatars = this._queryOne(
+      "SELECT COUNT(*) as count FROM users WHERE account_token = ? AND avatar_url IS NOT NULL AND avatar_url != ''",
+      [accountToken]
+    );
+    const usersWithHistory = this._queryOne(
+      'SELECT COUNT(DISTINCT user_id) as count FROM avatar_history WHERE account_token = ?',
+      [accountToken]
+    );
+    const versions = this._queryOne(
+      'SELECT COUNT(*) as count FROM avatar_history WHERE account_token = ?',
+      [accountToken]
+    );
+    const downloaded = this._queryOne(
+      "SELECT COUNT(*) as count, COALESCE(SUM(file_size), 0) as bytes FROM avatar_history WHERE account_token = ? AND status = 'downloaded'",
+      [accountToken]
+    );
+    const pending = this._queryOne(
+      "SELECT COUNT(*) as count FROM avatar_history WHERE account_token = ? AND (status = 'pending' OR (status = 'failed' AND attempts < 3))",
+      [accountToken]
+    );
+    const failed = this._queryOne(
+      "SELECT COUNT(*) as count FROM avatar_history WHERE account_token = ? AND status = 'failed' AND attempts >= 3",
+      [accountToken]
+    );
+    const kept = this._queryOne(
+      'SELECT COUNT(*) as count FROM avatar_keep_users WHERE account_token = ?',
+      [accountToken]
+    );
+    const keptHistory = this._queryOne(`
+      SELECT COUNT(*) as count, COALESCE(SUM(h.file_size), 0) as bytes
+      FROM avatar_history h
+      INNER JOIN avatar_keep_users k ON k.account_token = h.account_token AND k.user_id = h.user_id
+      WHERE h.account_token = ?
+    `, [accountToken]);
+    return {
+      users_with_avatars: usersWithAvatars?.count || 0,
+      users_with_history: usersWithHistory?.count || 0,
+      total_versions: versions?.count || 0,
+      downloaded_files: downloaded?.count || 0,
+      downloaded_bytes: downloaded?.bytes || 0,
+      pending: pending?.count || 0,
+      failed: failed?.count || 0,
+      kept_users: kept?.count || 0,
+      kept_versions: keptHistory?.count || 0,
+      kept_bytes: keptHistory?.bytes || 0,
+    };
+  }
+
+  getAvatarHistory(accountToken, userId) {
+    if (!accountToken || !userId) return null;
+    const user = this.getUserById(accountToken, userId);
+    const keep = this._queryOne(
+      'SELECT * FROM avatar_keep_users WHERE account_token = ? AND user_id = ?',
+      [accountToken, userId]
+    );
+    const rows = this._queryAll(
+      'SELECT * FROM avatar_history WHERE account_token = ? AND user_id = ? ORDER BY is_current DESC, first_seen DESC, id DESC',
+      [accountToken, userId]
+    );
+    const history = rows.map(r => this._formatAvatarHistoryRow(r));
+    const current = history.find(h => h.is_current) || null;
+    const localUrl = user?.avatar_path ? this._validAvatarLocalUrl(user.avatar_path) : '';
+    return {
+      user_id: userId,
+      name: user?.name || keep?.name || 'Unknown',
+      avatar_url: user?.avatar_url || '',
+      local_url: localUrl,
+      display_url: localUrl || user?.avatar_url || '',
+      history,
+      current,
+      kept: Boolean(keep),
+      keep: keep ? {
+        user_id: keep.user_id,
+        name: keep.name || '',
+        avatar_url: keep.avatar_url || '',
+        note: keep.note || '',
+        added_at: keep.added_at,
+        updated_at: keep.updated_at,
+      } : null,
+      total: history.length,
+    };
+  }
+
+  getAvatarUsersSummary(accountToken, search = null) {
+    if (!accountToken) return [];
+    const params = [accountToken];
+    let searchSql = '';
+    const term = typeof search === 'string' ? search.trim() : '';
+    if (term) {
+      searchSql = 'AND (u.name LIKE ? OR u.user_id LIKE ?)';
+      const like = `%${term}%`;
+      params.push(like, like);
+    }
+    const rows = this._queryAll(`
+      SELECT u.user_id, u.name, u.avatar_url, u.avatar_path, u.avatar_key, u.last_seen, u.topics_found,
+        (SELECT COUNT(*) FROM avatar_history h
+          WHERE h.account_token = u.account_token AND h.user_id = u.user_id) AS history_count,
+        (SELECT MAX(h.last_seen) FROM avatar_history h
+          WHERE h.account_token = u.account_token AND h.user_id = u.user_id) AS last_picture_seen,
+        (SELECT h.status FROM avatar_history h
+          WHERE h.account_token = u.account_token AND h.user_id = u.user_id AND h.is_current = 1 LIMIT 1) AS current_status,
+        EXISTS(SELECT 1 FROM avatar_keep_users k
+          WHERE k.account_token = u.account_token AND k.user_id = u.user_id) AS kept
+      FROM users u
+      WHERE u.account_token = ?
+        AND (
+          (u.avatar_url IS NOT NULL AND u.avatar_url != '')
+          OR EXISTS(SELECT 1 FROM avatar_history h
+            WHERE h.account_token = u.account_token AND h.user_id = u.user_id)
+        )
+        ${searchSql}
+      ORDER BY COALESCE(last_picture_seen, u.last_seen) DESC, u.name ASC
+    `, params);
+    return rows.map(r => {
+      const local = this._validAvatarLocalUrl(r.avatar_path);
+      return {
+        user_id: r.user_id,
+        name: r.name || 'Unknown',
+        avatar_url: r.avatar_url || '',
+        local_url: local,
+        display_url: local || r.avatar_url || '',
+        history_count: r.history_count || 0,
+        current_status: r.current_status || '',
+        kept: Boolean(r.kept),
+        last_seen: r.last_seen || null,
+        last_picture_seen: r.last_picture_seen || null,
+      };
+    });
+  }
+
+  getAvatarKeepList(accountToken) {
+    if (!accountToken) return [];
+    const rows = this._queryAll(`
+      SELECT k.user_id, k.name AS keep_name, k.avatar_url AS keep_avatar_url, k.note, k.added_at, k.updated_at,
+        u.name AS user_name, u.avatar_url, u.avatar_path,
+        (SELECT COUNT(*) FROM avatar_history h
+          WHERE h.account_token = k.account_token AND h.user_id = k.user_id) AS history_count
+      FROM avatar_keep_users k
+      LEFT JOIN users u ON u.account_token = k.account_token AND u.user_id = k.user_id
+      WHERE k.account_token = ?
+      ORDER BY k.updated_at DESC, k.user_id ASC
+    `, [accountToken]);
+    return rows.map(r => {
+      const local = this._validAvatarLocalUrl(r.avatar_path);
+      return {
+        user_id: r.user_id,
+        name: r.keep_name || r.user_name || 'Unknown',
+        avatar_url: local || r.avatar_url || r.keep_avatar_url || '',
+        source_avatar_url: r.avatar_url || r.keep_avatar_url || '',
+        note: r.note || '',
+        history_count: r.history_count || 0,
+        added_at: r.added_at,
+        updated_at: r.updated_at,
+      };
+    });
+  }
+
+  setAvatarKeep(accountToken, userId, keep, meta = {}) {
+    if (!accountToken || !userId) return false;
+    const now = new Date().toISOString();
+    if (!keep) {
+      this.db.run('DELETE FROM avatar_keep_users WHERE account_token = ? AND user_id = ?', [accountToken, userId]);
+      this._save();
+      return true;
+    }
+    const user = this.getUserById(accountToken, userId);
+    const existing = this._queryOne(
+      'SELECT * FROM avatar_keep_users WHERE account_token = ? AND user_id = ?',
+      [accountToken, userId]
+    );
+    const metaName = typeof meta.name === 'string' ? meta.name.trim() : '';
+    const name = metaName || existing?.name || user?.name || 'Unknown';
+    const avatarUrl = (typeof meta.avatar_url === 'string' && meta.avatar_url) || existing?.avatar_url || user?.avatar_url || '';
+    const note = meta.note !== undefined ? String(meta.note || '') : (existing?.note || '');
+    this.db.run(`
+      INSERT INTO avatar_keep_users(account_token, user_id, name, avatar_url, note, added_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(account_token, user_id) DO UPDATE SET
+        name = excluded.name,
+        avatar_url = excluded.avatar_url,
+        note = excluded.note,
+        updated_at = excluded.updated_at
+    `, [accountToken, userId, name, avatarUrl, note, existing?.added_at || now, now]);
+    this._save();
+    return true;
+  }
+
+  updateAvatarKeep(accountToken, userId, fields = {}) {
+    if (!accountToken || !userId) return false;
+    const existing = this._queryOne(
+      'SELECT * FROM avatar_keep_users WHERE account_token = ? AND user_id = ?',
+      [accountToken, userId]
+    );
+    if (!existing) return false;
+    const now = new Date().toISOString();
+    const name = fields.name !== undefined ? String(fields.name || '').trim() : existing.name;
+    const note = fields.note !== undefined ? String(fields.note || '') : existing.note;
+    this.db.run(
+      'UPDATE avatar_keep_users SET name = ?, note = ?, updated_at = ? WHERE account_token = ? AND user_id = ?',
+      [name || existing.name || 'Unknown', note || '', now, accountToken, userId]
+    );
+    this._save();
+    return true;
+  }
+
+  clearAvatarImageData(accountToken) {
+    if (!accountToken) {
+      return {
+        files: [], files_count: 0, histories_deleted: 0, kept_histories: 0,
+        kept_users: 0, users_cleared: 0,
+      };
+    }
+    const now = new Date().toISOString();
+    const keepRows = this._queryAll('SELECT user_id FROM avatar_keep_users WHERE account_token = ?', [accountToken]);
+    const keepIds = [...new Set(keepRows.map(r => r.user_id).filter(Boolean))];
+    const keepSet = new Set(keepIds);
+    const histories = this._queryAll('SELECT * FROM avatar_history WHERE account_token = ?', [accountToken]);
+    const users = this._queryAll('SELECT user_id, avatar_url, avatar_key, avatar_path FROM users WHERE account_token = ?', [accountToken]);
+
+    const files = new Map();
+    let historiesDeleted = 0;
+    let keptHistories = 0;
+    for (const h of histories) {
+      if (keepSet.has(h.user_id)) {
+        keptHistories++;
+        continue;
+      }
+      historiesDeleted++;
+      if (h.file_path) files.set(h.file_path, h.file_size || 0);
+    }
+
+    // Suppress immediate re-creation of the exact picture that was just cleared.
+    const keyByUser = new Map();
+    for (const u of users) {
+      if (keepSet.has(u.user_id)) continue;
+      const key = u.avatar_key || (u.avatar_url ? this._avatarKeyForUrl(u.avatar_url) : '');
+      if (key) keyByUser.set(u.user_id, key);
+    }
+    for (const h of histories) {
+      if (keepSet.has(h.user_id) || keyByUser.has(h.user_id)) continue;
+      if (h.is_current && h.avatar_key) keyByUser.set(h.user_id, h.avatar_key);
+    }
+    for (const [uid, key] of keyByUser.entries()) {
+      this.db.run(`
+        INSERT INTO avatar_clear_state(account_token, user_id, suppressed_key, cleared_at)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(account_token, user_id) DO UPDATE SET
+          suppressed_key = excluded.suppressed_key,
+          cleared_at = excluded.cleared_at
+      `, [accountToken, uid, key, now]);
+    }
+
+    const placeholders = keepIds.map(() => '?').join(',');
+    if (keepIds.length > 0) {
+      this.db.run(`DELETE FROM avatar_clear_state WHERE account_token = ? AND user_id IN (${placeholders})`, [accountToken, ...keepIds]);
+      this.db.run(`DELETE FROM avatar_history WHERE account_token = ? AND user_id NOT IN (${placeholders})`, [accountToken, ...keepIds]);
+      this.db.run(`UPDATE users SET avatar_path = NULL WHERE account_token = ? AND user_id NOT IN (${placeholders})`, [accountToken, ...keepIds]);
+    } else {
+      this.db.run('DELETE FROM avatar_history WHERE account_token = ?', [accountToken]);
+      this.db.run('UPDATE users SET avatar_path = NULL WHERE account_token = ?', [accountToken]);
+    }
+
+    const clearedUserSet = new Set();
+    for (const u of users) {
+      if (!keepSet.has(u.user_id) && (u.avatar_url || u.avatar_path)) clearedUserSet.add(u.user_id);
+    }
+    for (const h of histories) {
+      if (!keepSet.has(h.user_id)) clearedUserSet.add(h.user_id);
+    }
+
+    this._save();
+    return {
+      files: Array.from(files.entries()).map(([file_path, file_size]) => ({ file_path, file_size })),
+      files_count: files.size,
+      histories_deleted: historiesDeleted,
+      kept_histories: keptHistories,
+      kept_users: keepIds.length,
+      users_cleared: clearedUserSet.size,
+    };
+  }
+
   upsertUser(accountToken, userId, name, age, country, avatarUrl, options = {}) {
     const now = new Date().toISOString();
     if (!accountToken || !userId) return 0;
 
     const existing = this._queryOne(
-      'SELECT avatar_url, avatar_path, is_favorite, favorite_manual FROM users WHERE user_id = ? AND account_token = ?',
+      'SELECT avatar_url, avatar_path, avatar_key, is_favorite, favorite_manual FROM users WHERE user_id = ? AND account_token = ?',
       [userId, accountToken]
     );
 
@@ -427,20 +1080,27 @@ class WakieDB {
     );
     const actualTopicCount = topicCountRow ? topicCountRow.cnt : 0;
     const inFavesFlag = (options.inFaves === true || options.inFaves === 'yes') ? 1 : 0;
+    const avatarState = this._resolveAvatarUpdate(accountToken, userId, avatarUrl, now, existing || null);
 
     if (existing) {
       // Favorites (★) are a manual addon — never auto-set from Wakie fave data.
       const nextFav = existing.is_favorite ? 1 : 0;
       this._run(`
-        UPDATE users SET name = ?, age = ?, country = ?, avatar_url = ?, last_seen = ?, topics_found = ?, is_favorite = ?
+        UPDATE users SET name = ?, age = ?, country = ?, avatar_url = ?, avatar_path = ?, avatar_key = ?, last_seen = ?, topics_found = ?, is_favorite = ?
         WHERE user_id = ? AND account_token = ?
-      `, [name, age, country, avatarUrl || existing.avatar_url, now, actualTopicCount, nextFav, userId, accountToken]);
+      `, [
+        name, age, country, avatarState.avatar_url, avatarState.avatar_path, avatarState.avatar_key,
+        now, actualTopicCount, nextFav, userId, accountToken
+      ]);
       return actualTopicCount;
     } else {
       this._run(`
-        INSERT INTO users(user_id, account_token, name, age, country, avatar_url, topics_found, is_favorite, favorite_manual, first_seen, last_seen)
-        VALUES(?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)
-      `, [userId, accountToken, name, age, country, avatarUrl, actualTopicCount, now, now]);
+        INSERT INTO users(user_id, account_token, name, age, country, avatar_url, avatar_path, avatar_key, topics_found, is_favorite, favorite_manual, first_seen, last_seen)
+        VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)
+      `, [
+        userId, accountToken, name, age, country, avatarState.avatar_url, avatarState.avatar_path,
+        avatarState.avatar_key, actualTopicCount, now, now
+      ]);
       return actualTopicCount;
     }
   }
@@ -460,10 +1120,14 @@ class WakieDB {
         [favInt, userId, accountToken]
       );
     } else {
+      const avatarState = this._resolveAvatarUpdate(accountToken, userId, fallbackUser?.avatar_url || '', now, null);
       this._run(`
-        INSERT INTO users(user_id, account_token, name, age, country, avatar_url, topics_found, is_favorite, favorite_manual, first_seen, last_seen)
-        VALUES(?, ?, ?, 'N/A', 'Unknown', ?, 0, ?, 1, ?, ?)
-      `, [userId, accountToken, fallbackUser?.name || 'Unknown', fallbackUser?.avatar_url || '', favInt, now, now]);
+        INSERT INTO users(user_id, account_token, name, age, country, avatar_url, avatar_path, avatar_key, topics_found, is_favorite, favorite_manual, first_seen, last_seen)
+        VALUES(?, ?, ?, 'N/A', 'Unknown', ?, ?, ?, 0, ?, 1, ?, ?)
+      `, [
+        userId, accountToken, fallbackUser?.name || 'Unknown', avatarState.avatar_url,
+        avatarState.avatar_path, avatarState.avatar_key, favInt, now, now
+      ]);
     }
     return true;
   }
@@ -1101,18 +1765,21 @@ class WakieDB {
     ]);
 
     // Enrich the global users row without touching is_favorite / favorite_manual.
+    const avatarState = this._resolveAvatarUpdate(accountToken, profile.id, avatarUrl, now, null);
     this.db.run(`
-      INSERT INTO users(user_id, account_token, name, age, country, avatar_url, topics_found, is_favorite, favorite_manual, first_seen, last_seen)
-      VALUES(?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?)
+      INSERT INTO users(user_id, account_token, name, age, country, avatar_url, avatar_path, avatar_key, topics_found, is_favorite, favorite_manual, first_seen, last_seen)
+      VALUES(?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?)
       ON CONFLICT(user_id, account_token) DO UPDATE SET
         name = COALESCE(NULLIF(excluded.name, ''), users.name),
         age = COALESCE(NULLIF(excluded.age, ''), users.age),
         country = COALESCE(NULLIF(excluded.country, ''), users.country),
-        avatar_url = COALESCE(NULLIF(excluded.avatar_url, ''), users.avatar_url),
+        avatar_url = excluded.avatar_url,
+        avatar_path = excluded.avatar_path,
+        avatar_key = excluded.avatar_key,
         last_seen = excluded.last_seen
     `, [
       profile.id, accountToken, profile.name || 'Unknown', age || 'N/A', country || 'Unknown',
-      avatarUrl, now, now
+      avatarState.avatar_url, avatarState.avatar_path, avatarState.avatar_key, now, now
     ]);
 
     this._save();
@@ -1193,16 +1860,22 @@ class WakieDB {
 
       // Keep the global users table populated for profile pages, but NEVER touch
       // is_favorite/favorite_manual here (that is the separate favorites addon).
+      const avatarState = this._resolveAvatarUpdate(accountToken, f.user_id, f.avatar_url, now, null);
       this.db.run(`
-        INSERT INTO users(user_id, account_token, name, age, country, avatar_url, topics_found, is_favorite, favorite_manual, first_seen, last_seen)
-        VALUES(?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?)
+        INSERT INTO users(user_id, account_token, name, age, country, avatar_url, avatar_path, avatar_key, topics_found, is_favorite, favorite_manual, first_seen, last_seen)
+        VALUES(?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?)
         ON CONFLICT(user_id, account_token) DO UPDATE SET
           name = COALESCE(NULLIF(excluded.name, ''), users.name),
           age = COALESCE(NULLIF(excluded.age, ''), users.age),
           country = COALESCE(NULLIF(excluded.country, ''), users.country),
-          avatar_url = COALESCE(NULLIF(excluded.avatar_url, ''), users.avatar_url),
+          avatar_url = excluded.avatar_url,
+          avatar_path = excluded.avatar_path,
+          avatar_key = excluded.avatar_key,
           last_seen = excluded.last_seen
-      `, [f.user_id, accountToken, f.name, f.age || 'N/A', f.country || 'Unknown', f.avatar_url, now, now]);
+      `, [
+        f.user_id, accountToken, f.name, f.age || 'N/A', f.country || 'Unknown',
+        avatarState.avatar_url, avatarState.avatar_path, avatarState.avatar_key, now, now
+      ]);
       count++;
     }
 
@@ -1317,6 +1990,9 @@ class WakieDB {
     this._run('DELETE FROM messages WHERE account_token = ?', [accountToken]);
     this._run('DELETE FROM faves WHERE account_token = ?', [accountToken]);
     this._run('DELETE FROM user_profiles WHERE account_token = ?', [accountToken]);
+    this._run('DELETE FROM avatar_history WHERE account_token = ?', [accountToken]);
+    this._run('DELETE FROM avatar_keep_users WHERE account_token = ?', [accountToken]);
+    this._run('DELETE FROM avatar_clear_state WHERE account_token = ?', [accountToken]);
     this._run('DELETE FROM app_accounts WHERE token = ?', [accountToken]);
   }
 

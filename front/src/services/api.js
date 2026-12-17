@@ -65,7 +65,13 @@ export function resolveWakieImageUrl(url) {
 }
 
 export function getDownloadImageUrl(url, name = 'wakie_image') {
-  const params = new URLSearchParams({ url: resolveWakieImageUrl(url), name });
+  const resolved = resolveWakieImageUrl(url);
+  // Local cached files (e.g. /api/avatar_files/...) are already served same-origin,
+  // so the browser can download them directly instead of proxying through Wakie.
+  if (resolved.startsWith('/api/') || resolved.startsWith('/avatar_files/')) {
+    return resolved;
+  }
+  const params = new URLSearchParams({ url: resolved, name });
   return `${API_BASE}/download_image?${params.toString()}`;
 }
 
@@ -152,6 +158,17 @@ export const settingsApi = {
   get: () => api.get('/settings'),
   set: (settings) => api.post('/settings', settings),
   clearTopics: (feedType) => api.post('/clear_topics', { feed_type: feedType }),
+};
+
+export const avatarApi = {
+  getHistory: (userId) => api.get('/avatar_history', { user_id: userId }),
+  getUsers: (search = null) => api.get('/avatar_history', search ? { search } : {}),
+  getKeepList: () => api.get('/avatar_keep_list'),
+  setKeep: (userId, keep, meta = {}) =>
+    api.post('/avatar_keep_list', { user_id: userId, keep: Boolean(keep), ...meta }),
+  updateKeep: (userId, fields = {}) =>
+    api.post('/avatar_keep_list/update', { user_id: userId, ...fields }),
+  clearImageData: () => api.post('/clear_image_data', {}),
 };
 
 export const exportApi = {

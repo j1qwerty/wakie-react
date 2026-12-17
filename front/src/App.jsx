@@ -6,6 +6,7 @@ import { FeedPage } from './pages/feed';
 import { UsersPage, UserDetailPage } from './pages/users';
 import { ChatsPage, ChatDetailPage } from './pages/chats';
 import { AccountsPage } from './pages/accounts';
+import { SettingsPage } from './pages/settings';
 import { ExportPage } from './pages/export';
 import { VisitorsPage } from './pages/visitors';
 import { FavesPage } from './pages/faves';
@@ -25,6 +26,7 @@ function App() {
             <Route path="/faves" element={<FavesPage />} />
             <Route path="/visitors" element={<VisitorsPage />} />
             <Route path="/accounts" element={<AccountsPage />} />
+            <Route path="/settings" element={<SettingsPage />} />
             <Route path="/export" element={<ExportPage />} />
           </Routes>
         </Layout>

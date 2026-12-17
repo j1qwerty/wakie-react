@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
-import { usersApi, topicsApi } from '../../services/api';
+import { avatarApi, usersApi, topicsApi } from '../../services/api';
 import {
   Avatar,
   Badge,
@@ -9,6 +9,7 @@ import {
   Card,
   EmptyState,
   FavoriteStarButton,
+  ImageModal,
   Loader,
   PageLoader,
   Tabs,
@@ -50,6 +51,13 @@ const fmtDateTime = (s) => {
   return Number.isNaN(d.getTime()) ? s : d.toLocaleString();
 };
 
+const fmtBytes = (bytes) => {
+  const n = Number(bytes || 0);
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+};
+
 const languageLabel = (langs) => {
   if (!Array.isArray(langs) || !langs.length) return '';
   return langs.map((l) => l.title_en || l.title || l.code).filter(Boolean).join(', ');
@@ -76,6 +84,12 @@ export function UserDetailPage() {
   const [capabilities, setCapabilities] = useState(null);
   const [profileSource, setProfileSource] = useState('');
   const [profileError, setProfileError] = useState(null);
+
+  const [avatarHistory, setAvatarHistory] = useState(null);
+  const [avatarHistoryLoading, setAvatarHistoryLoading] = useState(false);
+  const [avatarHistoryError, setAvatarHistoryError] = useState(null);
+  const [avatarKeepSaving, setAvatarKeepSaving] = useState(false);
+  const [previewImage, setPreviewImage] = useState(null);
 
   const [fetchingTopics, setFetchingTopics] = useState(false);
   const [topicsError, setTopicsError] = useState(null);
@@ -138,6 +152,21 @@ export function UserDetailPage() {
     }
   }, [userId, connected]);
 
+  const loadAvatarHistory = useCallback(async () => {
+    if (!userId) return;
+    setAvatarHistoryLoading(true);
+    setAvatarHistoryError(null);
+    try {
+      const data = await avatarApi.getHistory(userId);
+      setAvatarHistory(data);
+    } catch (err) {
+      console.error('Failed to fetch picture history:', err);
+      setAvatarHistoryError(err.message || 'request_failed');
+    } finally {
+      setAvatarHistoryLoading(false);
+    }
+  }, [userId]);
+
   useEffect(() => {
     autoLoadedForRef.current = null;
     setClubs(null);
@@ -152,11 +181,18 @@ export function UserDetailPage() {
     setProfileRaw(null);
     setCapabilities(null);
     setProfileError(null);
+    setAvatarHistory(null);
+    setAvatarHistoryError(null);
+    setPreviewImage(null);
   }, [userId]);
 
   useEffect(() => {
     fetchUserData();
   }, [fetchUserData, refreshKey]);
+
+  useEffect(() => {
+    loadAvatarHistory();
+  }, [loadAvatarHistory, refreshKey]);
 
   const loadClubs = useCallback(async () => {
     if (!userId) return;
@@ -292,9 +328,58 @@ export function UserDetailPage() {
   const activeMore = favesHasMore[favesDir];
   const activeFavesLoading = favesLoadingDir[favesDir];
   const activeFavesError = favesError[favesDir];
+  const pictureHistory = avatarHistory?.history || [];
+  const pictureKept = Boolean(avatarHistory?.kept);
+
+  const toggleAvatarKeep = async () => {
+    setAvatarKeepSaving(true);
+    setAvatarHistoryError(null);
+    try {
+      const nextKeep = !pictureKept;
+      const res = await avatarApi.setKeep(user.user_id, nextKeep, {
+        name: displayName,
+        avatar_url: avatarUrl,
+      });
+      setAvatarHistory((prev) => ({
+        ...(prev || { history: [], total: 0 }),
+        user_id: user.user_id,
+        name: displayName,
+        avatar_url: avatarUrl,
+        kept: Boolean(res.keep),
+        keep: res.keep ? {
+          user_id: user.user_id,
+          name: displayName,
+          avatar_url: avatarUrl,
+        } : null,
+      }));
+    } catch (err) {
+      console.error('Failed to update keep list:', err);
+      setAvatarHistoryError(err.message || 'Could not update keep list');
+    } finally {
+      setAvatarKeepSaving(false);
+    }
+  };
+
+  const openPicturePreview = (item) => {
+    const currentLabel = item.is_current ? 'Current picture' : 'Old picture';
+    setPreviewImage({
+      src: item.display_url || item.avatar_url || avatarUrl,
+      title: `${displayName} — ${currentLabel}`,
+      subtitle: `First seen ${fmtDateTime(item.first_seen)} · Last seen ${fmtDateTime(item.last_seen)}`,
+    });
+  };
 
   return (
     <div className="space-y-4">
+      {previewImage && (
+        <ImageModal
+          isOpen={Boolean(previewImage)}
+          onClose={() => setPreviewImage(null)}
+          src={previewImage.src}
+          title={previewImage.title}
+          subtitle={previewImage.subtitle}
+        />
+      )}
       <Button variant="ghost" onClick={() => navigate('/users')}>
         ← Back to Users
       </Button>
@@ -405,6 +490,96 @@ export function UserDetailPage() {
             </div>
           )}
         </div>
+      </Card>
+
+      <Card
+        title="Picture history"
+        actions={(
+          <div className="flex items-center gap-2 flex-wrap">
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={loadAvatarHistory}
+              loading={avatarHistoryLoading}
+            >
+              Refresh
+            </Button>
+            <Button
+              size="sm"
+              variant={pictureKept ? 'primary' : 'outline'}
+              onClick={toggleAvatarKeep}
+              loading={avatarKeepSaving}
+            >
+              {pictureKept ? '★ Kept in image data' : 'Keep image data'}
+            </Button>
+          </div>
+        )}
+      >
+        <div className="flex flex-wrap items-center gap-2 text-xs text-gray-500">
+          <span>{pictureHistory.length} saved picture version{pictureHistory.length === 1 ? '' : 's'}</span>
+          {pictureKept && <Badge variant="success" size="sm">Saved keep-list user</Badge>}
+          {avatarHistory?.local_url && <Badge variant="info" size="sm">Cached locally</Badge>}
+          <span className="text-gray-400">Users on the keep list are not deleted when you clear image data in Settings.</span>
+        </div>
+
+        {avatarHistoryError && (
+          <div className="mt-3 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+            {avatarHistoryError}
+          </div>
+        )}
+
+        {avatarHistoryLoading && !avatarHistory ? (
+          <div className="py-6 flex justify-center"><Loader /></div>
+        ) : pictureHistory.length === 0 ? (
+          <p className="text-sm text-gray-500 mt-3">
+            No saved pictures yet for this user. New pictures are recorded automatically as they are seen.
+          </p>
+        ) : (
+          <div className="mt-3 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 max-h-[520px] overflow-y-auto pr-1">
+            {pictureHistory.map((item) => (
+              <div
+                key={item.id || `${item.avatar_key}-${item.first_seen}`}
+                className={`rounded-lg border p-2 ${item.is_current ? 'border-blue-300 bg-blue-50/50' : 'border-gray-200 bg-white'}`}
+              >
+                <button
+                  type="button"
+                  onClick={() => openPicturePreview(item)}
+                  className="block w-full aspect-square rounded-md overflow-hidden bg-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-400"
+                  title="Open picture preview"
+                >
+                  <img
+                    src={item.display_url || item.avatar_url}
+                    alt={`${displayName} picture`}
+                    className="w-full h-full object-cover"
+                    loading="lazy"
+                    onError={(e) => {
+                      if (item.avatar_url && e.currentTarget.src !== item.avatar_url) {
+                        e.currentTarget.src = item.avatar_url;
+                      }
+                    }}
+                  />
+                </button>
+                <div className="mt-2 flex flex-wrap items-center gap-1">
+                  {item.is_current && <Badge variant="primary" size="sm">Current</Badge>}
+                  <Badge
+                    variant={item.status === 'downloaded' ? 'success' : item.status === 'failed' ? 'danger' : 'warning'}
+                    size="sm"
+                  >
+                    {item.status === 'downloaded' ? 'Cached' : item.status === 'failed' ? 'Failed' : 'Pending'}
+                  </Badge>
+                  {item.local_url && item.file_size > 0 && (
+                    <span className="text-[10px] text-gray-400">{fmtBytes(item.file_size)}</span>
+                  )}
+                </div>
+                <div className="text-[11px] text-gray-500 mt-1 space-y-0.5">
+                  <div>First: {fmtDateTime(item.first_seen)}</div>
+                  <div>Last: {fmtDateTime(item.last_seen)}</div>
+                  {item.last_error && <div className="text-red-500 truncate" title={item.last_error}>{item.last_error}</div>}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </Card>
 
       <Card

@@ -2,17 +2,47 @@ const express = require('express');
 const cors = require('cors');
 const { DEFAULT_UDID, getDefaultPayload } = require('./config');
 const WakieTracker = require('./tracker');
+const avatarManager = require('./avatars');
 
 const app = express();
 const PORT = process.env.PORT || 8765;
 
 app.use(cors());
 app.use(express.json());
+avatarManager.ensureAvatarDir();
+app.use('/avatar_files', express.static(avatarManager.AVATAR_DIR, { fallthrough: false, maxAge: '1h' }));
 
 const tracker = new WakieTracker();
 
 function sendJson(res, data, status = 200) {
   res.status(status).json(data);
+}
+
+function applyAvatarUrls(items, idKeys, map) {
+  if (!Array.isArray(items) || !map) return items;
+  for (const item of items) {
+    if (!item || typeof item !== 'object') continue;
+    for (const key of idKeys) {
+      const id = item[key];
+      if (id && map[id] && map[id].url) {
+        item.avatar_url = map[id].url;
+        break;
+      }
+    }
+  }
+  return items;
+}
+
+function applyAvatarUrl(item, idKeys, map) {
+  if (!item || typeof item !== 'object' || !map) return item;
+  for (const key of idKeys) {
+    const id = item[key];
+    if (id && map[id] && map[id].url) {
+      item.avatar_url = map[id].url;
+      break;
+    }
+  }
+  return item;
 }
 
 app.use((req, res, next) => {
@@ -78,6 +108,9 @@ app.get('/topics', (req, res) => {
     hasMore = offsetVal + topics.length < total;
   }
 
+  const map = tracker.getCurrentAvatarMap();
+  applyAvatarUrls(topics, ['author_id'], map);
+
   sendJson(res, {
     topics,
     total,
@@ -128,11 +161,8 @@ app.get('/users', (req, res) => {
     );
   }
 
-  for (const u of users) {
-    if (u.avatar_path) {
-      u.avatar_url = u.avatar_path;
-    }
-  }
+  const map = tracker.getCurrentAvatarMap();
+  applyAvatarUrls(users, ['user_id'], map);
 
   sendJson(res, { users, total: users.length });
 });
@@ -145,8 +175,8 @@ app.get('/user_detail', (req, res) => {
   }
 
   const user = tracker.db.getUserById(tracker.getActiveAccount(), user_id);
-  if (user && user.avatar_path) {
-    user.avatar_url = user.avatar_path;
+  if (user) {
+    applyAvatarUrl(user, ['user_id'], tracker.getCurrentAvatarMap());
   }
 
   sendJson(res, { user });
@@ -192,6 +222,7 @@ app.get('/user_profile', async (req, res) => {
   try {
     const result = await tracker.getUserProfileForApi(user_id, fetchLive);
     const row = result.profile;
+    if (row) applyAvatarUrl(row, ['user_id'], tracker.getCurrentAvatarMap());
     const profile = row?.profile || null;
     sendJson(res, {
       profile: row,
@@ -224,6 +255,7 @@ app.get('/user_profile/faves', async (req, res) => {
   try {
     const r = await tracker.fetchPublicFaves(user_id, direction || 'received', last_id || null, parseInt(limit) || 50);
     if (!r.ok) return sendJson(res, r, apiErrorStatus(r));
+    applyAvatarUrls(r.faves || [], ['user_id'], tracker.getCurrentAvatarMap());
     sendJson(res, r);
   } catch (e) {
     const r = { ok: false, error: e.code || 'request_failed', message: e.message };
@@ -237,6 +269,7 @@ app.get('/user_profile/topics', async (req, res) => {
   try {
     const r = await tracker.fetchPublicTopics(user_id, last_id || null, parseInt(limit) || 20);
     if (!r.ok) return sendJson(res, r, apiErrorStatus(r));
+    applyAvatarUrls(r.topics || [], ['author_id'], tracker.getCurrentAvatarMap());
     sendJson(res, r);
   } catch (e) {
     const r = { ok: false, error: e.code || 'request_failed', message: e.message };
@@ -253,20 +286,86 @@ app.post('/users/favorite', (req, res) => {
   sendJson(res, { ok, user_id, is_favorite: Boolean(is_favorite) });
 });
 
+// ==================== Avatar / picture history & image data settings ====================
+
+app.get('/avatar_history', (req, res) => {
+  const { user_id, search } = req.query;
+  if (user_id) {
+    const data = tracker.getAvatarHistory(user_id);
+    if (!data) return sendJson(res, { error: 'Unable to load picture history' }, 404);
+    return sendJson(res, data);
+  }
+  const users = tracker.getAvatarUsersSummary(search || null);
+  sendJson(res, {
+    users,
+    total: users.length,
+    stats: tracker.getAvatarDataStats(),
+  });
+});
+
+app.get('/avatar_keep_list', (req, res) => {
+  sendJson(res, {
+    keep_users: tracker.getAvatarKeepList(),
+    stats: tracker.getAvatarDataStats(),
+  });
+});
+
+app.post('/avatar_keep_list', (req, res) => {
+  const { user_id, keep = true, name, avatar_url, note } = req.body || {};
+  if (!user_id) {
+    return sendJson(res, { error: 'user_id required' }, 400);
+  }
+  const keepFlag = keep !== false && keep !== 0 && keep !== 'false';
+  const ok = tracker.setAvatarKeep(String(user_id).trim(), keepFlag, { name, avatar_url, note });
+  sendJson(res, {
+    ok,
+    user_id: String(user_id).trim(),
+    keep: keepFlag,
+    keep_users: tracker.getAvatarKeepList(),
+    stats: tracker.getAvatarDataStats(),
+  });
+});
+
+app.post('/avatar_keep_list/update', (req, res) => {
+  const { user_id, name, note } = req.body || {};
+  if (!user_id) {
+    return sendJson(res, { error: 'user_id required' }, 400);
+  }
+  const ok = tracker.updateAvatarKeep(String(user_id).trim(), { name, note });
+  if (!ok) return sendJson(res, { error: 'User is not in the keep list' }, 404);
+  sendJson(res, {
+    ok,
+    user_id: String(user_id).trim(),
+    keep_users: tracker.getAvatarKeepList(),
+  });
+});
+
+app.post('/clear_image_data', (req, res) => {
+  const result = tracker.clearAvatarImageData();
+  sendJson(res, {
+    result: 'cleared',
+    ...result,
+    stats: tracker.getAvatarDataStats(),
+    keep_users: tracker.getAvatarKeepList(),
+  });
+});
+
 app.get('/profile', (req, res) => {
   const profile = tracker.getProfile();
+  const basicInfo = profile ? {
+    user_id: profile.user_id,
+    name: profile.name,
+    avatar_url: profile.avatar_url,
+    about: profile.about,
+    age: profile.age,
+    gender: profile.gender,
+    country: profile.country,
+    last_updated: profile.last_updated
+  } : null;
+  if (basicInfo) applyAvatarUrl(basicInfo, ['user_id'], tracker.getCurrentAvatarMap());
 
   sendJson(res, {
-    basic_info: profile ? {
-      user_id: profile.user_id,
-      name: profile.name,
-      avatar_url: profile.avatar_url,
-      about: profile.about,
-      age: profile.age,
-      gender: profile.gender,
-      country: profile.country,
-      last_updated: profile.last_updated
-    } : null,
+    basic_info: basicInfo,
     important_stats: profile ? profile.stats : {},
     visitor_count: tracker.profileVisitorCount
   });
@@ -275,6 +374,7 @@ app.get('/profile', (req, res) => {
 app.get('/visitors', (req, res) => {
   const { limit } = req.query;
   const visitors = tracker.getVisitors(parseInt(limit) || 100);
+  applyAvatarUrls(visitors, ['matched_user_id', 'user_id'], tracker.getCurrentAvatarMap());
   sendJson(res, {
     visitors,
     total: visitors.length,
@@ -286,6 +386,7 @@ app.get('/faves', (req, res) => {
   const { direction, search } = req.query;
   const dir = direction === 'sent' || direction === 'received' ? direction : null;
   const faves = tracker.getFavesForApi(dir, search || null);
+  applyAvatarUrls(faves, ['user_id'], tracker.getCurrentAvatarMap());
   const accountToken = tracker.getActiveAccount();
   const counts = {
     my_faves: tracker.db.getFavesCount(accountToken, 'sent'),
@@ -383,6 +484,7 @@ app.get('/chats', (req, res) => {
   const offsetVal = parseInt(offset) || 0;
 
   const chats = tracker.getChatsForApi(limitVal, offsetVal, search || null);
+  applyAvatarUrls(chats, ['other_user_id', 'user_id'], tracker.getCurrentAvatarMap());
   const total = tracker.getChatsCount(search || null);
 
   sendJson(res, { chats, total, has_more: offsetVal + chats.length < total });
@@ -516,6 +618,7 @@ app.get('/comments', (req, res) => {
   if (!topic_id) return sendJson(res, { error: 'topic_id required' }, 400);
 
   const comments = tracker.getComments(topic_id);
+  applyAvatarUrls(comments, ['author_id'], tracker.getCurrentAvatarMap());
 
   sendJson(res, { comments });
 });
@@ -593,7 +696,7 @@ app.post('/accounts/delete', (req, res) => {
     tracker.setActiveAccount(null);
   }
 
-  tracker.db.deleteAccountData(token);
+  tracker.deleteAccountData(token);
 
   sendJson(res, { result: 'deleted', token });
 });
