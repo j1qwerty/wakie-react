@@ -185,46 +185,70 @@ export function TopicCard({ topic, onClick, onFavoriteChange, onWatchChange, onD
           </div>
 
           <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2 mb-1">
-              {topic.author_id ? (
-                <Link
-                  to={`/users/${topic.author_id}`}
-                  onClick={(e) => e.stopPropagation()}
-                  className="font-medium text-gray-900 hover:text-blue-600 truncate"
+            <div className="flex items-start justify-between gap-2 mb-1">
+              <div className="flex items-center gap-2 flex-wrap min-w-0">
+                {topic.author_id ? (
+                  <Link
+                    to={`/users/${topic.author_id}`}
+                    onClick={(e) => e.stopPropagation()}
+                    className="font-medium text-gray-900 hover:text-blue-600 truncate"
+                  >
+                    {topic.author_name}
+                  </Link>
+                ) : (
+                  <span className="font-medium text-gray-900 truncate">{topic.author_name}</span>
+                )}
+                <Badge className={feedTypeColors[topic.feed_type] || ''}>{topic.feed_type}</Badge>
+                {isDeleted && (
+                  <span
+                    title={topic.deleted_at ? `Deleted from Wakie (${new Date(topic.deleted_at).toLocaleString()})` : 'Deleted from Wakie'}
+                    className="inline-flex items-center text-red-600 shrink-0"
+                  >
+                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6M9 7V4a1 1 0 011-1h4a1 1 0 011 1v3M4 7h16" />
+                    </svg>
+                  </span>
+                )}
+                {topic.author_topics > 0 && (
+                  <span className="text-xs text-gray-500">{topic.author_topics} posts</span>
+                )}
+                {isBookmarked && Number(topic.snapshot_comments_count) > 0 && (
+                  <span className="text-[11px] bg-amber-50 text-amber-800 border border-amber-200 px-1.5 py-0.5 rounded">
+                    🔖 Snapshot: {topic.snapshot_comments_count} comments
+                  </span>
+                )}
+                {matchedKeywords.map((mk) => (
+                  <span
+                    key={mk.keyword}
+                    className="text-[11px] bg-amber-100 text-amber-900 border border-amber-300 px-1.5 py-0.5 rounded font-medium"
+                    title={`Keyword alert match: "${mk.keyword}"`}
+                  >
+                    🔔 {mk.keyword}
+                  </span>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  disabled={bookmarkBusy}
+                  onClick={handleBookmark}
+                  title={isBookmarked ? 'Remove from Saved topics' : 'Bookmark topic & snapshot comments locally'}
+                  className={`flex items-center gap-1 px-2.5 py-1 rounded-full transition-colors border text-xs font-medium cursor-pointer disabled:opacity-50 ${
+                    isBookmarked
+                      ? 'bg-amber-50 border-amber-300 text-amber-800 hover:bg-amber-100'
+                      : 'bg-gray-50 border-gray-200 text-gray-600 hover:bg-gray-100'
+                  }`}
                 >
-                  {topic.author_name}
-                </Link>
-              ) : (
-                <span className="font-medium text-gray-900 truncate">{topic.author_name}</span>
-              )}
-              <Badge className={feedTypeColors[topic.feed_type] || ''}>{topic.feed_type}</Badge>
-              {isDeleted && (
-                <span
-                  title={topic.deleted_at ? `Deleted from Wakie (${new Date(topic.deleted_at).toLocaleString()})` : 'Deleted from Wakie'}
-                  className="inline-flex items-center text-red-600 shrink-0"
-                >
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6M9 7V4a1 1 0 011-1h4a1 1 0 011 1v3M4 7h16" />
-                  </svg>
-                </span>
-              )}
-              {topic.author_topics > 0 && (
-                <span className="text-xs text-gray-500">{topic.author_topics} posts</span>
-              )}
-              {isBookmarked && Number(topic.snapshot_comments_count) > 0 && (
-                <span className="text-[11px] bg-amber-50 text-amber-800 border border-amber-200 px-1.5 py-0.5 rounded">
-                  🔖 Snapshot: {topic.snapshot_comments_count} comments
-                </span>
-              )}
-              {matchedKeywords.map((mk) => (
-                <span
-                  key={mk.keyword}
-                  className="text-[11px] bg-amber-100 text-amber-900 border border-amber-300 px-1.5 py-0.5 rounded font-medium"
-                  title={`Keyword alert match: "${mk.keyword}"`}
-                >
-                  🔔 {mk.keyword}
-                </span>
-              ))}
+                  <span aria-hidden="true">{isBookmarked ? '🔖' : '📑'}</span>
+                  <span>{isBookmarked ? 'Saved' : 'Save'}</span>
+                </button>
+                <CopyButton
+                  value={topic.topic_url || `https://wakie.com/topic/${topic.topic_id}`}
+                  title={`Copy topic link (${topic.topic_url || `https://wakie.com/topic/${topic.topic_id}`})`}
+                  className="shrink-0"
+                />
+              </div>
             </div>
 
             <div className="text-gray-700 text-sm mb-2">
@@ -289,29 +313,9 @@ export function TopicCard({ topic, onClick, onFavoriteChange, onWatchChange, onD
                   onReact={handleReactTopic}
                 />
 
-                <button
-                  type="button"
-                  disabled={bookmarkBusy}
-                  onClick={handleBookmark}
-                  title={isBookmarked ? 'Remove from Saved topics' : 'Bookmark topic & snapshot comments locally'}
-                  className={`flex items-center gap-1 px-2.5 py-1 rounded-full transition-colors border text-xs font-medium cursor-pointer disabled:opacity-50 ${
-                    isBookmarked
-                      ? 'bg-amber-50 border-amber-300 text-amber-800 hover:bg-amber-100'
-                      : 'bg-gray-50 border-gray-200 text-gray-600 hover:bg-gray-100'
-                  }`}
-                >
-                  <span aria-hidden="true">{isBookmarked ? '🔖' : '📑'}</span>
-                  <span>{isBookmarked ? 'Saved' : 'Save'}</span>
-                </button>
-
                 <CopyButton
                   value={topic.title}
                   title="Copy topic text"
-                  className="shrink-0"
-                />
-                <CopyButton
-                  value={topic.topic_url || `https://wakie.com/topic/${topic.topic_id}`}
-                  title={`Copy topic link (${topic.topic_url || `https://wakie.com/topic/${topic.topic_id}`})`}
                   className="shrink-0"
                 />
 
