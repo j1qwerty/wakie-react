@@ -1737,8 +1737,12 @@ class WakieTracker {
     return this.db.isWatchingUser(this.getActiveAccount(), userId);
   }
 
-  getWatchUsers() {
-    return this.db.getWatchUsers(this.getActiveAccount());
+  getWatchUsers(includeInactive = true) {
+    return this.db.getWatchUsers(this.getActiveAccount(), includeInactive);
+  }
+
+  getWatchUsersMap() {
+    return this.db.getWatchUsersMap(this.getActiveAccount());
   }
 
   getWatchUser(userId) {
@@ -1795,7 +1799,7 @@ class WakieTracker {
     }
     if (this._watchSyncPromise) return this._watchSyncPromise;
 
-    const allWatched = this.db.getWatchUsers(accountToken);
+    const allWatched = this.db.getWatchUsers(accountToken, false);
     const targets = userId ? allWatched.filter((u) => u.user_id === userId) : allWatched;
     if (userId && targets.length === 0) {
       return { ok: false, error: 'not_watching', message: 'This user is not on the watch list.' };

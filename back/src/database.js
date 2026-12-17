@@ -414,6 +414,16 @@ class WakieDB {
       )
     `);
 
+    this.db.run(`
+      CREATE TABLE IF NOT EXISTS watch_sessions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        account_token TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        started_at TEXT NOT NULL,
+        ended_at TEXT
+      )
+    `);
+
     this._ensureMigrations();
     this._createIndices();
     this._backfillAvatarHistory();
@@ -471,6 +481,11 @@ class WakieDB {
     ensureColumns('topic_likes', [
       ['my_reaction', 'TEXT'],
       ['is_set', 'INTEGER DEFAULT 0']
+    ]);
+
+    ensureColumns('watch_users', [
+      ['is_active', 'INTEGER DEFAULT 1'],
+      ['ended_at', 'TEXT']
     ]);
   }
 
@@ -2489,14 +2504,27 @@ class WakieDB {
   setWatchUser(accountToken, userId, watch, meta = {}) {
     if (!accountToken || !userId) return null;
     const now = new Date().toISOString();
-    if (!watch) {
-      this._run('DELETE FROM watch_users WHERE account_token = ? AND user_id = ?', [accountToken, userId]);
-      return { watching: false, user_id: userId };
-    }
     const existing = this._queryOne(
       'SELECT * FROM watch_users WHERE account_token = ? AND user_id = ?',
       [accountToken, userId]
     );
+    if (!watch) {
+      if (existing) {
+        this._run(`
+          UPDATE watch_users
+          SET is_active = 0, ended_at = ?, updated_at = ?
+          WHERE account_token = ? AND user_id = ?
+        `, [now, now, accountToken, userId]);
+        this._run(`
+          UPDATE watch_sessions
+          SET ended_at = ?
+          WHERE account_token = ? AND user_id = ? AND ended_at IS NULL
+        `, [now, accountToken, userId]);
+      }
+      const row = this.getWatchUser(accountToken, userId);
+      return { ...(row || { user_id: userId }), watching: false };
+    }
+
     const user = this.getUserById(accountToken, userId);
     const name = (typeof meta.name === 'string' && meta.name.trim())
       ? meta.name.trim()
@@ -2504,38 +2532,77 @@ class WakieDB {
     const avatarUrl = (typeof meta.avatar_url === 'string' && meta.avatar_url)
       ? meta.avatar_url
       : (existing?.avatar_url || user?.avatar_url || '');
+    const wasActive = Boolean(existing && existing.is_active !== 0);
+    const startedAt = wasActive ? (existing.added_at || now) : now;
+
     this._run(`
-      INSERT INTO watch_users(account_token, user_id, name, avatar_url, added_at, updated_at, last_synced_at, last_sync_error)
-      VALUES(?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO watch_users(account_token, user_id, name, avatar_url, added_at, updated_at, last_synced_at, last_sync_error, is_active, ended_at)
+      VALUES(?, ?, ?, ?, ?, ?, ?, ?, 1, NULL)
       ON CONFLICT(account_token, user_id) DO UPDATE SET
         name = excluded.name,
         avatar_url = excluded.avatar_url,
-        updated_at = excluded.updated_at
-    `, [accountToken, userId, name, avatarUrl, existing?.added_at || now, now, existing?.last_synced_at || null, existing?.last_sync_error || null]);
-    const row = this._queryOne('SELECT * FROM watch_users WHERE account_token = ? AND user_id = ?', [accountToken, userId]);
+        added_at = excluded.added_at,
+        updated_at = excluded.updated_at,
+        is_active = 1,
+        ended_at = NULL
+    `, [accountToken, userId, name, avatarUrl, startedAt, now, existing?.last_synced_at || null, existing?.last_sync_error || null]);
+
+    if (!wasActive) {
+      this._run(`
+        INSERT INTO watch_sessions(account_token, user_id, started_at, ended_at)
+        VALUES(?, ?, ?, NULL)
+      `, [accountToken, userId, now]);
+    }
+
+    const row = this.getWatchUser(accountToken, userId);
     return { ...row, watching: true };
   }
 
   isWatchingUser(accountToken, userId) {
     if (!accountToken || !userId) return false;
     const row = this._queryOne(
-      'SELECT 1 AS watched FROM watch_users WHERE account_token = ? AND user_id = ?',
+      'SELECT is_active FROM watch_users WHERE account_token = ? AND user_id = ?',
       [accountToken, userId]
     );
-    return Boolean(row);
+    return Boolean(row && row.is_active !== 0);
   }
 
   getWatchUser(accountToken, userId) {
     if (!accountToken || !userId) return null;
-    return this._queryOne(
+    const row = this._queryOne(
       'SELECT * FROM watch_users WHERE account_token = ? AND user_id = ?',
       [accountToken, userId]
     );
+    if (!row) return null;
+    const sessions = this._queryAll(
+      'SELECT id, started_at, ended_at FROM watch_sessions WHERE account_token = ? AND user_id = ? ORDER BY started_at DESC, id DESC',
+      [accountToken, userId]
+    );
+    return {
+      ...row,
+      is_active: row.is_active !== 0,
+      started_at: row.added_at || null,
+      sessions: sessions.length > 0 ? sessions : [{ started_at: row.added_at || null, ended_at: row.ended_at || null }],
+    };
   }
 
-  getWatchUsers(accountToken) {
+  getWatchUsersMap(accountToken) {
+    if (!accountToken) return {};
+    const rows = this._queryAll(
+      'SELECT user_id FROM watch_users WHERE account_token = ? AND COALESCE(is_active, 1) = 1',
+      [accountToken]
+    );
+    const map = {};
+    for (const r of rows) {
+      map[r.user_id] = true;
+    }
+    return map;
+  }
+
+  getWatchUsers(accountToken, includeInactive = false) {
     if (!accountToken) return [];
-    return this._queryAll(`
+    const activeClause = includeInactive ? '' : 'AND COALESCE(w.is_active, 1) = 1';
+    const rows = this._queryAll(`
       SELECT w.*,
         COALESCE(u.name, w.name) AS name,
         COALESCE(u.avatar_url, w.avatar_url) AS avatar_url,
@@ -2546,9 +2613,30 @@ class WakieDB {
           WHERE a.account_token = w.account_token AND a.user_id = w.user_id) AS latest_activity_at
       FROM watch_users w
       LEFT JOIN users u ON u.account_token = w.account_token AND u.user_id = w.user_id
-      WHERE w.account_token = ?
-      ORDER BY w.updated_at DESC, w.user_id ASC
+      WHERE w.account_token = ? ${activeClause}
+      ORDER BY COALESCE(w.is_active, 1) DESC, w.updated_at DESC, w.user_id ASC
     `, [accountToken]);
+
+    const sessionsByUser = new Map();
+    const sessionRows = this._queryAll(
+      'SELECT user_id, started_at, ended_at FROM watch_sessions WHERE account_token = ? ORDER BY started_at DESC, id DESC',
+      [accountToken]
+    );
+    for (const s of sessionRows) {
+      if (!sessionsByUser.has(s.user_id)) sessionsByUser.set(s.user_id, []);
+      sessionsByUser.get(s.user_id).push({ started_at: s.started_at, ended_at: s.ended_at });
+    }
+
+    return rows.map((r) => {
+      const sessions = sessionsByUser.get(r.user_id) || [{ started_at: r.added_at || null, ended_at: r.ended_at || null }];
+      return {
+        ...r,
+        is_active: r.is_active !== 0,
+        started_at: r.added_at || null,
+        ended_at: r.ended_at || null,
+        sessions,
+      };
+    });
   }
 
   upsertWatchUserMeta(accountToken, userId, meta = {}) {
@@ -2764,11 +2852,13 @@ class WakieDB {
   }
 
   getWatchStats(accountToken) {
-    if (!accountToken) return { watched_users: 0, activities: 0 };
-    const users = this._queryOne('SELECT COUNT(*) AS count FROM watch_users WHERE account_token = ?', [accountToken]);
+    if (!accountToken) return { watched_users: 0, history_users: 0, activities: 0 };
+    const users = this._queryOne('SELECT COUNT(*) AS count FROM watch_users WHERE account_token = ? AND COALESCE(is_active, 1) = 1', [accountToken]);
+    const historyUsers = this._queryOne('SELECT COUNT(*) AS count FROM watch_users WHERE account_token = ?', [accountToken]);
     const activities = this._queryOne('SELECT COUNT(*) AS count FROM watch_activities WHERE account_token = ?', [accountToken]);
     return {
       watched_users: users ? users.count : 0,
+      history_users: historyUsers ? historyUsers.count : 0,
       activities: activities ? activities.count : 0,
     };
   }
@@ -3017,6 +3107,7 @@ class WakieDB {
     this._run('DELETE FROM notifications WHERE account_token = ?', [accountToken]);
     this._run('DELETE FROM scheduled_posts WHERE account_token = ?', [accountToken]);
     this._run('DELETE FROM watch_activities WHERE account_token = ?', [accountToken]);
+    this._run('DELETE FROM watch_sessions WHERE account_token = ?', [accountToken]);
     this._run('DELETE FROM watch_users WHERE account_token = ?', [accountToken]);
     this._run('DELETE FROM app_accounts WHERE token = ?', [accountToken]);
   }

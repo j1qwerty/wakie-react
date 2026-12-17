@@ -100,6 +100,7 @@ export function WatchPage() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [syncData, setSyncData] = useState(null);
+  const [userFilter, setUserFilter] = useState('all'); // 'all' | 'active' | 'ended'
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
 
@@ -158,10 +159,13 @@ export function WatchPage() {
     loadFeed({ reset: true, nextOffset: 0 });
   }, [loadFeed, refreshKey, appStats.watch_activities_count]);
 
-  const handleUnwatch = async (userId) => {
+  const handleToggleWatch = async (user, nextWatch) => {
     setError('');
     try {
-      await watchApi.set(userId, false);
+      await watchApi.set(user.user_id, nextWatch, {
+        name: user.name,
+        avatar_url: user.avatar_url,
+      });
       await loadUsers();
       await loadFeed({ reset: true, nextOffset: 0 });
       await fetchStatus();
@@ -209,7 +213,14 @@ export function WatchPage() {
   if (loading) return <PageLoader />;
 
   const syncRunning = Boolean(syncing || syncData?.running || appStats.watch_sync?.running);
-  const watchedCount = users.length;
+  const activeWatchedUsers = users.filter((u) => u.is_active !== false);
+  const endedWatchedUsers = users.filter((u) => u.is_active === false);
+  const watchedCount = activeWatchedUsers.length;
+  const visibleWatchUsers = userFilter === 'active'
+    ? activeWatchedUsers
+    : userFilter === 'ended'
+      ? endedWatchedUsers
+      : users;
 
   return (
     <div className="space-y-4">
@@ -238,7 +249,10 @@ export function WatchPage() {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2 mt-3 text-xs text-gray-500">
-          <Badge variant="primary" size="sm">{watchedCount} watched user{watchedCount === 1 ? '' : 's'}</Badge>
+          <Badge variant="primary" size="sm">{watchedCount} currently watching</Badge>
+          {endedWatchedUsers.length > 0 && (
+            <Badge variant="default" size="sm">{endedWatchedUsers.length} past watched</Badge>
+          )}
           <Badge variant="default" size="sm">{total} activities</Badge>
           {!connected && <Badge variant="warning" size="sm">Offline — showing local data</Badge>}
           {syncRunning && <Badge variant="info" size="sm">Syncing watched users…</Badge>}
@@ -260,41 +274,96 @@ export function WatchPage() {
         )}
       </Card>
 
-      <Card title="Watched users">
-        {users.length === 0 ? (
+      <Card
+        title="Watched users & history"
+        actions={(
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {[
+              { id: 'all', label: `All (${users.length})` },
+              { id: 'active', label: `Watching (${activeWatchedUsers.length})` },
+              { id: 'ended', label: `Unwatched (${endedWatchedUsers.length})` },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setUserFilter(tab.id)}
+                className={`px-2.5 py-1 rounded-full text-xs font-medium transition-colors ${
+                  userFilter === tab.id
+                    ? 'bg-blue-600 text-white'
+                    : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        )}
+      >
+        {visibleWatchUsers.length === 0 ? (
           <p className="text-sm text-gray-500">
-            No watched users yet. Open any user profile from <Link to="/users" className="text-blue-600 hover:underline">Users</Link> and press “Watch user”.
+            {users.length === 0
+              ? <>No watched users yet. Click the eye icon under any user&apos;s DP on <Link to="/users" className="text-blue-600 hover:underline">Users</Link> or Feed.</>
+              : 'No users in this filter.'}
           </p>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {users.map((u) => (
-              <div key={u.user_id} className="flex items-start gap-3 rounded-lg border border-gray-200 p-3">
-                <Link to={`/users/${u.user_id}`} className="shrink-0">
-                  <Avatar src={u.avatar_url} name={u.name || 'Unknown'} size="md" />
-                </Link>
-                <div className="flex-1 min-w-0">
-                  <Link to={`/users/${u.user_id}`} className="font-medium text-gray-800 hover:text-blue-700 truncate block">
-                    {u.name || 'Unknown user'}
+            {visibleWatchUsers.map((u) => {
+              const isActive = u.is_active !== false;
+              const sessions = Array.isArray(u.sessions) ? u.sessions : [];
+              return (
+                <div
+                  key={u.user_id}
+                  className={`flex items-start gap-3 rounded-lg border p-3 ${
+                    isActive ? 'border-cyan-200 bg-white' : 'border-gray-200 bg-gray-50/70'
+                  }`}
+                >
+                  <Link to={`/users/${u.user_id}`} className="shrink-0">
+                    <Avatar src={u.avatar_url} name={u.name || 'Unknown'} size="md" />
                   </Link>
-                  <div className="text-xs text-gray-500 mt-0.5 flex flex-wrap gap-x-2 gap-y-0.5">
-                    <span>{u.activity_count || 0} activities</span>
-                    {u.latest_activity_at && <span>Latest: {fmtDateTime(u.latest_activity_at)}</span>}
-                  </div>
-                  <div className="text-[11px] text-gray-400 mt-0.5">
-                    {u.last_synced_at ? `Synced ${fmtDateTime(u.last_synced_at)}` : 'Not synced yet'}
-                    {u.last_sync_error ? ` — ${u.last_sync_error}` : ''}
-                  </div>
-                  <div className="mt-2 flex items-center gap-2">
-                    <Button size="sm" variant="outline" onClick={() => handleUnwatch(u.user_id)}>
-                      Unwatch
-                    </Button>
-                    <Link to={`/users/${u.user_id}`} className="text-xs text-blue-600 hover:underline">
-                      Open profile
-                    </Link>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <Link to={`/users/${u.user_id}`} className="font-medium text-gray-800 hover:text-blue-700 truncate">
+                        {u.name || 'Unknown user'}
+                      </Link>
+                      <Badge variant={isActive ? 'success' : 'default'} size="sm">
+                        {isActive ? 'Watching' : 'Ended'}
+                      </Badge>
+                    </div>
+                    <div className="text-xs text-gray-600 mt-1 space-y-0.5">
+                      <div>Started: <span className="font-medium">{fmtDateTime(u.started_at || u.added_at)}</span></div>
+                      {!isActive && u.ended_at && (
+                        <div>Ended: <span className="font-medium text-gray-700">{fmtDateTime(u.ended_at)}</span></div>
+                      )}
+                      {sessions.length > 1 && (
+                        <div className="text-[11px] text-gray-500">
+                          {sessions.length} watch periods recorded
+                        </div>
+                      )}
+                    </div>
+                    <div className="text-xs text-gray-500 mt-1 flex flex-wrap gap-x-2 gap-y-0.5">
+                      <span>{u.activity_count || 0} activities</span>
+                      {u.latest_activity_at && <span>Latest: {fmtDateTime(u.latest_activity_at)}</span>}
+                    </div>
+                    <div className="text-[11px] text-gray-400 mt-0.5">
+                      {u.last_synced_at ? `Synced ${fmtDateTime(u.last_synced_at)}` : 'Not synced yet'}
+                      {u.last_sync_error ? ` — ${u.last_sync_error}` : ''}
+                    </div>
+                    <div className="mt-2 flex items-center gap-2">
+                      <Button
+                        size="sm"
+                        variant={isActive ? 'outline' : 'secondary'}
+                        onClick={() => handleToggleWatch(u, !isActive)}
+                      >
+                        {isActive ? 'Unwatch' : 'Re-watch'}
+                      </Button>
+                      <Link to={`/users/${u.user_id}`} className="text-xs text-blue-600 hover:underline">
+                        Open profile
+                      </Link>
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </Card>

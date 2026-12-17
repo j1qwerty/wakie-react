@@ -310,6 +310,13 @@ export function FeedPage() {
     fetchStatus();
   }, [feedType, fetchStatus]);
 
+  const handleWatchChange = useCallback((userId, nextWatching) => {
+    setTopics(prev =>
+      prev.map(t => (t.author_id === userId ? { ...t, is_watching: Boolean(nextWatching) } : t))
+    );
+    fetchStatus();
+  }, [fetchStatus]);
+
   const feedTabs = [
     { id: 'all', label: 'All', count: stats.total_topics },
     { id: 'live', label: 'Live', count: stats.live_topics },
@@ -435,6 +442,7 @@ export function FeedPage() {
                   key={topic.topic_id}
                   topic={topic}
                   onFavoriteChange={handleFavoriteChange}
+              onWatchChange={handleWatchChange}
                   onDeleted={handleTopicDeleted}
                 />
               ))}

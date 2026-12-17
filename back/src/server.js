@@ -123,6 +123,10 @@ app.get('/topics', (req, res) => {
 
   const map = tracker.getCurrentAvatarMap();
   applyAvatarUrls(topics, ['author_id'], map);
+  const watchMap = tracker.getWatchUsersMap();
+  for (const t of topics) {
+    t.is_watching = Boolean(t.author_id && watchMap[t.author_id]);
+  }
 
   sendJson(res, {
     topics,
@@ -241,6 +245,10 @@ app.get('/users', (req, res) => {
 
   const map = tracker.getCurrentAvatarMap();
   applyAvatarUrls(users, ['user_id'], map);
+  const watchMap = tracker.getWatchUsersMap();
+  for (const u of users) {
+    u.is_watching = Boolean(u.user_id && watchMap[u.user_id]);
+  }
 
   sendJson(res, { users, total: users.length });
 });
@@ -255,6 +263,7 @@ app.get('/user_detail', (req, res) => {
   const user = tracker.db.getUserById(tracker.getActiveAccount(), user_id);
   if (user) {
     applyAvatarUrl(user, ['user_id'], tracker.getCurrentAvatarMap());
+    user.is_watching = tracker.isWatchingUser(user_id);
   }
 
   sendJson(res, { user });
@@ -545,7 +554,8 @@ app.post('/load_notifications', async (req, res) => {
 // ==================== Watch users & activity feed (ADDON) ====================
 
 app.get('/watch_users', (req, res) => {
-  const users = tracker.getWatchUsers();
+  const users = tracker.getWatchUsers(true);
+  applyAvatarUrls(users, ['user_id'], tracker.getCurrentAvatarMap());
   const stats = tracker.getWatchStats();
   sendJson(res, {
     users,
@@ -561,7 +571,7 @@ app.get('/watch_status', (req, res) => {
   const watched = tracker.getWatchUser(user_id);
   sendJson(res, {
     user_id,
-    watching: Boolean(watched),
+    watching: Boolean(watched && watched.is_active),
     watched_user: watched || null,
     stats: tracker.getWatchStats(),
   });
@@ -578,7 +588,7 @@ app.post('/watch_users', (req, res) => {
     ok: true,
     user_id,
     watching: Boolean(watch),
-    watched_user: result.watching ? result : null,
+    watched_user: result,
     stats: result.stats,
     sync_started: Boolean(watch && tracker.isConnected),
     sync: tracker.getWatchSyncStatus(),

@@ -9,6 +9,7 @@ import {
   Card,
   EmptyState,
   FavoriteStarButton,
+  WatchEyeButton,
   ImageModal,
   Loader,
   PageLoader,
@@ -452,16 +453,28 @@ export function UserDetailPage() {
         <div className="flex items-start gap-4">
           <div className="flex flex-col items-center gap-1 shrink-0">
             <Avatar src={avatarUrl} name={displayName} size="xl" />
-            <FavoriteStarButton
-              userId={user.user_id}
-              isFavorite={Boolean(user.is_favorite)}
-              userName={displayName}
-              avatarUrl={avatarUrl}
-              onChange={(uid, nextFav) => {
-                setUser((prev) => (prev ? { ...prev, is_favorite: nextFav ? 1 : 0 } : prev));
-                setTopics((prev) => prev.map((t) => (t.author_id === uid ? { ...t, is_favorite: nextFav ? 1 : 0 } : t)));
-              }}
-            />
+            <div className="flex items-center gap-1">
+              <FavoriteStarButton
+                userId={user.user_id}
+                isFavorite={Boolean(user.is_favorite)}
+                userName={displayName}
+                avatarUrl={avatarUrl}
+                onChange={(uid, nextFav) => {
+                  setUser((prev) => (prev ? { ...prev, is_favorite: nextFav ? 1 : 0 } : prev));
+                  setTopics((prev) => prev.map((t) => (t.author_id === uid ? { ...t, is_favorite: nextFav ? 1 : 0 } : t)));
+                }}
+              />
+              <WatchEyeButton
+                userId={user.user_id}
+                isWatching={watching}
+                userName={displayName}
+                avatarUrl={avatarUrl}
+                onChange={(uid, nextWatch) => {
+                  setWatching(Boolean(nextWatch));
+                  setTopics((prev) => prev.map((t) => (t.author_id === uid ? { ...t, is_watching: Boolean(nextWatch) } : t)));
+                }}
+              />
+            </div>
           </div>
 
           <div className="flex-1 min-w-0">

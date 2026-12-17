@@ -1,7 +1,7 @@
 import React from 'react';
-import { Avatar, FavoriteStarButton } from '../ui';
+import { Avatar, FavoriteStarButton, WatchEyeButton } from '../ui';
 
-export function UserCard({ user, onClick, onFavoriteChange }) {
+export function UserCard({ user, onClick, onFavoriteChange, onWatchChange }) {
   const formatDate = (dateStr) => {
     if (!dateStr) return '';
     return new Date(dateStr).toLocaleDateString();
@@ -19,13 +19,22 @@ export function UserCard({ user, onClick, onFavoriteChange }) {
             name={user.name} 
             size="lg" 
           />
-          <FavoriteStarButton
-            userId={user.user_id}
-            isFavorite={Boolean(user.is_favorite)}
-            userName={user.name}
-            avatarUrl={user.avatar_url}
-            onChange={onFavoriteChange}
-          />
+          <div className="flex items-center gap-1">
+            <FavoriteStarButton
+              userId={user.user_id}
+              isFavorite={Boolean(user.is_favorite)}
+              userName={user.name}
+              avatarUrl={user.avatar_url}
+              onChange={onFavoriteChange}
+            />
+            <WatchEyeButton
+              userId={user.user_id}
+              isWatching={Boolean(user.is_watching)}
+              userName={user.name}
+              avatarUrl={user.avatar_url}
+              onChange={onWatchChange}
+            />
+          </div>
         </div>
         
         <div className="flex-1 min-w-0">

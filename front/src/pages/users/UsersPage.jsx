@@ -46,6 +46,13 @@ export function UsersPage() {
     fetchStatus();
   };
 
+  const handleWatchChange = (userId, nextWatching) => {
+    setUsers(prev =>
+      prev.map(u => (u.user_id === userId ? { ...u, is_watching: Boolean(nextWatching) } : u))
+    );
+    fetchStatus();
+  };
+
   const favoriteCount = users.filter(u => Boolean(u.is_favorite)).length;
   const renamedCount = users.filter(u => Number(u.username_changes || 0) > 0).length;
   const visibleUsers = users.filter((u) => {
@@ -133,6 +140,7 @@ export function UsersPage() {
               user={user} 
               onClick={() => handleUserClick(user.user_id)}
               onFavoriteChange={handleFavoriteChange}
+              onWatchChange={handleWatchChange}
             />
           ))}
         </div>

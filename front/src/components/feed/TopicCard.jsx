@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Avatar, Badge, ImageModal, FavoriteStarButton } from '../ui';
+import { Avatar, Badge, ImageModal, FavoriteStarButton, WatchEyeButton } from '../ui';
 import { useApp } from '../../context/AppContext';
 import { topicsApi, resolveWakieImageUrl } from '../../services/api';
 import { ReactionSummaryBar } from './ReactionSummaryBar';
 import { TopicCommentsModal } from './TopicCommentsModal';
 
-export function TopicCard({ topic, onClick, onFavoriteChange, onDeleted }) {
+export function TopicCard({ topic, onClick, onFavoriteChange, onWatchChange, onDeleted }) {
   const { connected, stats } = useApp();
   const [locallyDeleted, setLocallyDeleted] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -134,13 +134,22 @@ export function TopicCard({ topic, onClick, onFavoriteChange, onDeleted }) {
           <div className="flex flex-col items-center gap-1 shrink-0">
             <Avatar src={topic.avatar_url} name={topic.author_name} size="lg" />
             {topic.author_id && (
-              <FavoriteStarButton
-                userId={topic.author_id}
-                isFavorite={Boolean(topic.is_favorite)}
-                userName={topic.author_name}
-                avatarUrl={topic.avatar_url}
-                onChange={onFavoriteChange}
-              />
+              <div className="flex items-center gap-1">
+                <FavoriteStarButton
+                  userId={topic.author_id}
+                  isFavorite={Boolean(topic.is_favorite)}
+                  userName={topic.author_name}
+                  avatarUrl={topic.avatar_url}
+                  onChange={onFavoriteChange}
+                />
+                <WatchEyeButton
+                  userId={topic.author_id}
+                  isWatching={Boolean(topic.is_watching)}
+                  userName={topic.author_name}
+                  avatarUrl={topic.avatar_url}
+                  onChange={onWatchChange}
+                />
+              </div>
             )}
           </div>
 
